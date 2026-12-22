@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/eth"
 	"mensaplan/internal/food2050"
@@ -42,6 +43,7 @@ type Refresher struct {
 	Food2050 *food2050.Client
 	SV       *sv.Client       // optional: the weights of the portions at ETH's canteens
 	Photos   *photos.Handler  // optional: its cached photos are pruned after each refresh
+	Archive  *archive.Archive // optional: keeps the menus of past days
 	Monitor  *monitor.Monitor // optional: gets a summary of each refresh, for the admin page
 	Zone     *time.Location   // Europe/Zurich
 	Log      *slog.Logger
@@ -254,7 +256,14 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 	}
 	r.refreshFood2050(ctx, monday)
 
-	r.Store.Prune(today.AddDate(0, 0, -1).Format(time.DateOnly))
+	// Kept: yesterday, and the days of this week (for the week view of a canteen).
+	keep := min(today.AddDate(0, 0, -1).Format(time.DateOnly), menu.WeekStart(today).Format(time.DateOnly))
+	past := r.Store.Prune(keep)
+	if r.Archive != nil {
+		if err := r.Archive.Save(past); err != nil {
+			r.Log.Error("archiving past menus failed", "err", err)
+		}
+	}
 	r.mu.Lock()
 	maps.DeleteFunc(r.gone, func(url string, _ bool) bool {
 		_, onMenu := r.Store.PhotoURL(menu.PhotoKey(url))

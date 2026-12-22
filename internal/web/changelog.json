@@ -1,0 +1,29 @@
+[
+  {
+    "version": "2.0.0",
+    "date": "2026-12-22",
+    "features": [
+      { "en": "Tap a canteen's name to see its whole week, the days that have passed included.", "de": "Tippe auf den Namen einer Mensa, um ihre ganze Woche zu sehen, auch die vergangenen Tage.", "highlight": true },
+      { "en": "The search finds dishes on the coming days too, below the day's own, so you know when a dish is back (turn on the search bar under Features in the settings).", "de": "Die Suche findet Gerichte auch an den nächsten Tagen, unter denen des Tages, so weisst du, wann ein Gericht wiederkommt (schalte die Suchleiste unter Funktionen in den Einstellungen ein).", "highlight": true },
+      { "en": "Your starred dishes say when they are next on the menu, and where (Settings, Starred dishes).", "de": "Deine markierten Gerichte sagen, wann sie das nächste Mal auf dem Menü stehen, und wo (Einstellungen, Markierte Gerichte).", "highlight": true },
+      { "en": "After your favourites, open canteens now come first, then those whose dishes you open most (counted only in your browser).", "de": "Nach deinen Favoriten kommen jetzt die offenen Mensen zuerst, dann jene, deren Gerichte du am häufigsten öffnest (nur in deinem Browser gezählt).", "highlight": true },
+      { "en": "Protein per franc: turn it on under Features in the settings to see under each price how many grams of protein a franc buys.", "de": "Protein pro Franken: Schalte es unter Funktionen in den Einstellungen ein, um unter jedem Preis zu sehen, wie viel Gramm Protein ein Franken kauft.", "highlight": true },
+      { "en": "Sync chains: the same settings, favourites and starred dishes on all your devices, end-to-end encrypted, without an account (Settings, Devices).", "de": "Sync-Ketten: dieselben Einstellungen, Favoriten und markierten Gerichte auf all deinen Geräten, Ende-zu-Ende-verschlüsselt, ohne Konto (Einstellungen, Geräte).", "highlight": true },
+      { "en": "Cheapest first: turn it on under Features in the settings to list each canteen's dishes by price, for your price group.", "de": "Günstigste zuerst: Schalte es unter Funktionen in den Einstellungen ein, um die Gerichte jeder Mensa nach Preis zu ordnen, für deine Preisgruppe.", "highlight": true },
+      { "en": "On Android, hold the app's icon on the home screen for shortcuts to today's lunch, today's dinner and tomorrow.", "de": "Auf Android: Halte das App-Symbol auf dem Startbildschirm gedrückt für Abkürzungen zum Mittag- und Abendessen von heute und zu morgen.", "highlight": true },
+      { "en": "The menus reach three weeks ahead, and the next two weeks are saved for offline use.", "de": "Die Menüs reichen drei Wochen voraus, und die nächsten zwei Wochen sind offline gespeichert." },
+      { "en": "A closed canteen says when it opens: later today, for dinner, or on its next day (\"Opens Wed 11:15\"). One closing soon is marked with an amber dot.", "de": "Eine geschlossene Mensa sagt, wann sie öffnet: später am Tag, zum Abendessen oder an ihrem nächsten Tag («Öffnet Mi. 11:15»). Eine, die bald schliesst, ist mit einem gelben Punkt markiert." },
+      { "en": "A dish a canteen has never served before is marked New, once the site has known the canteen's menus for eight weeks.", "de": "Ein Gericht, das eine Mensa noch nie angeboten hat, ist mit «Neu» markiert, sobald die Seite die Menüs der Mensa seit acht Wochen kennt." },
+      { "en": "Canteens without lunch or dinner that day are listed after all the others, instead of missing, except those that don't serve it on any of the coming days.", "de": "Mensen ohne Mittag- oder Abendessen an dem Tag stehen nach allen anderen, statt zu fehlen, ausser jenen, die es an keinem der nächsten Tage anbieten." },
+      { "en": "A shared dish shows its photo, canteen, day and price in the chat.", "de": "Ein geteiltes Gericht zeigt im Chat sein Foto, die Mensa, den Tag und den Preis." },
+      { "en": "A canteen's week shows its address, which opens it on a map, and its hours each day.", "de": "Die Woche einer Mensa zeigt ihre Adresse, die sie auf einer Karte öffnet, und ihre Öffnungszeiten an jedem Tag." },
+      { "en": "What's new: after an update, a window with its highlights, and every change in the settings.", "de": "Neuigkeiten: nach einem Update ein Fenster mit den Höhepunkten, und alle Änderungen in den Einstellungen." }
+    ],
+    "fixes": [
+      { "en": "Today's page switches to dinner once the lunches you'd see are over, instead of at 15:00.", "de": "Die Seite von heute wechselt zum Abendessen, sobald die Mittagessen vorbei sind, die du sehen würdest, statt um 15 Uhr." },
+      { "en": "The page no longer says how many dishes your allergens hide.", "de": "Die Seite sagt nicht mehr, wie viele Gerichte deine Allergene ausblenden." },
+      { "en": "You can zoom the page with two fingers again.", "de": "Du kannst die Seite wieder mit zwei Fingern vergrössern." },
+      { "en": "Better with screen readers: the day picker says what it shows, and the page has a main heading.", "de": "Besser mit Screenreadern: Die Tagesauswahl sagt, was sie zeigt, und die Seite hat eine Hauptüberschrift." }
+    ]
+  }
+]

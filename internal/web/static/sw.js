@@ -1,5 +1,6 @@
-// The service worker: keeps the menus of every day the site offers (up to ten) in this browser,
-// so the site opens and works without a connection (on a train, in a basement canteen).
+// The service worker: keeps the menus of the days the site offers over the next two weeks (see
+// saveDays in app.js) in this browser, so the site opens and works without a connection (on a
+// train, in a basement canteen).
 //
 // While online, app.js sends it the days the picker offers, and it saves, in this order:
 //   1. the pages and the CSS, JavaScript and fonts (a few hundred KB, a second or two),
@@ -359,7 +360,7 @@ async function newerMenus(known) {
 }
 
 // menusIn reads from a page what the filters look at: its canteens, each with the dishes of both
-// meals. A service worker has no HTML parser, but these pages are all built by page.html, where
+// meals, and what the search of the coming days shows of them (see upcoming.js). A service worker has no HTML parser, but these pages are all built by page.html, where
 // html/template escapes every < > and " in a text.
 function menusIn(html) {
   const ENTITIES = { amp: '&', lt: '<', gt: '>', '#34': '"', '#39': "'", '#43': '+' };
@@ -369,15 +370,17 @@ function menusIn(html) {
     .map(([, name, value]) => [name, plain(value)]));
   const after = (part, tag) => part.split(tag).slice(1);
   return after(html, '<section class="canteen"').map((card) => {
-    const { campus, name, hours } = data(card);
-    const canteen = { campus, name, hours, lunch: [], dinner: [] };
+    const { id, campus, name, hours } = data(card);
+    // When each meal ends, from its hours under the name (" · 11:15–13:30").
+    const until = Object.fromEntries([...card.matchAll(/data-for-meal="(lunch|dinner)">[^<]*–(\d{1,2}:\d{2})</g)].map(([, meal, to]) => [meal, to.padStart(5, '0')]));
+    const canteen = { id, campus, name, hours, until, lunch: [], dinner: [] };
     for (const list of after(card, '<ul class="dishes"')) {
       canteen[data(list).meal] = after(list, '<li class="dish"').map((dish) => {
         const of = data(dish);
         const description = dish.match(/<span class="dish-desc">([\s\S]*?)<\/span>\s*<\/summary>/)?.[1] || '';
         return {
           diet: of.diet, allergens: of.allergens, student: of.student, staff: of.staff, external: of.external,
-          byWeight: of['by-weight'], text: `${of.name} ${of['name-de'] || ''} ${plain(description.replace(/<[^>]*>/g, ' '))}`,
+          byWeight: of['by-weight'], name: of.name, nameDe: of['name-de'] || '', text: `${of.name} ${of['name-de'] || ''} ${plain(description.replace(/<[^>]*>/g, ' '))}`,
         };
       });
     }
@@ -546,6 +549,13 @@ function page(e, url) {
 
 async function answerPage(e, url) {
   const days = await savedDays();
+  // "Tomorrow" (a shortcut of the app, see manifest.json): the next saved day, as the server
+  // answers it with the next day with menus.
+  if (url.searchParams.get('day') === 'tomorrow' && days.some((d) => d > today())) {
+    const next = new URL(url);
+    next.searchParams.set('day', days.find((d) => d > today()));
+    return Response.redirect(next.href, 302);
+  }
   const day = url.searchParams.get('day') || days[0];
   const offline = isOffline() || e.request.headers.get('X-Mensaplan-Offline') === '1';
   if (days.includes(day)) {

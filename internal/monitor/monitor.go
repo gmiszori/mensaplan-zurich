@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -93,6 +94,9 @@ type Minute struct {
 	Memory     uint64          `json:"mem,omitzero"`  // the container's memory, or Go's when unknown
 	CPU        float64         `json:"cpu,omitzero"`  // CPU seconds used during the minute
 	Goroutines int             `json:"g,omitzero"`
+	// Puzzle is the zero bits of the usage reports' puzzle when the minute was sampled (see
+	// package stats); 0 without usage reports.
+	Puzzle int `json:"pz,omitzero"`
 }
 
 // Day is one day's totals.
@@ -109,6 +113,13 @@ type Day struct {
 	// arrived, and "field=value" how many of them had that value. The fields are counted
 	// independently, never in combination.
 	Usage map[string]int `json:"usage,omitempty"`
+	// Sync chains (see package chains): how many there were (the latest count of the day), how
+	// many were opened by a device, each chain once a day, and how many of those were new.
+	SyncChains  int `json:"syncChains,omitempty"`
+	SyncOpened  int `json:"syncOpened,omitempty"`
+	SyncCreated int `json:"syncCreated,omitempty"`
+	// Storage is the data directory's size, the latest of the day (see SetStorageDir).
+	Storage *Storage `json:"storage,omitempty"`
 }
 
 // Run is one menu refresh.
@@ -212,12 +223,51 @@ type Monitor struct {
 	lastError, acked time.Time // see fileData
 
 	lastCPU float64 // CPU seconds used up to the last sample
+
+	puzzle     func() int // see SetPuzzle
+	syncChains func() int // see SetSyncChains
+	storageDir string     // see SetStorageDir
+	storageAt  time.Time  // when it was last measured
+}
+
+// SetSyncChains has Sample note how many sync chains there are each minute, as count gives it
+// (chains.Handler.Count).
+func (m *Monitor) SetSyncChains(count func() int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.syncChains = count
+}
+
+// CountSyncOpened counts a sync chain opened today for the first time (chains.Handler.Opened),
+// and whether it was just created.
+func (m *Monitor) CountSyncOpened(created bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d := m.day(m.now())
+	d.SyncOpened++
+	if created {
+		d.SyncCreated++
+	}
+}
+
+// SetPuzzle has Sample note the difficulty of the usage reports' puzzle each minute, as
+// puzzle gives it (stats.Handler.Difficulty).
+func (m *Monitor) SetPuzzle(puzzle func() int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.puzzle = puzzle
 }
 
 // Open loads the history from path. A missing file is fine; an unreadable one is moved aside
 // and the history starts empty, so a broken file never keeps the site from starting.
 func Open(path string, zone *time.Location) (*Monitor, error) {
-	m := &Monitor{path: path, zone: zone, now: time.Now, days: map[string]*Day{}}
+	return openAt(path, zone, time.Now)
+}
+
+// openAt is Open with the clock now, which the tests set to a day of their own: what is too
+// old to keep is dropped already while opening.
+func openAt(path string, zone *time.Location, now func() time.Time) (*Monitor, error) {
+	m := &Monitor{path: path, zone: zone, now: now, days: map[string]*Day{}}
 	m.started = m.now()
 	m.lastCPU = cpuSeconds()
 	raw, err := os.ReadFile(path)
@@ -340,9 +390,36 @@ func (m *Monitor) Sample() {
 	}
 	cpu := cpuSeconds()
 	m.mu.Lock()
+	puzzle, syncChains := m.puzzle, m.syncChains
+	dir := m.storageDir
+	if dir != "" && !m.storageAt.IsZero() && m.now().Sub(m.storageAt) < storageEvery {
+		dir = "" // measured not long ago
+	}
+	m.mu.Unlock()
+	var storage *Storage
+	if dir != "" {
+		s := measureStorage(dir)
+		storage = &s
+	}
+	// Not with m.mu held: the puzzle asks for BusiestUsage.
+	zeros, chains := 0, -1
+	if puzzle != nil {
+		zeros = puzzle()
+	}
+	if syncChains != nil {
+		chains = syncChains()
+	}
+	m.mu.Lock()
 	defer m.mu.Unlock()
-	b := m.minute(m.now())
-	b.Heap, b.Memory, b.Goroutines = heap, memory, goroutines
+	now := m.now()
+	b := m.minute(now)
+	b.Heap, b.Memory, b.Goroutines, b.Puzzle = heap, memory, goroutines, zeros
+	if chains >= 0 {
+		m.day(now).SyncChains = chains
+	}
+	if storage != nil {
+		m.day(now).Storage, m.storageAt = storage, now
+	}
 	b.CPU = max(cpu-m.lastCPU, 0)
 	m.lastCPU = cpu
 }
@@ -405,6 +482,27 @@ func (m *Monitor) CountUsage(fields map[string]string) {
 	for field, value := range fields {
 		d.Usage[field+"="+value]++
 	}
+}
+
+// BusiestUsage is the most usage reports counted in any 10 minutes over the last days (today
+// included): the usual peak, from which the reports' puzzle gets harder (see package stats).
+func (m *Monitor) BusiestUsage(days int) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now().In(m.zone)
+	most := 0
+	for i := range days {
+		d := m.days[now.AddDate(0, 0, -i).Format(time.DateOnly)]
+		if d == nil {
+			continue
+		}
+		for key, n := range d.Usage {
+			if strings.HasPrefix(key, "at=") {
+				most = max(most, n)
+			}
+		}
+	}
+	return most
 }
 
 // prune forgets days, runs and minutes past their keeping time. m.mu must be held.

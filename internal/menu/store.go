@@ -283,13 +283,18 @@ func (s *Store) Dates() []string {
 
 // Prune forgets menus before the given date and cached detail pages of those days, and
 // rebuilds the photo index, so photos of dishes no longer on any menu become unknown (and
-// their cached files can be deleted, see photos.Handler.Prune).
-func (s *Store) Prune(before string) {
+// their cached files can be deleted, see photos.Handler.Prune). It returns the menus it
+// forgot, by date, for the archive.
+func (s *Store) Prune(before string) (removed map[string]map[string]Day) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.changes++
-	for date := range s.data.Days {
+	removed = map[string]map[string]Day{}
+	for date, canteens := range s.data.Days {
 		if date < before {
+			if len(canteens) > 0 {
+				removed[date] = canteens
+			}
 			delete(s.data.Days, date)
 		}
 	}
@@ -305,6 +310,7 @@ func (s *Store) Prune(before string) {
 			s.indexPhotos(day)
 		}
 	}
+	return removed
 }
 
 // Moved returns where Open moved the store's file because it couldn't be read, or "" if it

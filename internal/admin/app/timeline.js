@@ -232,7 +232,7 @@ class Timeline {
       const [s, e] = groups[j];
       const v = values[j];
       const idle = this.kind.busiest ? 'busiest ' : 'latest ';
-      c.readout.innerHTML = `<span class="when">${esc((hovered < 0 ? idle : '') + this.kind.name(d, s, e, this.g))}</span>${esc(v == null ? 'no data' : c.format(v))}`;
+      c.readout.innerHTML = `<span class="when">${esc((hovered < 0 ? idle : '') + this.kind.name(d, s, e, this.g))}</span>${esc(v == null ? 'no data' : c.format(v, d, s, e))}`;
     }
     // The legend: each part's colour and name, with its share and count where pointed at
     // (or the latest).

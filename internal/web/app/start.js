@@ -13,6 +13,7 @@ function setUpMenus() {
   if (settings.openAll === true) openAll(true);
   showDistances();
   refreshStatus();
+  showWeekLinks();
   apply();
 }
 
@@ -27,6 +28,7 @@ function addBudgetLabel(list) {
   list.append(label);
 }
 
+state.meal = firstMeal();
 showLanguage();
 showPhotos();
 if (mode() === 'informatiker') nerdText();
@@ -35,6 +37,8 @@ showSettingsSheet();
 showAppSetting();
 showMealLabel();
 setUpMenus();
+showTips();
+showNews();
 root.classList.remove('loading');
 lastLayout = '';
 placeCards(); // again, now that the cards can be measured
@@ -43,8 +47,10 @@ placeCards(); // again, now that the cards can be measured
 const shown = () => {
   if (switching) return; // new menus came meanwhile (see checkSaved), shown by switchDay
   if (root.classList.contains('waiting')) fadeInMenus();
+  markPending();
   root.classList.remove('loading');
   placeCards(); // if anything changed while hidden
+  showSharedDish();
 };
 const firstScreen = firstPhotos();
 if (firstScreen.length) {
@@ -64,4 +70,4 @@ setTimeout(askDayMenus, DAY_MENUS_DELAY);
 // anything up; a failure changes nothing (see sendStats).
 const STATS_KEY = 'mp-stats'; // the day of the last report
 const STATS_DELAY = 3000;
-setTimeout(() => { try { sendStats(); } catch { /* no report today */ } }, STATS_DELAY);
+setTimeout(() => sendStats().catch(() => { /* no report today */ }), STATS_DELAY);

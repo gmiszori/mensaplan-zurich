@@ -103,6 +103,7 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   }
   switching = null;
   clearTimeout(slow);
+  markPending();
   root.classList.remove('loading', 'waiting');
   placeCards(); // if anything changed while hidden
   fade.cancel();
@@ -137,11 +138,13 @@ function preloadPhotos(doc) {
     });
 }
 
-// The menus are shown only once the photos on the first screen (and a little below) have
-// loaded, or failed and been removed (see dropPhoto), so no photo pops in or leaves a gap as
-// the visitor looks. firstPhotos needs the menus laid out; photosSettled waits for the
-// photos, at most SETTLE_WAIT (a bit longer than sw.js waits for a photo it hasn't saved).
-const SETTLE_WAIT = 3500;
+// The menus are shown once the photos on the first screen (and a little below) have loaded,
+// or failed and been removed (see dropPhoto), so no photo pops in or leaves a gap as the
+// visitor looks; but not later than SETTLE_WAIT, as the texts are there already and a slow
+// connection at lunchtime shouldn't keep them hidden. A photo still loading then shimmers like
+// the placeholder cards, and fades in once it is there (see markPending). firstPhotos needs the
+// menus laid out; photosSettled waits for the photos.
+const SETTLE_WAIT = 1000;
 function firstPhotos() {
   const below = innerHeight * 1.5;
   return [...grid.querySelectorAll('.thumb')]
@@ -156,6 +159,21 @@ function photosSettled(imgs) {
   }));
   return Promise.race([Promise.all(each), new Promise((resolve) => setTimeout(resolve, SETTLE_WAIT))]);
 }
+
+// markPending marks the photos in the menus that are still loading (those further down too,
+// which load as they come near): they shimmer until they are there (see .thumb.pending in
+// app.css), then fade in. One that fails is removed (see dropPhoto).
+function markPending() {
+  for (const img of grid.querySelectorAll('.thumb')) {
+    if (!img.complete) img.classList.add('pending');
+  }
+}
+document.addEventListener('load', (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.classList.contains('pending')) return;
+  img.classList.remove('pending');
+  if (!reduceMotion.matches) img.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 200, easing: 'ease-out' });
+}, true);
 
 // showDay puts the day of doc, a page from the server or sw.js, in place of the one shown.
 // With keep, it is newer menus of the same day: the meal shown and the scrolling stay.
@@ -186,6 +204,10 @@ function showDay(doc, keep = false) {
 // showAroundMenus puts in what goes with the day of doc besides its menus: the notes above
 // them, the days in the picker, the day it names and the time of the last refresh.
 function showAroundMenus(doc) {
+  // The canteens that serve nothing that day; a page saved before they were listed has none.
+  const idle = doc.getElementById('not-serving');
+  if (idle) document.getElementById('not-serving')?.replaceWith(document.importNode(idle, true));
+  else document.querySelector('#not-serving ul')?.replaceChildren();
   // The day, and for a saved copy when it was saved and which days are saved (see sw.js).
   for (const key of ['date', 'saved', 'savedDays']) {
     if (doc.body.dataset[key] === undefined) delete body.dataset[key];

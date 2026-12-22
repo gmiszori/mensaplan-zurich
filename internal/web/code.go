@@ -2,12 +2,14 @@ package web
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"mensaplan/internal/script"
 	"net/http"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +32,7 @@ var appParts = []string{
 	"switching",  // another day, in place
 	"topbar",     // the bar that scrolls away and back
 	"favourites", // starred canteens and dishes
+	"share",      // sharing a dish, and opening a shared link
 	"settings",   // the settings sheet, and the prices shown
 	"budget",     // the budget, which puts dearer dishes last
 	"selects",    // dropdowns where buttons don't fit
@@ -38,6 +41,12 @@ var appParts = []string{
 	"saved",      // saved pages, offline, and newer menus for the page shown
 	"connection", // online or offline
 	"install",    // adding the site to the home screen
+	"tips",       // tips for new visitors
+	"news",       // what's new, after an update
+	"week",       // a canteen's week
+	"upcoming",   // searching the coming days
+	"qr",         // QR codes, for the sync links
+	"sync",       // sync chains: the same settings on the visitor's devices
 	"start",      // sets the page up
 	"stats",      // the anonymous usage report
 }
@@ -54,11 +63,80 @@ var code = sync.OnceValue(func() map[string][]byte {
 			out[name] = withoutComments(name, data)
 		}
 	}
-	// In a function, so nothing of it is global.
-	app := slices.Concat([]byte("(() => {\n'use strict';\n\n"), script.Join(files, "app", appParts), []byte("})();\n"))
-	out["app.js"] = withoutComments("app.js", app)
+	out["app.js"] = appCode().js
 	return out
 })
+
+// appPart is a part of app.js as browsers get it: its lines, without comments, and the line of
+// app.js its first one is.
+type appPart struct {
+	name  string
+	start int
+	lines []string
+}
+
+// appCode is app.js: its parts one after the other, as script.Join puts them, without their
+// comments, in a function, so nothing of it is global. Its third line is APP_PARTS, where each
+// part starts, so that the page can say where in its script an error happened as "<part>:<line>"
+// (see base.js), the same for every version of a part that didn't change.
+var appCode = sync.OnceValue(func() (app struct {
+	js    []byte
+	parts []appPart
+}) {
+	script.Join(files, "app", appParts) // panics if a part is missing, or a file isn't listed
+	const head = "(() => {\n'use strict';\n%s\n\n"
+	line := strings.Count(head, "\n") + 1
+	var joined bytes.Buffer
+	for i, name := range appParts {
+		data, _ := fs.ReadFile(files, "app/"+name+".js")
+		data = withoutComments(name+".js", data)
+		if i > 0 {
+			joined.WriteByte('\n')
+			line++
+		}
+		lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		app.parts = append(app.parts, appPart{name: name, start: line, lines: lines})
+		joined.Write(data)
+		line += len(lines)
+	}
+	table := make([]string, len(app.parts))
+	for i, p := range app.parts {
+		table[i] = fmt.Sprintf("['%s',%d]", p.name, p.start)
+	}
+	app.js = slices.Concat(fmt.Appendf(nil, head, "const APP_PARTS = ["+strings.Join(table, ",")+"];"), joined.Bytes(), []byte("})();\n"))
+	return app
+})
+
+// ErrorPlace says whether at is a place in app.js: "<part>:<line>", the line in that part as
+// browsers get it (see appCode).
+func ErrorPlace(at string) bool {
+	_, ok := appLine(at)
+	return ok
+}
+
+// CodeLine is the code at a place in app.js (see ErrorPlace), trimmed, or "".
+func CodeLine(at string) string {
+	code, _ := appLine(at)
+	code = strings.TrimSpace(code)
+	if len(code) > 160 {
+		code = code[:157] + "..."
+	}
+	return code
+}
+
+func appLine(at string) (string, bool) {
+	name, n, ok := strings.Cut(at, ":")
+	line, err := strconv.Atoi(n)
+	if !ok || err != nil {
+		return "", false
+	}
+	for _, p := range appCode().parts {
+		if p.name == name && line >= 1 && line <= len(p.lines) {
+			return p.lines[line-1], true
+		}
+	}
+	return "", false
+}
 
 var (
 	// A line of JavaScript with nothing but a comment. A comment after code, or within /* */,

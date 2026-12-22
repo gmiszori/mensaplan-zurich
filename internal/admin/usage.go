@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"cmp"
 	"html/template"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"mensaplan/internal/monitor"
@@ -20,6 +22,17 @@ type usageView struct {
 	Yesterday       int    // its reports, from midnight to midnight
 	YesterdayChange change // against the day before
 	Shares          []shareRow
+	Errors          []errorRow // where browsers' script errors happened, most browsers first
+	ErrorDays       int        // the days Errors covers
+}
+
+// errorRow is a place in the site's script where errors happened, as the usage reports tell:
+// how many browsers had their last error of the day there.
+type errorRow struct {
+	Place     string // "<part>:<line>", or "other": a place of another version
+	Code      string // the code at it, in the running version
+	Yesterday int
+	Week      int // in the last ErrorDays days, yesterday included
 }
 
 // change is how a number changed, in percent. Both are "" without anything to compare with.
@@ -59,6 +72,32 @@ var usageFields = []struct{ name, label string }{
 	{"openAll", "Expanded dishes"},
 	{"noFooter", "Footer removed"},
 	{"informatiker", "Informatiker mode"},
+	{"protein", "Protein per franc"},
+	{"hideNutrition", "Nutrition hidden"},
+	{"news", "Told about new features"},
+	{"weeks", "Opened a canteen's week"},
+	{"shares", "Shared a dish"},
+	{"sharedOpens", "Opened a shared dish"},
+	{"upcomingOpens", "Opened a dish of the coming days"},
+	{"starsAdded", "Starred a dish"},
+	{"offline", "Went offline"},
+	{"errors", "Script errors"},
+}
+
+// errorDays is how many days the table of errors covers.
+const errorDays = 7
+
+// reportsWith is how many of a day's reports had the field: all of them, but for fields newer
+// reports brought (stats.Since), which older pages don't send.
+func reportsWith(usage map[string]int, field string) int {
+	if stats.Since[field] == 0 {
+		return usage["reports"]
+	}
+	n := 0
+	for _, value := range stats.Fields[field] {
+		n += usage[field+"="+value]
+	}
+	return n
 }
 
 // shownValues are the values of a field that the table shows: all but "no".
@@ -96,15 +135,16 @@ func (p *Page) usage(snap monitor.Snapshot, now time.Time) usageView {
 	}
 	v.DayChange = changed(v.Day, before24)
 	for _, f := range usageFields {
+		reports, reportsBefore := reportsWith(yesterday, f.name), reportsWith(before, f.name)
 		for i, value := range shownValues(f.name) {
 			n := yesterday[f.name+"="+value]
 			share := 0.0
-			if v.Yesterday > 0 {
-				share = float64(n) / float64(v.Yesterday)
+			if reports > 0 {
+				share = float64(n) / float64(reports)
 			}
 			row := shareRow{Key: f.name + "=" + value, Name: f.name, Label: f.label, Value: value, Count: n, Percent: strconv.FormatFloat(share*100, 'f', 0, 64) + "%", Meter: Meter(share)}
-			if v.Yesterday > 0 && before["reports"] > 0 {
-				then := float64(before[f.name+"="+value]) / float64(before["reports"])
+			if reports > 0 && reportsBefore > 0 {
+				then := float64(before[f.name+"="+value]) / float64(reportsBefore)
 				points := math.Round((share - then) * 100)
 				row.Change, row.Flat = signed(points)+" pts", points == 0
 			}
@@ -117,5 +157,35 @@ func (p *Page) usage(snap monitor.Snapshot, now time.Time) usageView {
 			v.Shares = append(v.Shares, row)
 		}
 	}
+
+	// The places of errors, over the last days.
+	places := map[string]*errorRow{}
+	v.ErrorDays = errorDays
+	for i := range errorDays {
+		for key, n := range snap.Days[now.AddDate(0, 0, -1-i).Format(time.DateOnly)].Usage {
+			place, ok := strings.CutPrefix(key, stats.ErrorField+"=")
+			if !ok || place == "" {
+				continue
+			}
+			row := places[place]
+			if row == nil {
+				row = &errorRow{Place: place}
+				if p.CodeLine != nil {
+					row.Code = p.CodeLine(place)
+				}
+				places[place] = row
+			}
+			row.Week += n
+			if i == 0 {
+				row.Yesterday += n
+			}
+		}
+	}
+	for _, row := range places {
+		v.Errors = append(v.Errors, *row)
+	}
+	slices.SortFunc(v.Errors, func(a, b errorRow) int {
+		return cmp.Or(b.Yesterday-a.Yesterday, b.Week-a.Week, strings.Compare(a.Place, b.Place))
+	})
 	return v
 }

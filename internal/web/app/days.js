@@ -20,7 +20,7 @@ function askDayMenus() {
 // The meal a day opens with: the one in its link, else as firstMeal decides.
 function mealOfDay(link, canteens) {
   const asked = new URL(link.href).searchParams.get('meal');
-  return asked || usualMeal(dayOf(link) === zurichDate(), canteens.some((canteen) => canteen.dinner.length > 0));
+  return asked || usualMeal(dayOf(link) === zurichDate(), canteens);
 }
 
 function dayMatches(day, canteens, meal) {

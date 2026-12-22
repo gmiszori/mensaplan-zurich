@@ -47,7 +47,12 @@ const applySetting = {
   near: locate,
   search: showSearch,
   noFooter: () => root.toggleAttribute('data-no-footer', settings.noFooter === true),
+  // Turned off, what was counted for the next report goes too.
+  stats: () => { if (settings.stats === false) try { localStorage.removeItem(COUNTS_KEY); } catch { /* none kept */ } },
   openAll: () => { openAll(settings.openAll === true); lastLayout = ''; placeCards(); },
+  // The dishes get taller or shorter, so the columns are laid out anew.
+  protein: () => { showPrices(); lastLayout = ''; placeCards(); },
+  cheapest: applyBudget, // the dishes sorted again
   // Open dishes get shorter or taller, so the columns are laid out anew.
   hideNutrition: () => {
     root.toggleAttribute('data-hide-nutrition', settings.hideNutrition === true);

@@ -64,7 +64,10 @@ type Page struct {
 	// development (ADMIN_DEV=1, see main.go).
 	Access  *Access
 	Fetcher Fetcher // optional: without it, Manage has no buttons for the menus
-	Log     *slog.Logger
+	// CodeLine, if set, is the code at a place in the site's script (web.CodeLine), shown
+	// beside the errors the usage reports tell of.
+	CodeLine func(place string) string
+	Log      *slog.Logger
 
 	retrying atomic.Int32 // photos being downloaded again (retryPhotos)
 	fetches  limiter
@@ -136,6 +139,8 @@ type view struct {
 	CanFetch      bool     // there is a Fetcher
 	Targets       []target // what Manage can fetch
 	Failing       []target // those whose latest fetch failed
+	Puzzle        bool     // the usage reports' puzzle was sampled in the kept minutes: its chart
+	Sync          bool     // there were sync chains on a kept day: their chart
 }
 
 // unseen is what hasn't been acknowledged yet. That is only about warnings and errors, which
@@ -166,6 +171,7 @@ type dayRow struct {
 	Date                                                          string
 	Requests, Errors, Refreshes, RefreshFailures                  int
 	PhotoDownloads, PhotoGone, PhotoFailures, PhotoLogos, Reports int
+	SyncOpened                                                    int // sync chains opened, each once
 }
 
 // runsPerPage is how many refreshes the table shows at a time.
@@ -228,6 +234,10 @@ func (p *Page) view(refreshes int) view {
 	v.Runs = p.runs(snap, refreshes)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
+	v.Puzzle = slices.ContainsFunc(snap.Minutes, func(m monitor.Minute) bool { return m.Puzzle > 0 })
+	for _, d := range snap.Days {
+		v.Sync = v.Sync || d.SyncChains > 0 || d.SyncOpened > 0
+	}
 	logged := 0 // warnings and errors in the list that aren't acknowledged
 	if p.Monitor.Logs != nil {
 		entries := p.Monitor.Logs.Entries()
@@ -383,7 +393,7 @@ func (p *Page) days(snap monitor.Snapshot, now time.Time) []dayRow {
 		if d, ok := snap.Days[day.Format(time.DateOnly)]; ok {
 			rows = append(rows, dayRow{Date: day.Format("Mon 02.01."), Requests: d.Requests, Errors: d.Errors,
 				Refreshes: d.Refreshes, RefreshFailures: d.RefreshFailures, PhotoDownloads: d.PhotoDownloads,
-				PhotoGone: d.PhotoGone, PhotoFailures: d.PhotoFailures, PhotoLogos: d.PhotoLogos, Reports: d.Usage["reports"]})
+				PhotoGone: d.PhotoGone, PhotoFailures: d.PhotoFailures, PhotoLogos: d.PhotoLogos, Reports: d.Usage["reports"], SyncOpened: d.SyncOpened})
 		}
 	}
 	return rows

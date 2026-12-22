@@ -1,20 +1,31 @@
 // ---------- filtering ----------
 
 const state = {
-  meal: firstMeal(), // "lunch" or "dinner"
+  meal: 'lunch', // "lunch" or "dinner"; start.js sets the first (firstMeal), once the filters can be read
   query: '',
 };
 
-// The meal in the link (the picker keeps it when switching days), otherwise lunch, except
-// after 15:00 today, when dinner is what people are looking for. The server decides the same
-// way; this is for saved pages, which keep the meal of when they were saved.
+// The meal in the link (the picker keeps it when switching days), otherwise as usualMeal
+// decides for the page's menus. The server decides about the same way, without the visitor's
+// filters; this also serves saved pages, which keep the meal of when they were saved.
 function firstMeal() {
   const asked = new URLSearchParams(location.search).get('meal');
   if (asked === 'lunch' || asked === 'dinner') return asked;
-  return usualMeal(isToday, document.querySelector('.dishes[data-meal="dinner"] .dish') !== null);
+  return usualMeal(isToday, menusOfPage(document));
 }
-function usualMeal(today, hasDinner) {
-  return today && hasDinner && zurichClock() >= '15:00' ? 'dinner' : 'lunch';
+
+// usualMeal is the meal a day opens with: lunch, except today once the lunches the visitor
+// would see are over, when dinner is what people are looking for, if there is one. Those
+// lunches are of the canteens on their campuses with a lunch dish that fits their settings
+// (all the canteens' if none has one); over once the last of them ends (at 15:00 if none says
+// when). canteens are as menusOfPage reads them.
+const LUNCH_OVER = '15:00'; // for lunches without hours
+function usualMeal(today, canteens) {
+  if (!today || !canteens.some((canteen) => canteen.dinner.length > 0)) return 'lunch';
+  const lunches = canteens.filter((canteen) => canteen.lunch.length > 0);
+  const seen = lunches.filter((canteen) => campusMatches(canteen.campus) && canteen.lunch.some(fitsSettings));
+  const ends = (seen.length ? seen : lunches).map((canteen) => canteen.until?.lunch || LUNCH_OVER).sort();
+  return ends.length === 0 || zurichClock() >= ends.at(-1) ? 'dinner' : 'lunch';
 }
 
 // Lowercase and without accents, so "creme" finds "Crème". In the Informatiker mode, which
@@ -95,6 +106,12 @@ function closingTime(hours) {
   return '';
 }
 
+// openingTime is when the next opening window today begins ("17:30"), or "" if none does.
+function openingTime(hours) {
+  const now = zurichClock();
+  return hours.split(' ').map((window) => window.split('-')[0]).find((from) => from && now < from) || '';
+}
+
 function isOpen(hours) {
   return closingTime(hours) !== '';
 }
@@ -114,11 +131,32 @@ function notice(id, key, count) {
   setText(el, key, count);
 }
 
+// showNotServing lists, after all the canteens, those on the visitor's campuses that serve
+// nothing at the meal shown, though they do on another day (see idleView in page.go), favourites
+// first. Not while searching: they have nothing to find.
+function showNotServing() {
+  const box = document.getElementById('not-serving');
+  if (!box) return;
+  const items = [...box.querySelectorAll('li')];
+  const fav = (li) => settings.fav.includes(li.dataset.id);
+  let shown = 0;
+  for (const li of items) {
+    // data-serves: a page saved by an older version, which listed every canteen without the meal.
+    const missing = li.dataset.missing?.split(' ') ?? ['lunch', 'dinner'].filter((meal) => !li.dataset.serves.split(' ').includes(meal));
+    li.hidden = !campusMatches(li.dataset.campus) || !missing.includes(state.meal);
+    li.classList.toggle('fav', fav(li));
+    if (!li.hidden) shown++;
+  }
+  items.sort((a, b) => fav(b) - fav(a) || a.dataset.order - b.dataset.order);
+  box.querySelector('ul').append(...items);
+  for (const span of box.querySelectorAll('[data-for-meal]')) span.hidden = span.dataset.forMeal !== state.meal;
+  box.hidden = shown === 0 || state.query.trim() !== '';
+}
+
 function apply() {
   const query = fold(state.query.trim());
   const openNow = settings.open === true && isToday;
   let shown = 0;
-  let hiddenByAllergens = 0;
   let starredHits = 0;
 
   for (const card of cards) {
@@ -133,7 +171,6 @@ function apply() {
       let overShown = false;
       for (const dish of dishesOf(list)) {
         const allergenOk = !allergenHidden(dish.dataset);
-        if (campusOk && !allergenOk) hiddenByAllergens++;
         if (campusOk && allergenOk && dish.hasAttribute('data-starred')) starredHits++;
         const over = overBudget(dish);
         const ok = fitsSettings(dish.dataset)
@@ -162,11 +199,12 @@ function apply() {
   }
 
   document.getElementById('no-results').hidden = shown > 0 || cards.length === 0;
-  notice('hidden-count', 'hiddenDishes', hiddenByAllergens);
   notice('starred-hits', 'starredToday', starredHits);
 
   for (const button of document.querySelectorAll('[data-meal-button]')) {
     button.setAttribute('aria-pressed', String(button.dataset.mealButton === state.meal));
   }
+  showNotServing();
+  showUpcoming();
   placeCards();
 }

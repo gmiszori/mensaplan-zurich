@@ -40,7 +40,13 @@ Not sure where your change belongs? Just ask in an issue.
    If you changed the page's JavaScript or CSS, the [browser tests](#browser-tests) are
    worth running too. If you can't run them, that's fine: GitHub runs everything on your pull
    request.
-5. Open the pull request against `main`. Say what was wrong or missing and how you checked your
+5. If visitors will notice your change, add a line about it to `internal/web/changelog.json`,
+   under the next version (see [Versions](docs/deploying.md#versions)): a new feature under
+   `features`, the fix of a problem a released version had under `fixes`, in English and
+   German. A problem that never reached a release (in a feature of the coming version, say)
+   gets no entry: its fix is part of that feature. Mark a feature `"highlight": true` if
+   visitors wouldn't find it on their own (a gesture, a setting).
+6. Open the pull request against `main`. Say what was wrong or missing and how you checked your
    change. For anything visible, a screenshot helps a lot.
 
 ### The title

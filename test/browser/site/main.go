@@ -24,9 +24,11 @@
 //	                                     requests wait instead of failing. Photos already on
 //	                                     their way come only in part.
 //	POST /__test/mode?photodelay=ms      answers the large photos after that long
+//	POST /__test/mode?thumbdelay=ms      answers the small photos after that long
 //	POST /__test/mode?deployed=1         as after a deploy: the pages link another version of
 //	                                     the static files, and their hashes change, those in
 //	                                     /api/days too (their menus' hashes stay)
+//	POST /__test/mode?release=1          pages name their release (see Release)
 //	POST /__test/mode                    back to normal
 //	GET  /__test/log                     the page and /api/days requests since the last call
 //	                                     (pages fetched by app.js are marked " (app)")
@@ -63,6 +65,7 @@ import (
 	"mensaplan/internal/admin"
 	"mensaplan/internal/ascii"
 	"mensaplan/internal/catalog"
+	"mensaplan/internal/chains"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/monitor"
 	"mensaplan/internal/photos"
@@ -72,6 +75,11 @@ import (
 
 // Days is how many days have menus, from today on.
 const Days = 5
+
+// Release is the site's version: after every release in changelog.json, so the settings list
+// them all. Pages say they are of no release (data-release="") unless /__test/mode?release=1,
+// so the window with what's new (news.js) shows only in the tests about it.
+const Release = "999.0.0"
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:18090", "where to listen")
@@ -118,7 +126,7 @@ func main() {
 	// The Informatiker mode's photos, as on the real site.
 	photoHandler.ASCII = ascii.Draw
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: "test",
+		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: Release,
 		Photos: photoHandler, StaleAfter: 6 * time.Hour,
 	}
 	if err := writeHistory(filepath.Join(dir, "monitor.json"), zone); err != nil {
@@ -130,6 +138,9 @@ func main() {
 	}
 	mon.Sample()
 	recordRuns(mon, cat)
+	// The data directory's size, for the admin page's storage chart.
+	mon.SetStorageDir(dir)
+	mon.Sample()
 	mon.Logs = monitor.NewLogRing(slog.NewTextHandler(io.Discard, nil)) // not DiscardHandler: it takes no records at all
 	logProblems(slog.New(mon.Logs), cat)
 	// One usage report today, for the admin page's table: in English, nothing starred.
@@ -139,11 +150,17 @@ func main() {
 		http.Error(w, "photo unavailable", http.StatusBadGateway)
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/photos/aa.jpg", nil))
 	t := &controls{store: store, catalog: cat, photoSource: source.URL}
-	site.Stats = &stats.Handler{Count: t.countStats}
+	site.Stats = &stats.Handler{Count: t.countStats, Bits: 8, Place: web.ErrorPlace} // solved at once: the tests wait only seconds
+	syncChains, err := chains.Open(filepath.Join(dir, "sync"), slog.New(slog.DiscardHandler))
+	if err != nil {
+		log.Fatal(err)
+	}
+	syncChains.Bits = 8
+	site.Sync = syncChains
 	site.Admin = &admin.Page{
 		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zone, Release: "test",
 		StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: logger,
-		Fetcher: &fetcher{mon: mon, catalog: cat},
+		Fetcher: &fetcher{mon: mon, catalog: cat}, CodeLine: web.CodeLine,
 	}
 	t.site = mon.Middleware(site.Handler())
 
@@ -246,15 +263,18 @@ func recordRuns(mon *monitor.Monitor, cat *catalog.Catalog) {
 }
 
 // fill puts Days days of menus into the store: four canteens, each with three dishes for
-// lunch and two for dinner, most of them with a photo and some with nutrition values.
+// lunch and two for dinner, most of them with a photo and some with nutrition values, and a
+// fifth on the last day only. The days of this week before today have menus too, for the week
+// view (day 0, day -1, ...).
 func fill(store *menu.Store, cat *catalog.Catalog, zone *time.Location, photoSource string) {
 	today := time.Now().In(zone)
-	from := today.Format(time.DateOnly)
+	passed := int(today.Sub(menu.WeekStart(today)).Hours() / 24) // days of this week before today
+	from := today.AddDate(0, 0, -passed).Format(time.DateOnly)
 	to := today.AddDate(0, 0, Days-1).Format(time.DateOnly)
 	diets := []string{"vegan", "vegetarian", "meat", "fish"}
 	for c, canteen := range cat.Canteens[:4] {
 		days := map[string]menu.Day{}
-		for d := range Days {
+		for d := -passed; d < Days; d++ {
 			date := today.AddDate(0, 0, d).Format(time.DateOnly)
 			dish := func(meal string, n int) menu.Dish {
 				name := fmt.Sprintf("%s %s %d, day %d", canteen.ID, meal, n+1, d+1)
@@ -283,6 +303,17 @@ func fill(store *menu.Store, cat *catalog.Catalog, zone *time.Location, photoSou
 		}
 		store.Replace(canteen.ID, from, to, days)
 	}
+	// A fifth canteen serves only on the last day, so it is listed under "No lunch" and "No
+	// dinner" on the others. The rest of the catalog never serves, and isn't.
+	last := today.AddDate(0, 0, Days-1).Format(time.DateOnly)
+	dish := func(name string) menu.Dish {
+		return menu.Dish{Name: menu.Same(cat.Canteens[4].ID + " " + name), Diet: "vegan", Allergens: []string{"gluten"},
+			Prices: menu.Prices{Student: 7, Staff: 9, External: 11.5}}
+	}
+	store.Replace(cat.Canteens[4].ID, last, last, map[string]menu.Day{last: {
+		Lunch:  menu.Meal{From: "11:00", To: "14:00", Dishes: []menu.Dish{dish("late lunch")}},
+		Dinner: menu.Meal{From: "17:00", To: "23:59", Dishes: []menu.Dish{dish("late dinner")}},
+	}})
 }
 
 // controls answers the tests' own addresses (see the top of this file) and passes everything
@@ -296,8 +327,10 @@ type controls struct {
 	mu         sync.Mutex
 	delay      time.Duration
 	photoDelay time.Duration
+	thumbDelay time.Duration
 	down, hang bool
 	deployed   bool
+	release    bool
 	hangSince  time.Time
 	log        []string
 	counted    []map[string]string // usage reports counted, see /__test/stats
@@ -322,12 +355,14 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		ms, _ := strconv.Atoi(q.Get("delay"))
 		photoMS, _ := strconv.Atoi(q.Get("photodelay"))
+		thumbMS, _ := strconv.Atoi(q.Get("thumbdelay"))
 		c.mu.Lock()
 		c.delay, c.photoDelay = time.Duration(ms)*time.Millisecond, time.Duration(photoMS)*time.Millisecond
+		c.thumbDelay = time.Duration(thumbMS) * time.Millisecond
 		if q.Has("hang") && !c.hang {
 			c.hangSince = time.Now()
 		}
-		c.down, c.hang, c.deployed = q.Has("down"), q.Has("hang"), q.Has("deployed")
+		c.down, c.hang, c.deployed, c.release = q.Has("down"), q.Has("hang"), q.Has("deployed"), q.Has("release")
 		c.mu.Unlock()
 		return
 	case "/__test/stats":
@@ -372,14 +407,17 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	time.Sleep(delay)
-	if strings.HasPrefix(r.URL.Path, "/photos/") && strings.Contains(r.URL.Path, "-large") {
+	if strings.HasPrefix(r.URL.Path, "/photos/") {
 		c.mu.Lock()
-		photoDelay := c.photoDelay
+		photoDelay := c.thumbDelay
+		if strings.Contains(r.URL.Path, "-large") {
+			photoDelay = c.photoDelay
+		}
 		c.mu.Unlock()
 		time.Sleep(photoDelay)
 	}
 	c.mu.Lock()
-	hang, under, deployed := c.hang, started.Before(c.hangSince), c.deployed
+	hang, under, deployed, release := c.hang, started.Before(c.hangSince), c.deployed, c.release
 	c.mu.Unlock()
 	if hang {
 		// A photo already on its way starts to come, then stops; anything else gets no answer.
@@ -399,6 +437,9 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/":
 		rewrite(w, r, c.site, func(body []byte) []byte {
 			body = withoutAnalytics(body)
+			if !release {
+				body = bytes.Replace(body, []byte(`data-release="`+Release+`"`), []byte(`data-release=""`), 1)
+			}
 			if deployed {
 				body = staticVersion.ReplaceAll(body, []byte("${1}0"))
 				body = pageHash.ReplaceAll(body, []byte("${1}0"))

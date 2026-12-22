@@ -190,6 +190,12 @@ func TestPage(t *testing.T) {
 				t.Errorf("%s: page lacks %q", path, want)
 			}
 		}
+		if strings.Contains(body, `data-chart="puzzle"`) {
+			t.Errorf("%s: a chart of the usage reports' puzzle, without usage reports", path)
+		}
+		if strings.Contains(body, `data-chart="syncChains"`) {
+			t.Errorf("%s: a chart of sync chains, without any", path)
+		}
 		if h, u := strings.Index(body, `id="part-health"`), strings.Index(body, `id="part-usage"`); h < 0 || u < h {
 			t.Errorf("%s: health at %d, usage at %d", path, h, u)
 		}
@@ -261,6 +267,20 @@ func TestPage(t *testing.T) {
 	}
 	if m.Start+int64(last)*60 > data.Now || data.Now-(m.Start+int64(last)*60) >= 60 {
 		t.Errorf("the last minute starts at %d, now is %d", m.Start+int64(last)*60, data.Now)
+	}
+
+	// With usage reports, the puzzle's difficulty is sampled, and charted.
+	// So are the sync chains, once there are any.
+	mon.SetPuzzle(func() int { return stats.BaseBits })
+	mon.SetSyncChains(func() int { return 3 })
+	mon.Sample()
+	w = httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	if !strings.Contains(w.Body.String(), `data-chart="puzzle"`) {
+		t.Error("no chart of the usage reports' puzzle")
+	}
+	if !strings.Contains(w.Body.String(), `data-chart="syncChains"`) || !strings.Contains(w.Body.String(), "Sync chains opened") {
+		t.Error("no chart or column of sync chains")
 	}
 
 	// With Access configured, a request without a valid token gets nothing.
@@ -875,5 +895,68 @@ func TestAcknowledge(t *testing.T) {
 	ack(strconv.FormatInt(time.Now().UnixNano(), 10))
 	if !p.view(1).Problems {
 		t.Error("ETH's menus fail, but Health is green")
+	}
+}
+
+func TestPuzzleData(t *testing.T) {
+	m, err := monitor.Open(filepath.Join(t.TempDir(), "monitor.json"), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Page{Monitor: m, Zone: time.UTC}
+	m.Sample()
+	m.SetPuzzle(func() int { return stats.BaseBits + 2 })
+	m.Sample()
+	d := p.data().Minutes
+	last := len(d.Puzzle) - 1
+	if d.Puzzle[last] == nil || *d.Puzzle[last] != 4 || *d.PuzzleBits[last] != stats.BaseBits+2 || d.Puzzle[last-1] != nil {
+		t.Errorf("puzzle in the chart data: %v, %v", d.Puzzle[last-1:], d.PuzzleBits[last-1:])
+	}
+}
+
+func TestSyncData(t *testing.T) {
+	m, err := monitor.Open(filepath.Join(t.TempDir(), "monitor.json"), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Page{Monitor: m, Zone: time.UTC}
+	m.SetSyncChains(func() int { return 7 })
+	m.Sample()
+	m.CountSyncOpened(true)
+	m.CountSyncOpened(false)
+	s := p.data().Sync
+	last := len(s.Chains) - 1
+	if s.Chains[last] == nil || *s.Chains[last] != 7 || *s.Opened[last] != 2 || *s.Created[last] != 1 || s.Chains[last-1] != nil {
+		t.Errorf("sync in the chart data: %v %v %v", s.Chains[last-1:], s.Opened[last-1:], s.Created[last-1:])
+	}
+	if rows := p.days(m.Snapshot(), time.Now()); len(rows) == 0 || rows[0].SyncOpened != 2 {
+		t.Errorf("daily table: %+v", rows)
+	}
+}
+
+// A field newer reports brought is shared out of the reports that have it; the places of
+// errors are listed with their code, most browsers yesterday first.
+func TestUsageNewFields(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	day := func(back int) string { return now.AddDate(0, 0, -back).Format(time.DateOnly) }
+	snap := monitor.Snapshot{Days: map[string]monitor.Day{
+		// 10 reports, 4 of them of version 3: 1 of those opened a week.
+		day(1): {Usage: map[string]int{"reports": 10, "weeks=0": 3, "weeks=1": 1, "error=": 2, "error=filter:12": 1, "error=other": 1}},
+		day(3): {Usage: map[string]int{"reports": 5, "error=week:3": 4, "error=filter:12": 1}},
+		day(9): {Usage: map[string]int{"reports": 5, "error=week:3": 50}}, // too old
+	}}
+	v := (&Page{CodeLine: func(at string) string { return "code of " + at }}).usage(snap, now)
+	for _, row := range v.Shares {
+		if row.Key == "weeks=1" && (row.Count != 1 || row.Percent != "25%") {
+			t.Errorf("weeks=1: %+v", row)
+		}
+	}
+	want := []errorRow{
+		{Place: "filter:12", Code: "code of filter:12", Yesterday: 1, Week: 2},
+		{Place: "other", Code: "code of other", Yesterday: 1, Week: 1},
+		{Place: "week:3", Code: "code of week:3", Week: 4},
+	}
+	if !slices.Equal(v.Errors, want) {
+		t.Errorf("errors %+v, want %+v", v.Errors, want)
 	}
 }

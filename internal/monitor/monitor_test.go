@@ -17,11 +17,10 @@ var zurich, _ = time.LoadLocation("Europe/Zurich")
 // open returns a Monitor whose clock is *now.
 func open(t *testing.T, path string, now *time.Time) *Monitor {
 	t.Helper()
-	m, err := Open(path, zurich)
+	m, err := openAt(path, zurich, func() time.Time { return *now })
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.now = func() time.Time { return *now }
 	return m
 }
 
@@ -240,5 +239,69 @@ func TestAcknowledge(t *testing.T) {
 	}
 	if s := open(t, path, &now).Snapshot(); s.LastError.Unix() != 1797504959 || !s.Acked.IsZero() {
 		t.Errorf("a file of version 1: last error %v, acknowledged %v", s.LastError, s.Acked)
+	}
+}
+
+func TestBusiestUsage(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 5, 0, 0, zurich)
+	m := open(t, filepath.Join(t.TempDir(), "monitor.json"), &now)
+	report := map[string]string{"lang": "de"}
+	for range 3 {
+		m.CountUsage(report) // 12:00 today
+	}
+	now = now.AddDate(0, 0, -2).Add(-time.Hour)
+	for range 5 {
+		m.CountUsage(report) // 11:00 two days ago
+	}
+	now = now.AddDate(0, 0, -10)
+	for range 9 {
+		m.CountUsage(report) // too long ago
+	}
+	now = time.Date(2026, 12, 14, 12, 5, 0, 0, zurich)
+	if got := m.BusiestUsage(7); got != 5 {
+		t.Errorf("busiest 10 minutes of a week: %d, want 5", got)
+	}
+	if got := m.BusiestUsage(1); got != 3 {
+		t.Errorf("busiest 10 minutes of today: %d, want 3", got)
+	}
+}
+
+// Sample measures the data directory, by what is in it, again only after storageEvery.
+func TestStorage(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, n int) {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, make([]byte, n), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("photos/aa/1.jpg", 3000)
+	write("menus.json", 2000)
+	write("archive/2026-12.json", 500)
+	write("logs/x.log", 100)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	m, err := openAt(filepath.Join(t.TempDir(), "monitor.json"), time.UTC, func() time.Time { return now })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.SetStorageDir(dir)
+	m.Sample()
+	got := *m.Snapshot().Days["2026-12-14"].Storage
+	if got.Photos != 3000 || got.Menus != 2000 || got.Archive != 500 || got.Other != 100 || got.Total() != 5600 || got.Free == 0 {
+		t.Errorf("storage %+v", got)
+	}
+	write("menus.json", 4000)
+	now = now.Add(storageEvery - time.Second)
+	m.Sample()
+	if got := m.Snapshot().Days["2026-12-14"].Storage.Menus; got != 2000 {
+		t.Errorf("measured again too soon: menus %d", got)
+	}
+	now = now.Add(time.Second)
+	m.Sample()
+	if got := m.Snapshot().Days["2026-12-14"].Storage.Menus; got != 4000 {
+		t.Errorf("not measured again: menus %d", got)
 	}
 }

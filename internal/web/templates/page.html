@@ -2,8 +2,9 @@
 <html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
-  <!-- No zooming with two fingers: Safari ignores this, but follows touch-action in app.css. -->
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <!-- Zooming with two fingers is allowed, for those who need larger text; a double tap doesn't
+       zoom (touch-action in app.css). -->
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{{call .T "pageTitle"}}</title>
   <meta name="description" content="{{call .T "pageDescription"}}">
@@ -23,17 +24,21 @@
   <link rel="apple-touch-startup-image" href="/static/{{.Path}}?v={{$.Version}}" media="{{.Media}}">
   {{- end}}
   <!-- How the link looks when shared in a message or post (Open Graph, also read by
-       iMessage, WhatsApp, Slack, Telegram, ...). -->
+       iMessage, WhatsApp, Slack, Telegram, ...): the site, or a shared dish (see dishPreview). -->
+  {{- with .Preview}}
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Mensaplan Zürich">
-  <meta property="og:title" content="{{call .T "pageTitle"}}">
-  <meta property="og:description" content="{{call .T "pageDescription"}}">
-  <meta property="og:url" content="{{.SiteURL}}/">
-  <meta property="og:image" content="{{.SiteURL}}/static/og.png?v={{.Version}}">
-  <meta property="og:image:width" content="1200">
-  <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Mensaplan Zürich: the menus of ETH and UZH canteens in Zurich on one page">
+  <meta property="og:title" content="{{.Title}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{$.SiteURL}}{{.Path}}">
+  <meta property="og:image" content="{{$.SiteURL}}{{.Image}}">
+  {{- with .ImageWidth}}
+  <meta property="og:image:width" content="{{.}}">{{end}}
+  {{- with .ImageHeight}}
+  <meta property="og:image:height" content="{{.}}">{{end}}
+  <meta property="og:image:alt" content="{{.ImageAlt}}">
   <meta property="og:locale" content="{{if eq .Lang "de"}}de_CH{{else}}en_US{{end}}">
+  {{- end}}
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
   <!-- The text font: without this, its download only starts once the stylesheet is read. -->
@@ -43,7 +48,7 @@
   <script src="/static/app.js?v={{.Version}}" defer></script>
   <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0d012aaaaf8d433fa8ea607f2200131f"}'></script><!-- End Cloudflare Web Analytics -->
 </head>
-<body data-date="{{.Date}}" data-hash="{{.Hash}}" data-menus="{{.Menus}}" data-texts="{{.JSTexts}}"{{if .Stats}} data-stats="on"{{end}}>
+<body data-date="{{.Date}}" data-release="{{.Release}}" data-hash="{{.Hash}}" data-menus="{{.Menus}}" data-texts="{{.JSTexts}}"{{if .Stats}} data-stats="on"{{end}}{{if .Sync}} data-sync="on"{{end}}>
 <svg width="0" height="0" class="icons" aria-hidden="true">
   <!-- Diet icons, drawn filled on a 16 grid: a leaf (vegan), the same leaf as an outline (vegetarian), a drumstick
        (meat) and a fish. -->
@@ -58,6 +63,7 @@
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></symbol>
   <symbol id="i-plus-square" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></symbol>
   <symbol id="i-chevron-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
   <symbol id="i-wifi-off" viewBox="0 0 24 24"><line x1="1" y1="1" x2="23" y2="23"/><path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55"/><path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39"/><path d="M10.71 5.05A16 16 0 0 1 22.58 9"/><path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
@@ -70,7 +76,7 @@
      settings (boot.js sets html[data-search] before anything is drawn). -->
 <header class="topbar" id="topbar">
   <div class="container site-header">
-    <a class="brand" href="/">{{call .B "brand"}}</a>
+    <h1 class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></h1>
     <div class="header-actions">
       <button class="icon-btn" type="button" id="open-settings" aria-label="{{call .T "settings"}}" data-i18n="aria-label:settings"><svg><use href="#i-settings"/></svg></button>
     </div>
@@ -93,10 +99,11 @@
 <div class="today-dock">
   <button class="when-button today-button" type="button" id="back-today" tabindex="-1"><svg><use href="#i-back"/></svg><span>{{call .B "backToday"}}</span></button>
 </div>
-<div class="when-dock">
+<nav class="when-dock" aria-label="{{call .T "dayMeal"}}" data-i18n="aria-label:dayMeal">
   <div class="when">
-    <button class="when-button" type="button" id="when" aria-expanded="false" aria-controls="when-panel" aria-label="{{call .T "day"}}, {{call .T "meal"}}" data-i18n="aria-label:dayMeal">
-      <svg><use href="#i-calendar"/></svg><span><span id="when-day">{{.DayLabel}}</span> · <span data-meal-label="lunch"{{if eq .Meal "dinner"}} hidden{{end}}>{{call .B "lunch"}}</span><span data-meal-label="dinner"{{if ne .Meal "dinner"}} hidden{{end}}>{{call .B "dinner"}}</span></span>
+    <!-- Named by what it shows, after "Day, meal:" for screen readers. -->
+    <button class="when-button" type="button" id="when" aria-expanded="false" aria-controls="when-panel">
+      <svg aria-hidden="true"><use href="#i-calendar"/></svg><span class="sr-only">{{call .B "dayMeal"}}: </span><span><span id="when-day">{{.DayLabel}}</span> · <span data-meal-label="lunch"{{if eq .Meal "dinner"}} hidden{{end}}>{{call .B "lunch"}}</span><span data-meal-label="dinner"{{if ne .Meal "dinner"}} hidden{{end}}>{{call .B "dinner"}}</span></span>
     </button>
     <div class="when-panel" id="when-panel" tabindex="-1" hidden>
       <div class="segmented" role="group" aria-label="{{call .T "meal"}}" data-i18n="aria-label:meal">
@@ -119,13 +126,51 @@
       {{end}}
     </div>
   </div>
-</div>
+</nav>
 
 <main class="container">
   <p class="notice offline" id="offline" hidden><svg aria-hidden="true"><use href="#i-wifi-off"/></svg><span id="offline-text"></span></p>
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   <p class="notice" id="starred-hits" hidden></p>
-  <p class="notice" id="hidden-count" hidden></p>
+
+  <!-- Tips for new visitors, at most one a day, each shown until dismissed (see tips.js). -->
+  <!-- Each card: an icon, its title and text, and "Later" (again tomorrow) beside its button. -->
+  <section class="tip" id="tip-welcome" aria-labelledby="tip-welcome-title" hidden>
+    <button class="icon-btn tip-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close" data-tip-close><svg><use href="#i-x"/></svg></button>
+    <div class="tip-head">
+      <span class="tip-icon welcome" aria-hidden="true"><svg><use href="#i-settings"/></svg></span>
+      <div><p class="tip-step">{{call .B "tipWelcomeLabel"}}</p><h2 class="tip-title" id="tip-welcome-title">{{call .B "tipWelcome"}}</h2></div>
+    </div>
+    <p class="tip-text">{{call .B "tipWelcomeText"}}</p>
+    <h3 class="tip-label">{{call .B "setDiet"}}</h3>
+    <div class="segmented tip-segmented" data-tip-setting="diet">
+      <button type="button" value="" aria-pressed="true">{{call .B "dietAll"}}</button>
+      <button type="button" value="vegetarian" aria-pressed="false">{{call .B "vegetarian"}}</button>
+      <button type="button" value="vegan" aria-pressed="false">{{call .B "vegan"}}</button>
+    </div>
+    <h3 class="tip-label">{{call .B "setCampuses"}}</h3>
+    <div class="tip-chips" data-tip-setting="campuses">
+      {{range .Campuses}}<button class="chip" type="button" value="{{.ID}}" aria-pressed="false"><svg aria-hidden="true"><use href="#i-check"/></svg>{{.Name}}</button>{{end}}
+    </div>
+    <div class="tip-foot">
+      <span class="tip-actions"><button class="chip tip-later" type="button" data-tip-later>{{call .B "tipLater"}}</button><button class="chip primary tip-done" type="button" data-tip-close>{{call .B "tipDone"}}</button></span>
+    </div>
+  </section>
+  <section class="tip" id="tip-install" aria-labelledby="tip-install-title" hidden>
+    <button class="icon-btn tip-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close" data-tip-close><svg><use href="#i-x"/></svg></button>
+    <div class="tip-head">
+      <span class="tip-icon install" aria-hidden="true"><svg><use href="#i-plus-square"/></svg></span>
+      <div><p class="tip-step">{{call .B "tipInstallLabel"}}</p><h2 class="tip-title" id="tip-install-title">{{call .B "tipInstall"}}</h2></div>
+    </div>
+    <p class="tip-text">{{call .B "tipInstallText"}}</p>
+    <div class="tip-foot">
+      <span class="tip-actions"><button class="chip tip-later" type="button" data-tip-later>{{call .B "tipLater"}}</button><button class="chip primary tip-done" type="button" data-tip-install><span data-guide>{{call .B "showHow"}}</span><span data-prompt hidden>{{call .B "install"}}</span></button></span>
+    </div>
+  </section>
+  <!-- Under the name of the canteen whose dish was opened first, pointing at its star. -->
+  <template id="tip-fav">
+    <p class="tip-fav"><span class="tip-fav-icon" aria-hidden="true"><svg><use href="#i-star"/></svg></span><span class="tip-fav-text">{{call .B "tipFav"}}</span><button class="icon-btn tip-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close" data-tip-close><svg><use href="#i-x"/></svg></button></p>
+  </template>
 
   <!-- Placeholder cards, shown while app.js applies the visitor's settings, if that takes a
        noticeable while (see boot.js). -->
@@ -137,11 +182,11 @@
 
   <div class="canteens" id="canteens">
     {{range .Canteens}}
-    <section class="canteen" data-order="{{.Order}}" data-id="{{.ID}}" data-campus="{{.Campus}}" data-hours="{{.Hours}}" data-name="{{.Name}}" data-lat="{{.Lat}}" data-lng="{{.Lng}}">
+    <section class="canteen" data-order="{{.Order}}" data-id="{{.ID}}" data-campus="{{.Campus}}" data-hours="{{.Hours}}"{{if .Next}} data-next="{{.Next}}"{{end}} data-name="{{.Name}}" data-lat="{{.Lat}}" data-lng="{{.Lng}}" data-address="{{.Address}}" data-map="{{.MapURL}}">
       <div class="canteen-head">
         <button class="star" type="button" data-favourite aria-pressed="false" aria-label="{{call $.T "favourite"}}: {{.Name}}" data-i18n="aria-label:favourite" data-i18n-suffix=": {{.Name}}"><svg><use href="#i-star"/></svg></button>
         <div class="canteen-title">
-          <h2>{{.Name}}</h2>
+          <h2><button class="canteen-name" type="button" data-week aria-haspopup="dialog">{{.Name}}</button></h2>
           <div class="canteen-meta">
             <a href="{{.MapURL}}" target="_blank" rel="noopener" title="{{call $.T "map"}}" data-i18n="title:map">{{.CampusName}}</a><span data-distance hidden></span>
             {{- range .Meals}}{{if and .From .Dishes}}<span data-for-meal="{{.Kind}}"> · {{.From}}–{{.To}}</span>{{end}}{{end -}}
@@ -152,7 +197,7 @@
       {{range .Meals}}
       <ul class="dishes" data-meal="{{.Kind}}">
         {{range .Dishes}}
-        <li class="dish" data-order="{{.Order}}" data-diet="{{.Diet}}" data-allergens="{{.AllergenIDs}}" data-name="{{.NameEN}}" data-name-de="{{.NameDE}}"
+        <li class="dish" data-order="{{.Order}}"{{if .New}} data-new{{end}} data-diet="{{.Diet}}" data-allergens="{{.AllergenIDs}}" data-name="{{.NameEN}}" data-name-de="{{.NameDE}}"
             data-student="{{price .Prices.Student}}" data-staff="{{price .Prices.Staff}}" data-external="{{price .Prices.External}}"{{if .Per100g}} data-by-weight="true"{{end}}
             {{- if .Nutrition}} data-nutrition="{{.Nutrition}}"{{end}}{{if .PortionGrams}} data-portion-g="{{.PortionGrams}}" data-portion="{{.PortionNutrition}}"{{end}}>
           <details>
@@ -160,7 +205,7 @@
               {{if .Photo}}<img class="thumb" src="/photos/{{.Photo}}.jpg" alt="" loading="lazy" width="56" height="56">
               <img class="photo" data-src="{{largePhoto .Photo}}" alt="" hidden>{{end}}
               <span class="dish-name"><span class="starred-mark" aria-hidden="true">★ </span>{{.DietIcon}}<span class="name-text">{{.Name}}</span>{{if .Line}} {{.Line}}{{end}}</span>
-              <span class="price"><span class="price-value">{{price .Prices.Student}}</span>{{if .Per100g}}<small>/100g</small>{{end}}</span>
+              <span class="price"><span class="price-value">{{price .Prices.Student}}</span>{{if .Per100g}}<small>/100g</small>{{end}}{{if .New}}<span class="dish-new">{{call $.B "newDish"}}</span>{{end}}</span>
               <span class="dish-desc">{{.Description}}</span>
             </summary>
             <!-- Built by app.js the first time the dish opens (see addDetail), so the page
@@ -170,7 +215,7 @@
               <dd class="actions">
                 {{- if .Nutrition}}<button class="link" type="button" data-nutrition-toggle aria-expanded="false"><span class="when-closed"><span class="more">{{call $.B "allValues"}}</span><span class="only">{{call $.B "nutrition"}}</span></span><span class="when-open">{{call $.B "hideValues"}}</span></button>
                 {{- else}}<span class="no-nutrition">{{call $.B "noNutrition"}}</span>{{end -}}
-                <button class="link" type="button" data-star aria-pressed="false"><span class="star-off">☆ {{call $.B "star"}}</span><span class="star-on">★ {{call $.B "starred"}}</span></button></dd>
+                <button class="link" type="button" data-star aria-pressed="false"><span class="star-off">☆ <span class="star-text">{{call $.B "star"}}</span></span><span class="star-on">★ <span class="star-text">{{call $.B "starred"}}</span></span></button></dd>
             </dl></template>
           </details>
         </li>
@@ -214,6 +259,24 @@
     <path class="cutlery" d="M7 10v8M10 10v8M13 10v8M7 18a3 3 0 0 0 6 0M10 21v25"/>
     <path class="cutlery" d="M70 46V10c3 1 4.5 7 4 15h-4"/>
   </svg>{{call .B "noResults"}}</p>
+
+  <!-- While searching, the matches of the coming days, after the day's own (see upcoming.js). -->
+  <section class="upcoming" id="upcoming" aria-labelledby="upcoming-title" hidden>
+    <h2 id="upcoming-title">{{call .B "upcoming"}}</h2>
+    <div class="upcoming-days"></div>
+    <p class="upcoming-more" hidden></p>
+  </section>
+
+  <!-- The canteens on the visitor's campuses that serve nothing at the meal shown, but do on
+       another day, after all the others (see showNotServing in app.js). Each name opens the canteen on a map. -->
+  <section class="not-serving" id="not-serving" aria-labelledby="not-serving-title" hidden>
+    <h2 id="not-serving-title"><span data-for-meal="lunch">{{call .B "noLunch"}}</span><span data-for-meal="dinner">{{call .B "noDinner"}}</span></h2>
+    <ul>
+      {{- range .Idle}}
+      <li data-id="{{.ID}}" data-campus="{{.Campus}}" data-missing="{{.Missing}}" data-order="{{.Order}}"><a href="{{.MapURL}}" target="_blank" rel="noopener" title="{{call $.T "map"}}" data-i18n="title:map"><span class="fav-mark" aria-hidden="true">★ </span>{{.Name}}</a> <span class="campus">{{.CampusName}}</span></li>
+      {{- end}}
+    </ul>
+  </section>
 
 </main>
 
@@ -286,6 +349,61 @@
         <label class="check"><input type="checkbox" id="over-below">{{call .B "setOverBelow"}}</label>
       </div>
     </section>
+    <!-- The features that can be turned on and off. -->
+    <section class="setting-group">
+      <h3 class="group-title">{{call .B "groupFeatures"}}</h3>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-search">{{call .B "setSearch"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-search" data-setting="search"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-protein">{{call .B "setProtein"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-protein" data-setting="protein"></button>
+        </div>
+        <p>{{call .B "setProteinHelp"}}</p>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-cheapest">{{call .B "setCheapest"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-cheapest" data-setting="cheapest"></button>
+        </div>
+        <p>{{call .B "setCheapestHelp"}}</p>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-openAll">{{call .B "setOpenAll"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-openAll" data-setting="openAll"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-hideNutrition">{{call .B "setNoNutrition"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-hideNutrition" data-setting="hideNutrition"></button>
+        </div>
+      </div>
+      <!-- Only in the Informatiker mode, which it turns off (see setMode in app.js). -->
+      <div class="setting" data-mode-text="informatiker">
+        <div class="setting-head">
+          <h4 id="set-mode"><code>{{call .B "setMode"}}</code></h4>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-mode" id="mode-switch"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-news">{{call .B "setNews"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-news" data-setting="news" data-default="on"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-noFooter">{{call .B "setNoFooter"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-noFooter" data-setting="noFooter"></button>
+        </div>
+      </div>
+    </section>
     <section class="setting-group">
       <h3 class="group-title">{{call .B "groupApp"}}</h3>
       <div class="setting">
@@ -319,37 +437,6 @@
           </div>
         </div>
       </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-search">{{call .B "setSearch"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-search" data-setting="search"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-openAll">{{call .B "setOpenAll"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-openAll" data-setting="openAll"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-hideNutrition">{{call .B "setNoNutrition"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-hideNutrition" data-setting="hideNutrition"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-noFooter">{{call .B "setNoFooter"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-noFooter" data-setting="noFooter"></button>
-        </div>
-      </div>
-      <!-- Only in the Informatiker mode, which it turns off (see setMode in app.js). -->
-      <div class="setting" data-mode-text="informatiker">
-        <div class="setting-head">
-          <h4 id="set-mode"><code>{{call .B "setMode"}}</code></h4>
-          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-mode" id="mode-switch"></button>
-        </div>
-      </div>
       {{- if .Stats}}
       <!-- On unless turned off (data-default): see sendStats in app.js. -->
       <div class="setting">
@@ -364,8 +451,17 @@
       </div>
       {{- end}}
     </section>
+    {{- if .Sync}}
+    <section class="setting-group">
+      <h3 class="group-title">{{call .B "groupSync"}}</h3>
+      <button class="setting nav-row" type="button" data-open-page="sync"><span class="nav-title">{{call .B "setSync"}}</span><span class="nav-value" id="sync-summary"></span></button>
+    </section>
+    {{- end}}
     <section class="setting-group">
       <h3 class="group-title">{{call .B "groupFeedback"}}</h3>
+      {{- with .Changes}}
+      <button class="setting nav-row" type="button" data-open-page="changes"><span class="nav-title">{{call $.B "changes"}}</span><span class="nav-value">{{$.Release}}</span></button>
+      {{- end}}
       <div class="setting">
         <p>{{call .B "feedbackHelp"}} {{email "mensa@miszori.dev"}}. {{call .B "feedbackReply"}}</p>
         <p>{{call .B "feedbackSource"}}</p>
@@ -403,10 +499,116 @@
       <p data-none>{{call .B "setNoStarred"}}</p>
     </div>
   </div>
+  {{- with .Changes}}
+  <!-- The changelog: every release up to this one, newest first (see changelog.go). news.js
+       takes the new features of the releases since the visitor's last visit from here. -->
+  <div class="sheet-page" data-page="changes" hidden>
+    <div class="sheet-head">
+      <button class="icon-btn sheet-back" type="button" aria-label="{{call $.T "back"}}" data-i18n="aria-label:back"><svg><use href="#i-chevron-left"/></svg></button>
+      <h2 class="sheet-title">{{call $.B "changes"}}</h2>
+      <button class="icon-btn sheet-close" type="button" aria-label="{{call $.T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="changes">
+      {{- range .}}
+      <section class="change" data-version="{{.Version}}">
+        <h3>{{.Version}}{{with .Date}} <span class="change-date">{{.}}</span>{{end}}</h3>
+        {{- with .Features}}
+        <h4>{{call $.B "changesNew"}}</h4>
+        <ul data-kind="features">{{range .}}<li{{if .Highlight}} data-highlight{{end}}>{{.Text}}</li>{{end}}</ul>
+        {{- end}}
+        {{- with .Fixes}}
+        <h4>{{call $.B "changesFixed"}}</h4>
+        <ul data-kind="fixes">{{range .}}<li>{{.}}</li>{{end}}</ul>
+        {{- end}}
+      </section>
+      {{- end}}
+    </div>
+  </div>
+  {{- end}}
+  {{- if .Sync}}
+  <!-- Sync chains: this device's settings on the visitor's other devices (see sync.js). One
+       view shows at a time: not syncing, setting up, asked to join, syncing. -->
+  <div class="sheet-page" data-page="sync" hidden>
+    <div class="sheet-head">
+      <button class="icon-btn sheet-back" type="button" aria-label="{{call .T "back"}}" data-i18n="aria-label:back"><svg><use href="#i-chevron-left"/></svg></button>
+      <h2 class="sheet-title">{{call .B "setSync"}}</h2>
+      <button class="icon-btn sheet-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="sync">
+      <p class="sync-error" id="sync-error" role="alert" hidden></p>
+      <div data-sync-view="off">
+        <p>{{call .B "syncIntro"}}</p>
+        <button class="chip primary" type="button" id="sync-start">{{call .B "syncStart"}}</button>
+        <p>{{call .B "syncJoinHelp"}}</p>
+        <div class="sync-paste">
+          <input class="sync-input" type="url" id="sync-link" autocomplete="off" placeholder="{{call .T "syncPaste"}}" aria-label="{{call .T "syncPaste"}}" data-i18n="placeholder:syncPaste">
+          <button class="chip" type="button" id="sync-join-pasted">{{call .B "syncJoin"}}</button>
+        </div>
+      </div>
+      <div data-sync-view="working" hidden><p>{{call .B "syncWorking"}}</p></div>
+      <div data-sync-view="join" hidden>
+        <p>{{call .B "syncJoinAsk"}}</p>
+        <p data-sync-leaves hidden>{{call .B "syncJoinLeaves"}}</p>
+        <div class="sync-buttons">
+          <button class="chip primary" type="button" id="sync-join">{{call .B "syncJoin"}}</button>
+          <button class="chip" type="button" id="sync-cancel">{{call .B "syncCancel"}}</button>
+        </div>
+      </div>
+      <div data-sync-view="on" hidden>
+        <p>{{call .B "syncOn"}} <span class="sync-status" id="sync-status"></span></p>
+        <h4>{{call .B "syncAdd"}}</h4>
+        <p>{{call .B "syncAddHelp"}}</p>
+        <div class="sync-qr" id="sync-qr"></div>
+        <button class="chip" type="button" id="sync-copy">{{call .B "syncCopy"}}</button>
+        <p class="sync-warning">{{call .B "syncWarning"}}</p>
+        <button class="link" type="button" id="sync-leave">{{call .B "syncLeave"}}</button>
+      </div>
+      <div data-sync-view="unavailable" hidden><p>{{call .B "syncUnavailable"}}</p></div>
+      <p class="sync-note">{{call .B "syncNote"}}</p>
+    </div>
+  </div>
+  {{- end}}
 </dialog>
 
 <!-- How to add the site to the home screen, opened from the settings. app.js shows the steps
      for the visitor's system. -->
+<!-- After an update, the highlights since the visitor's last visit (see news.js). -->
+<!-- On a computer, the welcome tip shows in this window, in the middle of the screen (see tips.js). -->
+<dialog class="sheet" id="tip-window" aria-labelledby="tip-welcome-title" tabindex="-1" autofocus></dialog>
+
+<dialog class="sheet" id="news" aria-labelledby="news-title" tabindex="-1" autofocus>
+  <div class="sheet-head">
+    <h2 class="sheet-title" id="news-title">{{call .B "newsTitle"}}</h2>
+    <button class="icon-btn sheet-close" type="button" id="close-news" aria-label="{{call .T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <ul class="news-list"></ul>
+  <div class="news-buttons">
+    <button class="chip primary" type="button" id="news-ok">{{call .B "newsOk"}}</button>
+    <button class="chip" type="button" id="news-all">{{call .B "newsAll"}}</button>
+  </div>
+  <p class="news-note">{{call .B "newsOff"}}</p>
+</dialog>
+
+<!-- A canteen's week: each day's dishes, one line each (see week.js). -->
+<dialog class="sheet" id="week" aria-labelledby="week-title" tabindex="-1" autofocus>
+  <div class="sheet-head">
+    <h2 class="sheet-title" id="week-title"></h2>
+    <button class="icon-btn sheet-close" type="button" id="close-week" aria-label="{{call .T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
+  </div>
+  <!-- Where the canteen is: its address, which opens it on a map. -->
+  <p class="week-place"><a id="week-address" target="_blank" rel="noopener"></a></p>
+  <div class="week-bar">
+    <button class="icon-btn" type="button" data-week-step="-1" aria-label="{{call .T "weekPrev"}}" data-i18n="aria-label:weekPrev"><svg><use href="#i-chevron-left"/></svg></button>
+    <p class="week-range" aria-live="polite"></p>
+    <button class="icon-btn" type="button" data-week-step="1" aria-label="{{call .T "weekNext"}}" data-i18n="aria-label:weekNext"><svg><use href="#i-chevron-right"/></svg></button>
+  </div>
+  <div class="segmented week-meal" role="group" aria-label="{{call .T "meal"}}" data-i18n="aria-label:meal">
+    <button type="button" data-week-meal="lunch">{{call .B "lunch"}}</button>
+    <button type="button" data-week-meal="dinner">{{call .B "dinner"}}</button>
+  </div>
+  <div class="week-days"></div>
+</dialog>
+
 <dialog class="sheet" id="install" aria-labelledby="install-title" tabindex="-1" autofocus>
   <div class="sheet-head">
     <h2 class="sheet-title" id="install-title">{{call .B "appTitle"}}</h2>

@@ -1,0 +1,207 @@
+// ---------- a canteen's week ----------
+//
+// A canteen's name opens a sheet with what it serves each day of
+// the week, one line per dish: its diet, name and price, the starred ones marked. Dishes the
+// filters hide (diet, allergens, budget) are left out and counted. Arrows go to the weeks
+// before and after, as far as there are menus from today on; tapping a dish goes to its day
+// with it open. This week's days that have passed show too, greyed, and can't be tapped.
+//
+// The days come from their pages, as switching to them would fetch them: offline, from the
+// copies the worker saved (see sw.js), so the week works offline too. The days that have passed
+// come from the server only (past=1, the worker keeps only days ahead), and not offline. They
+// are kept for a while (DAYS_KEPT), so going back and forth doesn't fetch them again.
+
+const weekSheet = document.getElementById('week');
+const weekList = weekSheet.querySelector('.week-days');
+const DAYS_KEPT = 10 * 60 * 1000;
+const weekPages = new Map(); // day -> { at, page: Promise<Document, null if it didn't come, false if no menus> }
+let weekCanteen = '';
+let weekMonday = '';
+let weekMeal = 'lunch';
+
+const shiftDate = (date, days) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const mondayOf = (date) => shiftDate(date, -((new Date(`${date}T12:00:00Z`).getUTCDay() + 6) % 7));
+
+// The days with menus from today on, and the Mondays of their weeks.
+const weekDaysAhead = () => [...new Set(dayLinks.map(dayOf))].filter((day) => day >= zurichDate()).sort();
+const weekMondays = () => [...new Set(weekDaysAhead().map(mondayOf))];
+
+// This week's days before today, which may have had menus.
+function weekDaysPassed() {
+  const days = [];
+  for (let day = mondayOf(zurichDate()); day < zurichDate(); day = shiftDate(day, 1)) days.push(day);
+  return days;
+}
+
+// Only worth it with another day to see: else the names are no buttons.
+const hasWeek = () => weekDaysAhead().length > 1 || weekDaysPassed().length > 0;
+function showWeekLinks() {
+  const more = hasWeek();
+  for (const el of grid.querySelectorAll('.canteen-name')) el.disabled = !more;
+}
+
+function weekPage(day) {
+  if (day === body.dataset.date) return Promise.resolve(document);
+  const kept = weekPages.get(day);
+  if (kept && Date.now() - kept.at < DAYS_KEPT) return kept.page;
+  const passed = day < zurichDate();
+  const page = (passed
+    ? fetch(`/?day=${day}&past=1`) // not through the worker: no X-Mensaplan-Page
+    : fetch(`/?day=${day}`, { headers: { 'X-Mensaplan-Page': '1', ...(offlineNow() && { 'X-Mensaplan-Offline': '1' }) } }))
+    .then(async (response) => {
+      if (passed && response.status === 404) return false;
+      // Offline, the worker answers a day it hasn't saved with another one.
+      if (!response.ok || new URL(response.url).searchParams.get('day') !== day) return null;
+      return new DOMParser().parseFromString(await response.text(), 'text/html');
+    })
+    .catch(() => null);
+  weekPages.set(day, { at: Date.now(), page });
+  page.then((doc) => { if (doc === null) weekPages.delete(day); }); // tried again next time
+  return page;
+}
+
+function openWeek(card) {
+  countUse('weeks');
+  weekCanteen = card.dataset.id;
+  weekMeal = state.meal;
+  const mondays = weekMondays();
+  const shown = mondayOf(body.dataset.date);
+  weekMonday = mondays.includes(shown) ? shown : mondays[0] ?? mondayOf(zurichDate());
+  weekSheet.querySelector('#week-title').textContent = card.dataset.name;
+  // Saved pages from before the address was in them have none.
+  weekSheet.querySelector('.week-place').hidden = !card.dataset.address;
+  Object.assign(weekSheet.querySelector('#week-address'), { href: card.dataset.map || '', textContent: card.dataset.address || '' });
+  showWeek();
+  openSheet(weekSheet);
+}
+
+// Dates in the page's language, for "Mon 4 – Fri 8 January".
+const weekDate = (lang, date, options) => new Intl.DateTimeFormat(lang === 'de' ? 'de-CH' : 'en-GB', { timeZone: 'UTC', ...options })
+  .format(new Date(`${date}T12:00:00Z`));
+const spansInLanguages = (text) => ['en', 'de'].map((lang) => Object.assign(document.createElement('span'), { lang, textContent: text(lang) }));
+
+function showWeek() {
+  const mondays = weekMondays();
+  const at = mondays.indexOf(weekMonday);
+  weekSheet.querySelector('[data-week-step="-1"]').disabled = at <= 0;
+  weekSheet.querySelector('[data-week-step="1"]').disabled = at < 0 || at >= mondays.length - 1;
+  for (const button of weekSheet.querySelectorAll('[data-week-meal]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.weekMeal === weekMeal));
+  }
+  const passed = weekMonday === mondayOf(zurichDate()) ? weekDaysPassed() : [];
+  const days = [...passed, ...weekDaysAhead().filter((day) => mondayOf(day) === weekMonday)];
+  const range = weekSheet.querySelector('.week-range');
+  // The first day's month only when the week spans two: "Mon 28 December – Fri 1 January".
+  const twoMonths = days.length > 0 && days[0].slice(5, 7) !== days.at(-1).slice(5, 7);
+  range.replaceChildren(...(days.length ? spansInLanguages((lang) => `${weekDate(lang, days[0], { weekday: 'short', day: 'numeric', ...(twoMonths && { month: 'long' }) })} – ${weekDate(lang, days.at(-1), { weekday: 'short', day: 'numeric', month: 'long' })}`) : []));
+  weekList.replaceChildren(...days.map((day) => {
+    const row = Object.assign(document.createElement('section'), { className: 'week-day' });
+    row.dataset.day = day;
+    const date = Object.assign(document.createElement('h3'), { className: 'week-date' });
+    const [, month, dayOfMonth] = day.split('-').map(Number);
+    date.append(...spansInLanguages((lang) => weekDate(lang, day, { weekday: 'short' })), document.createElement('br'),
+      `${dayOfMonth}.${month}.`);
+    date.classList.toggle('current', day === body.dataset.date);
+    row.classList.toggle('past', day < zurichDate());
+    const list = Object.assign(document.createElement('ul'), { className: 'week-dishes loading' });
+    list.append(Object.assign(document.createElement('li'), { className: 'sk' }));
+    row.append(date, list);
+    const monday = weekMonday;
+    const meal = weekMeal;
+    weekPage(day).then((doc) => {
+      if (monday !== weekMonday || meal !== weekMeal || !row.isConnected) return;
+      if (doc === false) row.remove(); // a day that has passed without menus
+      else fillWeekDay(list, doc, day);
+    });
+    return row;
+  }));
+}
+
+function fillWeekDay(list, doc, day) {
+  list.classList.remove('loading');
+  const note = (key, count) => {
+    const li = Object.assign(document.createElement('li'), { className: 'week-note' });
+    setText(li, key, count);
+    return li;
+  };
+  if (!doc) {
+    list.replaceChildren(note('weekNotSaved'));
+    return;
+  }
+  const dishes = [...(doc.querySelectorAll(`.canteen[data-id="${CSS.escape(weekCanteen)}"] .dishes[data-meal="${weekMeal}"] > .dish`))];
+  if (dishes.length === 0) {
+    list.replaceChildren(note(weekMeal === 'dinner' ? 'noDinner' : 'noLunch'));
+    return;
+  }
+  const shown = dishes.filter((dish) => fitsSettings(dish.dataset));
+  // The meal's hours that day, from its card (" · 11:00–14:00").
+  const hours = doc.querySelector(`.canteen[data-id="${CSS.escape(weekCanteen)}"] .canteen-meta [data-for-meal="${weekMeal}"]`)?.textContent.replace(/^[\s·]+/, '');
+  list.replaceChildren(...shown.map((dish) => {
+    const li = document.createElement('li');
+    // A day that has passed can't be opened: its dishes are only shown.
+    const button = day < zurichDate()
+      ? Object.assign(document.createElement('div'), { className: 'week-dish' })
+      : Object.assign(document.createElement('button'), { type: 'button', className: 'week-dish' });
+    button.dataset.dish = dishID(weekCanteen, dish);
+    button.dataset.day = day;
+    button.dataset.diet = dish.dataset.diet;
+    if (isStarred(dish)) button.classList.add('starred');
+    const name = Object.assign(document.createElement('span'), { className: 'week-name' });
+    name.append(...[...dish.querySelectorAll('.dish-name > .diet-icon')].map((icon) => icon.cloneNode(true)),
+      dish.querySelector('.name-text').cloneNode(true));
+    const price = dish.querySelector('.price').cloneNode(true);
+    price.querySelector('.price-value').textContent = dish.dataset[priceGroup()];
+    price.querySelector('.protein-value')?.remove(); // the day shown has them (see showProtein)
+    price.querySelector('.dish-new')?.remove(); // the day shown marks it
+    button.append(name, price);
+    li.append(button);
+    return li;
+  }));
+  // Counted: what the diet or the budget hides. Not what the allergens do, which no one should
+  // be reminded of.
+  const hidden = dishes.filter((dish) => !allergenHidden(dish.dataset) && !fitsSettings(dish.dataset)).length;
+  if (hidden > 0) list.append(note('weekHidden', hidden));
+  if (hours) list.prepend(Object.assign(document.createElement('li'), { className: 'week-hours', textContent: hours }));
+}
+
+// goToDish shows a dish of a canteen (its id, see dishID) on a day and meal, open, as a shared
+// link opens it (see showSharedDish): a dish tapped in the week, or in the search of the coming
+// days (see upcoming.js).
+async function goToDish(day, meal, canteen, dish) {
+  const url = `/?day=${day}&meal=${meal}&dish=${dish}`;
+  if (day !== body.dataset.date || meal !== state.meal) await switchDay(url, true);
+  history.replaceState(history.state, '', `${url}#${canteen}`);
+  showSharedDish();
+}
+
+grid.addEventListener('click', (e) => {
+  const opener = e.target.closest('[data-week]');
+  if (!opener || !hasWeek()) return;
+  openWeek(opener.closest('.canteen'));
+});
+weekSheet.addEventListener('click', (e) => {
+  const step = e.target.closest('[data-week-step]');
+  if (step) {
+    const mondays = weekMondays();
+    weekMonday = mondays[mondays.indexOf(weekMonday) + Number(step.dataset.weekStep)] ?? weekMonday;
+    showWeek();
+    return;
+  }
+  const meal = e.target.closest('[data-week-meal]');
+  if (meal) {
+    weekMeal = meal.dataset.weekMeal;
+    showWeek();
+    return;
+  }
+  const dish = e.target.closest('button.week-dish');
+  if (dish) {
+    closeSheet(weekSheet);
+    goToDish(dish.dataset.day, weekMeal, weekCanteen, dish.dataset.dish);
+  }
+});
+closesSheet(weekSheet, document.getElementById('close-week'));
+swipeCloses(weekSheet);

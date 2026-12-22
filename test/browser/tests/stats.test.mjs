@@ -52,6 +52,48 @@ inEachBrowser((t) => {
     }
   });
 
+  test('the next report says how often a few things were done, and where in the script an error happened', async () => {
+    const s = await launch(t);
+    try {
+      await t.site.stats();
+      await withSettings(s.page, { v: 2, protein: true });
+      await s.page.goto(`${t.site.url}/`);
+      await afterReport();
+      const first = (await t.site.stats()).counted;
+      assert.equal(first.length, 1);
+      assert.deepEqual([first[0].protein, first[0].hideNutrition, first[0].news, first[0].weeks, first[0].errors, first[0].error], ['yes', 'no', 'yes', '0', '0', '']);
+
+      // Three weeks opened, the last of them with an error in the site's script.
+      const name = s.page.locator('.canteen:not([hidden]) .canteen-name').first();
+      for (let i = 0; i < 2; i++) {
+        await name.click();
+        await s.page.waitForFunction(() => document.getElementById('week').open);
+        await s.page.keyboard.press('Escape');
+        await s.page.waitForFunction(() => !document.getElementById('week').open);
+      }
+      await s.page.evaluate(() => { HTMLDialogElement.prototype.showModal = () => { throw new Error('broken on purpose'); }; });
+      await name.click();
+      await s.page.waitForFunction(() => JSON.parse(localStorage.getItem('mp-counts') || '{}').errors === 1);
+      const counts = await s.page.evaluate(() => JSON.parse(localStorage.getItem('mp-counts')));
+      assert.equal(counts.weeks, 3);
+      assert.match(counts.error, /^[a-z]+:\d+$/);
+      assert.ok(!JSON.stringify(counts).includes('purpose'), 'the message was kept');
+
+      // The next day's report: the counts and the place, which the server knows.
+      await s.page.evaluate(() => localStorage.removeItem('mp-stats'));
+      await s.page.reload();
+      await afterReport();
+      const { counted, posted } = await t.site.stats();
+      assert.deepEqual([counted[0].weeks, counted[0].errors, counted[0].error], ['3-5', '1', counts.error]);
+      assert.ok(!posted.some((body) => body.includes('purpose')), 'the message was sent');
+      // Sent, so counted afresh.
+      assert.equal(await s.page.evaluate(() => localStorage.getItem('mp-counts')), '{}');
+      assert.deepEqual(s.errors, ['broken on purpose']);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('no report once the setting is turned off', async () => {
     const s = await launch(t);
     try {
@@ -82,6 +124,10 @@ inEachBrowser((t) => {
       await s.page.goto(`${t.site.url}/`);
       await afterReport();
       assert.deepEqual((await t.site.stats()).posted, []);
+      // Nor is anything counted for one.
+      await s.page.locator('.canteen:not([hidden]) .canteen-name').first().click();
+      await s.page.waitForFunction(() => document.getElementById('week').open);
+      assert.equal(await s.page.evaluate(() => localStorage.getItem('mp-counts')), null);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

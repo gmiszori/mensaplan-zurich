@@ -5,6 +5,7 @@ package menu
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"time"
 )
 
 // A Day is what one canteen serves on one date.
@@ -91,4 +92,10 @@ type Prices struct {
 func PhotoKey(url string) string {
 	sum := sha256.Sum256([]byte(url))
 	return hex.EncodeToString(sum[:8])
+}
+
+// WeekStart is the start of the week of t: Monday, midnight, in t's time zone.
+func WeekStart(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d-(int(t.Weekday())+6)%7, 0, 0, 0, 0, t.Location())
 }

@@ -22,9 +22,23 @@ jobs:
       - run: go test -race ./...
       - run: docker build -t mensaplan .
 
-  # The page's JavaScript, in headless Chrome (see test/browser). Chrome comes with the runner.
-  browser:
+  # The page's JavaScript, in headless Chrome and in WebKit (see test/browser). Chrome comes with
+  # the runner. The test files run in parts side by side, WebKit's (slower) in more of them, so
+  # they take minutes rather than the quarter of an hour they would one after another.
+  browser-part:
+    name: browser (${{ matrix.browser }} ${{ matrix.shard }}/${{ matrix.of }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false # a failure in one shouldn't hide the others'
+      matrix:
+        include:
+          - { browser: chromium, shard: 1, of: 3 }
+          - { browser: chromium, shard: 2, of: 3 }
+          - { browser: chromium, shard: 3, of: 3 }
+          - { browser: webkit, shard: 1, of: 4 }
+          - { browser: webkit, shard: 2, of: 4 }
+          - { browser: webkit, shard: 3, of: 4 }
+          - { browser: webkit, shard: 4, of: 4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -38,6 +52,20 @@ jobs:
       - run: npm ci
         working-directory: test/browser
       - run: npx playwright-core install --with-deps webkit
+        if: matrix.browser == 'webkit'
         working-directory: test/browser
-      - run: npm test
+      # npm test with the shard, spelled out: node ignores --test-shard after the files, where
+      # "npm test -- ..." would put it.
+      - run: node --test --test-concurrency=1 --test-shard=${{ matrix.shard }}/${{ matrix.of }} "tests/*.test.mjs"
         working-directory: test/browser
+        env:
+          BROWSERS: ${{ matrix.browser }}
+
+  # The check "browser" that pull requests must pass (the ruleset on main names it): the
+  # browser tests, all of their parts.
+  browser:
+    needs: browser-part
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.browser-part.result }}" = success

@@ -19,6 +19,8 @@ type chartData struct {
 	Usage    usageData   `json:"usage"`
 	Clock    clockData   `json:"clock"`
 	Features featureData `json:"features"`
+	Sync     syncData    `json:"sync"`
+	Storage  storageData `json:"storage"`
 	Weekdays []weekday   `json:"weekdays"` // Monday to Sunday
 	Week     []weekDay   `json:"week"`     // Monday to Sunday
 }
@@ -49,6 +51,27 @@ type dayReports struct {
 // featureData is, for each field of the usage reports, how many reports had each of its
 // values on each of the kept days. A day is null where nothing was recorded: the server wasn't
 // running.
+// syncData is the sync chains per day, from Start on: how many there were, and how many
+// were opened (each once a day), of them new. Null for days the server didn't run.
+type syncData struct {
+	Start   string `json:"start"` // the first day, YYYY-MM-DD, in Zurich
+	Chains  []*int `json:"chains"`
+	Opened  []*int `json:"opened"`
+	Created []*int `json:"created"`
+}
+
+// storageData is the data directory's size per day, the latest of each, in bytes: in all and by
+// what is in it, and the space left on the disk. Null for days it wasn't measured.
+type storageData struct {
+	Start   string   `json:"start"` // the first day, YYYY-MM-DD, in Zurich
+	Total   []*int64 `json:"total"`
+	Photos  []*int64 `json:"photos"`
+	Menus   []*int64 `json:"menus"`
+	Archive []*int64 `json:"archive"`
+	Other   []*int64 `json:"other"`
+	Free    []*int64 `json:"free"`
+}
+
 type featureData struct {
 	Start   string              `json:"start"`   // the first day, YYYY-MM-DD, in Zurich
 	Reports []*int              `json:"reports"` // all reports
@@ -81,6 +104,10 @@ type minuteData struct {
 	Page     []*monitor.Histogram `json:"page"`     // page-request durations; null without any
 	Memory   []*float64           `json:"memory"`   // the container's, MiB
 	CPU      []*float64           `json:"cpu"`      // percent of one core
+	// Puzzle is the usage reports' puzzle: its work as a multiple of the usual (stats.BaseBits),
+	// and its zero bits. Null without usage reports.
+	Puzzle     []*float64 `json:"puzzle"`
+	PuzzleBits []*int     `json:"puzzleBits"`
 }
 
 func (p *Page) data() chartData {
@@ -94,6 +121,7 @@ func (p *Page) data() chartData {
 	m.Bounds = monitor.LatencyBounds[:]
 	m.Requests, m.Errors = make([]*int, n), make([]*int, n)
 	m.Page, m.Memory, m.CPU = make([]*monitor.Histogram, n), make([]*float64, n), make([]*float64, n)
+	m.Puzzle, m.PuzzleBits = make([]*float64, n), make([]*int, n)
 	for _, min := range snap.Minutes {
 		i := (min.At - m.Start) / 60
 		if min.At == 0 || i < 0 || i >= n {
@@ -109,6 +137,10 @@ func (p *Page) data() chartData {
 			cpu := round1(min.CPU / 60 * 100)
 			m.Memory[i], m.CPU[i] = &memory, &cpu
 		}
+		if min.Puzzle > 0 {
+			work := math.Ldexp(1, min.Puzzle-stats.BaseBits)
+			m.Puzzle[i], m.PuzzleBits[i] = &work, &min.Puzzle
+		}
 	}
 
 	d.Usage = p.usageData(snap, now, m.Start)
@@ -123,10 +155,25 @@ func (p *Page) data() chartData {
 		}
 	}
 	f.Reports = make([]*int, monitor.KeepDays)
+	s := &d.Sync
+	s.Start = f.Start
+	s.Chains, s.Opened, s.Created = make([]*int, monitor.KeepDays), make([]*int, monitor.KeepDays), make([]*int, monitor.KeepDays)
+	st := &d.Storage
+	st.Start = f.Start
+	for _, list := range []*[]*int64{&st.Total, &st.Photos, &st.Menus, &st.Archive, &st.Other, &st.Free} {
+		*list = make([]*int64, monitor.KeepDays)
+	}
 	for i := range monitor.KeepDays {
 		day, ok := snap.Days[first.AddDate(0, 0, i).Format(time.DateOnly)]
 		if !ok {
 			continue
+		}
+		s.Chains[i], s.Opened[i], s.Created[i] = ptr(day.SyncChains), ptr(day.SyncOpened), ptr(day.SyncCreated)
+		if u := day.Storage; u != nil {
+			st.Total[i], st.Photos[i], st.Menus[i], st.Archive[i], st.Other[i] = ptr(u.Total()), ptr(u.Photos), ptr(u.Menus), ptr(u.Archive), ptr(u.Other)
+			if u.Free >= 0 {
+				st.Free[i] = ptr(u.Free)
+			}
 		}
 		f.Reports[i] = ptr(day.Usage["reports"])
 		for key, counts := range f.Counts {
@@ -272,6 +319,6 @@ func visitors(m monitor.Minute) int {
 	return n
 }
 
-func ptr(v int) *int { return &v }
+func ptr[T any](v T) *T { return &v }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }

@@ -3,7 +3,7 @@
 // what it changes, and the dish photos as ASCII art the server draws.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inEachBrowser, launch, openSite, waitFor } from './helpers.mjs';
+import { inEachBrowser, launch, openSite, waitFor, zurichAt, zurichToday } from './helpers.mjs';
 
 const setMode = (page, mode) => page.evaluate((m) => {
   const settings = JSON.parse(localStorage.getItem('mp') || '{}');
@@ -16,17 +16,6 @@ const setMode = (page, mode) => page.evaluate((m) => {
 const firstThumbs = (page) => page.$$eval('.thumb', (imgs) => imgs
   .filter((img) => img.getBoundingClientRect().top < innerHeight && img.offsetParent)
   .map((img) => ({ src: img.getAttribute('src'), loaded: img.complete && img.naturalWidth > 0 })));
-
-// Today in Zurich, YYYY-MM-DD.
-const zurichToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
-
-// Today at a time in Zurich, "HH:MM".
-function zurichAt(clock) {
-  const noon = new Date(`${zurichToday()}T12:00:00Z`);
-  const ahead = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', hour: 'numeric', hourCycle: 'h23' }).format(noon) - 12;
-  const [hours, minutes] = clock.split(':').map(Number);
-  return new Date(noon.getTime() + ((hours - 12 - ahead) * 60 + minutes) * 60000);
-}
 
 // Three taps in a row on the label of the first canteen open now.
 async function tapThrice(page) {
@@ -128,6 +117,7 @@ inEachBrowser((t) => {
       // Its own switch, in the settings, turns it off.
       assert.equal(await s.page.locator('#set-mode').innerText(), 'informatiker');
       await Promise.all([s.page.waitForEvent('load'), s.page.click('#mode-switch')]);
+      await s.page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
       assert.equal(await s.page.evaluate(() => document.documentElement.dataset.mode), undefined);
       assert.equal(await s.page.evaluate(() => JSON.parse(localStorage.getItem('mp')).mode), undefined);
       assert.equal(await s.page.locator('.brand').innerText(), 'Mensaplan Zürich');
@@ -193,6 +183,8 @@ inEachBrowser((t) => {
       await setMode(s.page, '');
       await s.page.reload();
       assert.equal(await s.page.evaluate(() => document.documentElement.dataset.mode), undefined);
+      // The canteens show once the page is set up; until then no photo is on screen.
+      await s.page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
       const thumbs = await firstThumbs(s.page);
       assert.ok(thumbs.length > 0 && thumbs.every((img) => /^\/photos\/[0-9a-f]+\.jpg$/.test(img.src)), JSON.stringify(thumbs));
       assert.deepEqual(s.errors, []);

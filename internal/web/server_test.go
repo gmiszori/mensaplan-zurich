@@ -3,17 +3,23 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
+	"mensaplan/internal/photos"
 	"mensaplan/internal/script"
 )
 
@@ -372,6 +378,48 @@ func TestUnreadableDay(t *testing.T) {
 }
 
 // A dish's counter shows after its name, unless the name already says it.
+// A link to a day without menus (a weekend, the holidays, a day whose menus were taken back)
+// shows the next day with menus, or the last if none comes after it, and says so.
+func TestDayWithoutMenus(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	soup := menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}
+	store.Replace(cat.Canteens[0].ID, "2026-12-14", "2026-12-21", map[string]menu.Day{"2026-12-14": soup, "2026-12-18": soup, "2026-12-21": soup})
+	s := &Server{Zone: zone, Store: store, Catalog: cat}
+	now := time.Date(2026, 12, 14, 10, 0, 0, 0, zone) // a Monday with menus
+
+	for _, c := range []struct{ requested, date, notice string }{
+		{"2026-12-19", "2026-12-21", "No menus for Saturday 19 December. Showing Monday 21 December."},
+		{"2026-12-15", "2026-12-18", "No menus for Tuesday 15 December. Showing Friday 18 December."},
+		{"2027-03-01", "2026-12-21", "No menus for Monday 1 March. Showing Monday 21 December."},
+		{"2026-12-18", "2026-12-18", ""},
+		{"", "2026-12-14", ""},
+	} {
+		p := s.buildPage("en", c.requested, "", now)
+		if p.Date != c.date {
+			t.Errorf("?day=%s: shows %s, want %s", c.requested, p.Date, c.date)
+		}
+		if !strings.Contains(string(p.Notice), c.notice) || (c.notice == "" && p.Notice != "") {
+			t.Errorf("?day=%s: notice %q, want %q", c.requested, p.Notice, c.notice)
+		}
+		if len(p.Canteens) == 0 {
+			t.Errorf("?day=%s: no canteens shown", c.requested)
+		}
+	}
+	// Today without menus, asked for by its date: the next day, as without a date.
+	if p := s.buildPage("en", "2026-12-15", "", time.Date(2026, 12, 15, 10, 0, 0, 0, zone)); p.Date != "2026-12-18" ||
+		!strings.Contains(string(p.Notice), "No menus for Tuesday 15 December. Showing Friday 18 December.") {
+		t.Errorf("today without menus: shows %s with %q", p.Date, p.Notice)
+	}
+}
+
 func TestLineLabel(t *testing.T) {
 	for _, c := range []struct {
 		name, line menu.Text
@@ -562,5 +610,389 @@ func TestStaticFiles(t *testing.T) {
 		if got := string(withoutComments(c.name, []byte(c.in))); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestDishPreview(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().In(zone).Format(time.DateOnly)
+	day, _ := time.ParseInLocation(time.DateOnly, today, zone)
+	canteen, other := cat.Canteens[0], cat.Canteens[1]
+	pasta := menu.Dish{Name: menu.Text{EN: "Pasta & pesto", DE: "Pasta mit Pesto"}, Prices: menu.Prices{Student: 7.5}, Photo: "https://example.com/pasta.jpg"}
+	salad := menu.Dish{Name: menu.Same("Salad"), Prices: menu.Prices{Student: 2.6}, Per100g: true}
+	store.Replace(canteen.ID, today, today, map[string]menu.Day{today: {Lunch: menu.Meal{Dishes: []menu.Dish{pasta, salad}}}})
+	// The same salad elsewhere: a link names the canteen's.
+	store.Replace(other.ID, today, today, map[string]menu.Day{today: {Lunch: menu.Meal{Dishes: []menu.Dish{salad}}}})
+	h := (&Server{Zone: zone, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default(), Domain: "mensa.example"}).Handler()
+	get := func(target string) string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", target, w.Code)
+		}
+		return w.Body.String()
+	}
+	meta := func(page, property string) string {
+		m := regexp.MustCompile(`<meta property="` + property + `" content="([^"]*)">`).FindStringSubmatch(page)
+		if m == nil {
+			return ""
+		}
+		return html.UnescapeString(m[1])
+	}
+
+	pastaID := dishID(canteen.ID, "Pasta mit Pesto", "Pasta & pesto")
+	page := get("/?day=" + today + "&meal=lunch&dish=" + pastaID)
+	for property, want := range map[string]string{
+		"og:title":       "Pasta & pesto",
+		"og:description": canteen.Name + " · " + longDay("en", day) + " · Lunch · CHF 7.50",
+		"og:url":         "https://mensa.example/?day=" + today + "&dish=" + pastaID + "&meal=lunch",
+		"og:image":       "https://mensa.example/photos/" + menu.PhotoKey(pasta.Photo) + photos.LargeSuffix + ".jpg",
+		"og:image:width": strconv.Itoa(photos.LargeWidth),
+		"og:image:alt":   "Pasta & pesto",
+		"og:locale":      "en_US",
+	} {
+		if got := meta(page, property); got != want {
+			t.Errorf("%s = %q, want %q", property, got, want)
+		}
+	}
+	if strings.Contains(page, `og:image:height`) {
+		t.Error("a height for a photo of unknown height")
+	}
+	// In German, as the sharer reads it; the page itself is the same.
+	de := get("/?day=" + today + "&meal=lunch&dish=" + pastaID + "&lang=de")
+	if got := meta(de, "og:title"); got != "Pasta mit Pesto" {
+		t.Errorf("German title %q", got)
+	}
+	if got, want := meta(de, "og:description"), canteen.Name+" · "+longDay("de", day)+" · Mittag · CHF 7.50"; got != want {
+		t.Errorf("German description %q, want %q", got, want)
+	}
+	if meta(de, "og:locale") != "de_CH" || !strings.Contains(de, `<html lang="en">`) {
+		t.Error("German preview: locale, or the page's language changed")
+	}
+	// Without a photo: the site's image; sold by weight: per 100 g.
+	salads := get("/?day=" + today + "&meal=lunch&dish=" + dishID(other.ID, "Salad", "Salad"))
+	if got := meta(salads, "og:description"); !strings.HasPrefix(got, other.Name+" ·") || !strings.HasSuffix(got, "CHF 2.60 per 100 g") {
+		t.Errorf("salad description %q", got)
+	}
+	if !strings.Contains(meta(salads, "og:image"), "/static/og.png") || meta(salads, "og:image:height") != "630" {
+		t.Errorf("salad image %q", meta(salads, "og:image"))
+	}
+	// A dish that isn't on the menu, and no dish: the site's preview.
+	for _, target := range []string{"/?day=" + today + "&dish=12345678", "/?dish=%3Cscript%3E", "/"} {
+		page := get(target)
+		if meta(page, "og:title") != "Mensaplan Zürich" || meta(page, "og:url") != "https://mensa.example/" {
+			t.Errorf("%s: title %q, url %q", target, meta(page, "og:title"), meta(page, "og:url"))
+		}
+	}
+}
+
+func TestDishID(t *testing.T) {
+	// The same as share.js works out (checked in the browser tests): FNV-1a of the UTF-8 bytes.
+	if got := dishID("polyterrasse", "Älplermagronen", "Alpine macaroni"); got != "a4d480be" {
+		t.Errorf("dishID %q, want a4d480be", got)
+	}
+	if dishID("a", "x", "y") == dishID("b", "x", "y") {
+		t.Error("the same id in two canteens")
+	}
+}
+
+func TestIdleCanteens(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := "2026-12-14"
+	soup := menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}
+	later := "2026-12-15"
+	both, lunch, dinner, closed, never := cat.Canteens[0], cat.Canteens[1], cat.Canteens[2], cat.Canteens[3], cat.Canteens[4]
+	// Both meals on both days; lunch today, dinner tomorrow; dinner today, lunch tomorrow;
+	// nothing today, both tomorrow; nothing on either day.
+	store.Replace(both.ID, day, later, map[string]menu.Day{day: {Lunch: soup, Dinner: soup}, later: {Lunch: soup, Dinner: soup}})
+	store.Replace(lunch.ID, day, later, map[string]menu.Day{day: {Lunch: soup}, later: {Dinner: soup}})
+	store.Replace(dinner.ID, day, later, map[string]menu.Day{day: {Dinner: soup}, later: {Lunch: soup}})
+	store.Replace(closed.ID, later, later, map[string]menu.Day{later: {Lunch: soup, Dinner: soup}})
+	// One that serves lunch only, ever: never listed without dinner.
+	only := cat.Canteens[5]
+	store.Replace(only.ID, later, later, map[string]menu.Day{later: {Lunch: soup}})
+	p := (&Server{Zone: zone, Store: store, Catalog: cat}).buildPage("en", day, "", time.Date(2026, 12, 14, 10, 0, 0, 0, zone))
+
+	missing := map[string]string{}
+	for _, c := range p.Idle {
+		missing[c.ID] = c.Missing
+	}
+	want := map[string]string{lunch.ID: "dinner", dinner.ID: "lunch", closed.ID: "lunch dinner", only.ID: "lunch"}
+	if !maps.Equal(missing, want) {
+		t.Errorf("listed %v, want %v (not %s, which serves both, nor %s, which serves nothing)", missing, want, both.ID, never.ID)
+	}
+	if !slices.IsSortedFunc(p.Idle, func(a, b idleView) int { return a.Order - b.Order }) {
+		t.Error("idle canteens not in catalog order")
+	}
+	if len(p.Canteens) != 3 {
+		t.Errorf("%d canteens with menus, want 3", len(p.Canteens))
+	}
+}
+
+// Each canteen says when it first opens on a later day offered, for the label of one closed
+// for the day (see status.js): the first meal served there, by its opening time.
+func TestNextOpening(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day, tomorrow, monday := "2026-12-18", "2026-12-19", "2026-12-21"
+	soup := func(from string) menu.Meal {
+		return menu.Meal{From: from, To: "14:00", Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}
+	}
+	daily, weekdays, dinner, last := cat.Canteens[0], cat.Canteens[1], cat.Canteens[2], cat.Canteens[3]
+	store.Replace(daily.ID, day, monday, map[string]menu.Day{day: {Lunch: soup("11:00")}, tomorrow: {Lunch: soup("11:15")}, monday: {Lunch: soup("11:30")}})
+	store.Replace(weekdays.ID, day, monday, map[string]menu.Day{day: {Lunch: soup("11:00")}, monday: {Lunch: soup("11:30")}})
+	store.Replace(dinner.ID, day, monday, map[string]menu.Day{day: {Dinner: soup("17:00")}, tomorrow: {Dinner: soup("17:30")}})
+	store.Replace(last.ID, day, day, map[string]menu.Day{day: {Lunch: soup("11:00")}})
+	p := (&Server{Zone: zone, Store: store, Catalog: cat}).buildPage("en", day, "", time.Date(2026, 12, 18, 15, 0, 0, 0, zone))
+
+	next := map[string]string{}
+	for _, c := range p.Canteens {
+		next[c.ID] = c.Next
+	}
+	want := map[string]string{daily.ID: tomorrow + " 11:15", weekdays.ID: monday + " 11:30", dinner.ID: tomorrow + " 17:30", last.ID: ""}
+	if !maps.Equal(next, want) {
+		t.Errorf("next openings %v, want %v", next, want)
+	}
+}
+
+// Today's page opens on dinner once every lunch is over, if there is a dinner; a meal asked
+// for, and other days, keep theirs.
+func TestFirstMeal(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	day, later := "2026-12-18", "2026-12-21"
+	meal := func(from, to string) menu.Meal {
+		return menu.Meal{From: from, To: to, Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}
+	}
+	store.Replace(cat.Canteens[0].ID, day, later, map[string]menu.Day{day: {Lunch: meal("11:00", "13:30"), Dinner: meal("17:00", "19:30")}, later: {Lunch: meal("11:00", "13:30")}})
+	store.Replace(cat.Canteens[1].ID, day, later, map[string]menu.Day{day: {Lunch: meal("11:15", "14:00")}, later: {Lunch: meal("11:00", "13:30")}})
+	s := &Server{Zone: zone, Store: store, Catalog: cat}
+	for _, c := range []struct {
+		date, asked, clock, want string
+	}{
+		{day, "", "13:45", "lunch"},  // one lunch still on
+		{day, "", "14:00", "dinner"}, // the last lunch is over
+		{day, "lunch", "18:00", "lunch"},
+		{later, "", "18:00", "lunch"}, // not today
+	} {
+		var h, m int
+		fmt.Sscanf(c.clock, "%d:%d", &h, &m)
+		now := time.Date(2026, 12, 18, h, m, 0, 0, zone)
+		if got := s.buildPage("en", c.date, c.asked, now).Meal; got != c.want {
+			t.Errorf("%s at %s (asked %q): %s, want %s", c.date, c.clock, c.asked, got, c.want)
+		}
+	}
+	// Without a dinner today, lunch stays.
+	store.Replace(cat.Canteens[0].ID, day, later, map[string]menu.Day{day: {Lunch: meal("11:00", "13:30")}})
+	if got := s.buildPage("en", day, "", time.Date(2026, 12, 18, 18, 0, 0, 0, zone)).Meal; got != "lunch" {
+		t.Errorf("without a dinner: %s, want lunch", got)
+	}
+}
+
+// The days of this week that have passed are served to the week view (past=1), and only them.
+func TestPastDaysOfTheWeek(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(zone)
+	monday := menu.WeekStart(now)
+	date := func(t time.Time) string { return t.Format(time.DateOnly) }
+	days := map[string]menu.Day{}
+	for d := monday.AddDate(0, 0, -3); d.Before(now.AddDate(0, 0, 2)); d = d.AddDate(0, 0, 1) {
+		days[date(d)] = menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup " + date(d))}}}}
+	}
+	store.Replace(cat.Canteens[0].ID, date(monday.AddDate(0, 0, -3)), date(now.AddDate(0, 0, 1)), days)
+	h := (&Server{Zone: zone, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+	for _, day := range []string{date(monday.AddDate(0, 0, -3)), date(now), date(now.AddDate(0, 0, 1)), "garbage", ""} {
+		if w := get("/?past=1&day=" + day); w.Code != http.StatusNotFound {
+			t.Errorf("past=1&day=%s: %d, want 404", day, w.Code)
+		}
+	}
+	if date(monday) == date(now) {
+		t.Log("today is a Monday: no day of this week has passed")
+		return
+	}
+	w := get("/?past=1&day=" + date(monday))
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `<body data-date="`+date(monday)+`"`) || !strings.Contains(w.Body.String(), "Soup "+date(monday)) {
+		t.Errorf("past=1&day=%s: %d, without that day's menus", date(monday), w.Code)
+	}
+	if w := get("/?day=" + date(monday)); w.Code != http.StatusFound {
+		t.Errorf("day=%s without past=1: %d, want a redirect", date(monday), w.Code)
+	}
+}
+
+// Every day with menus from today on is offered, as far as the refresher fetches (three weeks).
+func TestOfferedDays(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	monday := time.Date(2026, 12, 14, 0, 0, 0, 0, zone)
+	days := map[string]menu.Day{}
+	var want []string
+	for d := range 21 {
+		date := monday.AddDate(0, 0, d).Format(time.DateOnly)
+		if wd := monday.AddDate(0, 0, d).Weekday(); wd == time.Saturday || wd == time.Sunday {
+			continue
+		}
+		days[date] = menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}
+		if d >= 2 {
+			want = append(want, date)
+		}
+	}
+	store.Replace(cat.Canteens[0].ID, "2026-12-14", "2027-01-03", days)
+	s := &Server{Zone: zone, Store: store, Catalog: cat}
+	if got := s.offered("2026-12-16"); !slices.Equal(got, want) {
+		t.Errorf("offered: %v, want %v", got, want)
+	}
+}
+
+// "Tomorrow", a shortcut of the app, goes to the next day with menus, keeping the meal; without
+// one, to the day after today.
+func TestTomorrow(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&Server{Zone: zone, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	now := time.Now().In(zone)
+	date := func(days int) string { return now.AddDate(0, 0, days).Format(time.DateOnly) }
+	location := func() string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?day=tomorrow&meal=dinner", nil))
+		if w.Code != http.StatusFound {
+			t.Fatalf("status %d, want 302", w.Code)
+		}
+		return w.Header().Get("Location")
+	}
+	if got, want := location(), "/?day="+date(1)+"&meal=dinner"; got != want {
+		t.Errorf("no menus: %s, want %s", got, want)
+	}
+	soup := menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}
+	store.Replace(cat.Canteens[0].ID, date(0), date(3), map[string]menu.Day{date(0): soup, date(3): soup})
+	if got, want := location(), "/?day="+date(3)+"&meal=dinner"; got != want {
+		t.Errorf("menus in three days: %s, want %s", got, want)
+	}
+}
+
+// A dish is new the first day its canteen serves it, as far as the archive and the store's
+// earlier days know, once the canteen's menus are known for NewAfter days.
+func TestNewDishes(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lunch := func(names ...string) menu.Day {
+		var dishes []menu.Dish
+		for _, n := range names {
+			dishes = append(dishes, menu.Dish{Name: menu.Text{EN: "en " + n, DE: n}})
+		}
+		return menu.Day{Lunch: menu.Meal{From: "11:00", To: "14:00", Dishes: dishes}}
+	}
+	known, young, unknown := cat.Canteens[0].ID, cat.Canteens[1].ID, cat.Canteens[2].ID
+	past := &archive.Archive{Dir: filepath.Join(t.TempDir(), "archive")}
+	if err := past.Load(); err != nil {
+		t.Fatal(err)
+	}
+	// Saved after Load, as the refresh does: it counts too.
+	if err := past.Save(map[string]map[string]menu.Day{
+		"2026-10-01": {known: lunch("Curry")},
+		"2026-11-20": {young: lunch("Curry")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	monday, day, next := "2026-12-14", "2026-12-18", "2026-12-21"
+	store.Replace(known, monday, next, map[string]menu.Day{
+		monday: lunch("Pasta"),
+		day:    lunch("curry", "Pasta", "Risotto  al  limone"),
+		next:   lunch("Risotto al Limone", "Tofu"),
+	})
+	store.Replace(young, day, day, map[string]menu.Day{day: lunch("Ramen")})
+	store.Replace(unknown, day, day, map[string]menu.Day{day: lunch("Ramen")})
+
+	newOn := func(s *Server, date string) []string {
+		var out []string
+		for _, c := range s.buildPage("en", date, "lunch", time.Date(2026, 12, 18, 10, 0, 0, 0, zone)).Canteens {
+			for _, d := range c.Meals[0].Dishes {
+				if d.New {
+					out = append(out, c.ID+" "+d.NameDE)
+				}
+			}
+		}
+		return out
+	}
+	s := &Server{Zone: zone, Store: store, Catalog: cat, History: past}
+	if got, want := newOn(s, day), []string{known + " Risotto  al  limone"}; !slices.Equal(got, want) {
+		t.Errorf("new on %s: %q, want %q", day, got, want)
+	}
+	if got, want := newOn(s, next), []string{known + " Tofu"}; !slices.Equal(got, want) {
+		t.Errorf("new on %s: %q, want %q", next, got, want)
+	}
+	// Loaded again from disk, at the next start.
+	again := &archive.Archive{Dir: past.Dir}
+	if err := again.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if got := again.FirstServed(known, "curry"); got != "2026-10-01" {
+		t.Errorf("after loading again: curry first served %q", got)
+	}
+	if got := newOn(&Server{Zone: zone, Store: store, Catalog: cat}, day); got != nil {
+		t.Errorf("without an archive: %q new", got)
 	}
 }

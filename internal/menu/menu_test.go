@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestTidyName(t *testing.T) {
@@ -107,12 +108,19 @@ func TestPruneForgetsOldPhotos(t *testing.T) {
 	}
 	s.Replace("a", "2026-10-26", "2026-10-26", photo("https://example.com/old.jpg"))
 	s.Replace("a", "2026-10-26", "2026-10-26", photo("https://example.com/new.jpg"))
-	s.Prune("2026-10-01")
+	if removed := s.Prune("2026-10-01"); len(removed) != 0 {
+		t.Errorf("pruned %v, nothing before", removed)
+	}
 	if _, ok := s.PhotoURL(PhotoKey("https://example.com/old.jpg")); ok {
 		t.Error("photo of a replaced dish is still known")
 	}
 	if _, ok := s.PhotoURL(PhotoKey("https://example.com/new.jpg")); !ok {
 		t.Error("photo of a current dish is unknown")
+	}
+	// Pruning returns the days it forgets, for the archive.
+	removed := s.Prune("2026-10-27")
+	if len(removed) != 1 || removed["2026-10-26"]["a"].Lunch.Dishes[0].Name.EN != "Soup" || len(s.Dates()) != 0 {
+		t.Errorf("pruned %v, left %v", removed, s.Dates())
 	}
 }
 
@@ -190,5 +198,17 @@ func TestInPortion(t *testing.T) {
 	n := &Nutrition{Per100g: Nutrients{"energy": 130.4, "salt": 0}, PortionGrams: 350}
 	if got := n.InPortion(); len(got) != 2 || math.Round(got["energy"]*10) != 4564 || got["salt"] != 0 {
 		t.Errorf("in 350 g: %v", got)
+	}
+}
+
+func TestWeekStart(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	for _, c := range []struct{ day, monday string }{
+		{"2026-12-21", "2026-12-21"}, {"2026-12-23", "2026-12-21"}, {"2026-12-27", "2026-12-21"}, {"2027-01-01", "2026-12-28"},
+	} {
+		d, _ := time.ParseInLocation(time.DateOnly, c.day, zone)
+		if got := WeekStart(d.Add(15 * time.Hour)).Format(time.DateOnly); got != c.monday {
+			t.Errorf("WeekStart(%s) = %s, want %s", c.day, got, c.monday)
+		}
 	}
 }
