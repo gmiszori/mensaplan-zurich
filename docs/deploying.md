@@ -42,6 +42,17 @@ git push origin v1.0.0
 The Release workflow then creates the GitHub Release, listing the commits since the previous
 tag. It fails if the tag and `VERSION` differ.
 
+What a release brings for visitors is in `internal/web/changelog.json`, newest first, in English
+and German: `features` are what is new, `fixes` the problems of released versions that it fixes.
+A problem that was never released (in one of the version's own new features, say) is no fix:
+visitors never saw it, so it gets no entry. A feature marked `"highlight": true` is one visitors
+wouldn't find on their own, like a gesture or a setting (a calendar reaching further ahead shows
+itself). Write a change's entries under the next version, the one `VERSION` will be raised to:
+the site lists only the releases up to its own version, so they show once `VERSION` reaches it.
+After the update, a visitor who opens the site is shown the highlights since their last visit in
+a window, once (they can turn it off in the settings), and the settings list every release. `go
+test` checks the file.
+
 Deploys keep what visitors and the server saved, so new code must read what old code wrote.
 Visitors' settings carry a format version (`v` in localStorage), and `app.js` converts older
 settings step by step (`MIGRATIONS`) instead of resetting them. `data/menus.json` does the same

@@ -24,6 +24,11 @@ grid.addEventListener('click', (e) => {
     toggleNutrition(nutrition);
     return;
   }
+  const share = e.target.closest('[data-share]');
+  if (share) {
+    shareDish(share);
+    return;
+  }
   const star = e.target.closest('[data-star]');
   if (star) {
     const dish = star.closest('.dish');

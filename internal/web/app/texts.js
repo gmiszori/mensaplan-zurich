@@ -10,9 +10,11 @@
 const textIn = (lang, key, m = mode()) => allTexts.modes?.[m]?.[lang]?.[key] ?? allTexts[lang]?.[key] ?? '';
 const modesOf = (key) => MODES.filter((m) => ['en', 'de'].some((lang) => allTexts.modes?.[m]?.[lang]?.[key] !== undefined));
 
+// setText writes a text into el in both languages (and every mode that changes it), with
+// count for its %d: a value, or a function of the language for one that differs by language.
 function setText(el, key, count) {
   const spans = (m) => ['en', 'de'].map((lang) => Object.assign(document.createElement('span'), {
-    lang, textContent: textIn(lang, key, m).replace('%d', count),
+    lang, textContent: textIn(lang, key, m).replace('%d', typeof count === 'function' ? count(lang) : count),
   }));
   const changed = modesOf(key);
   if (changed.length === 0) {
@@ -39,6 +41,8 @@ function showLanguage() {
     const [attr, key] = el.dataset.i18n.split(':');
     el.setAttribute(attr, textIn(language(), key) + (el.dataset.i18nSuffix || ''));
   }
+  // The words under an open dish differ in length by language (see fitActions).
+  for (const actions of document.querySelectorAll('.dish-detail .actions')) fitActions(actions);
 }
 
 // Starred dishes are kept by name. Case and spacing do not matter, and a dish matches by its

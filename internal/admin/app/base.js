@@ -29,6 +29,8 @@ function count(v) {
 }
 const ms = (v) => (v >= 1000 ? `${+(v / 1000).toFixed(2)} s` : `${+v.toFixed(1)} ms`);
 const mib = (v) => `${Math.round(v)} MiB`;
+// bytes writes a size short: "640 KiB", "16 MiB", "2.4 GiB".
+const bytes = (v) => (v < 2 ** 20 ? `${Math.round(v / 2 ** 10)} KiB` : v < 2 ** 30 ? mib(v / 2 ** 20) : `${(v / 2 ** 30).toFixed(1)} GiB`);
 const pct = (v) => `${v < 10 ? +v.toFixed(1) : Math.round(v)}%`;
 
 // niceMax returns a round number at least as large as every value and floor: 1, 2, 2.5 or 5

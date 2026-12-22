@@ -8,14 +8,33 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   blocks injected scripts and any other third-party code.
 - **Escaped output.** Menu texts come from other websites and are always HTML-escaped by Go's
   templates, so a dish name can't inject markup.
-- **No cookies, no settings on the server.** The page is the same for everyone; the language and
-  all other settings are applied in the browser. There is nothing for the server to parse or
-  store per visitor, and request headers are capped at 32 KB.
+- **No cookies, no readable settings on the server.** The page is the same for everyone; the
+  language and all other settings are applied in the browser. There is nothing for the server to
+  parse per visitor, and request headers are capped at 32 KB.
+- **Sync chains are encrypted and anonymous.** A visitor can keep their settings the same on
+  their devices. The first device makes a random 256-bit secret, which the others get through a
+  link (or its QR code) that has it after `#`, so it never reaches the server or Cloudflare. From
+  it, each device derives (HKDF-SHA-256) the chain's 128-bit ID and the AES-256-GCM key its
+  settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, and
+  the day of the last use: no devices, no addresses, nothing readable. A chain unused for six
+  months is deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
+  the ID is known only to the chain's devices. A new chain costs a puzzle (as usage reports do),
+  at most 30 are made at once and then one every 5 seconds, a chain holds at most 12 KB and there
+  are at most 20,000, so the disk can't be filled.
 - **Anonymous statistics only** (with `STATS=on`). `POST /api/stats` takes a report of at most
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's
-  own pages, and at most 2 a second overall. Each field, and the 10 minutes the report arrived
+  own pages, and at most 10 a second overall. Counts (how often a week was opened since the last
+  report, say) come in ranges; an error is named by its place in `app.js` alone, a part and a
+  line the server checks against its own script, never by its message. Each field, and the 10 minutes the report arrived
   in, is added to the day's totals on its own, never in combination; nothing else about the
   request is kept. Totals are kept for 90 days.
+- **Made-up reports cost work.** Each report brings the solution of a puzzle from
+  `GET /api/stats/challenge` (proof of work), which a phone solves in a background worker in
+  about a second. Each puzzle counts once, for 10 minutes, and is signed with a key
+  that only exists in memory. When reports come faster than twice the busiest 10 minutes of
+  the past week, each new puzzle is twice as hard, up to 4 times the work. Phones never take
+  a harder one, nor work on one for more than 10 seconds: an attack can cost some real reports,
+  but can't keep phones busy. The puzzle is random and says nothing about the visitor.
 - **No open photo proxy.** `/photos/` serves only photos of dishes on the menus, looked up by a
   hash. Anyone else's URLs, and paths that try to leave the cache folder, get a 404. Photos are
   downloaded only from ETH's and FOOD2050's image addresses, redirects included, so a broken
@@ -43,7 +62,8 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   turns out to be deleted at its source. Responses from the sources are size-limited. The logs leave
   out visitors' addresses and all request headers, so nothing personal is stored. The same goes
   for the saved warnings and errors (`data/logs/`) and for `data/monitor.json`:
-  requests are counted by kind of route, status and duration only.
+  requests are counted by kind of route, status and duration only. Sync chains (`data/sync/`)
+  are encrypted with keys only the visitor's devices have.
 - **Locked-down containers.** The image holds only the program (distroless, about 20 MB). Both
   containers run as unprivileged users on a read-only filesystem with a memory limit, without
   Linux capabilities (Caddy keeps only the one to listen on ports 80 and 443), and can't gain

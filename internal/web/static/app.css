@@ -28,6 +28,7 @@
   --green-mark: #19c37d;
   --red-mark: #e5484d; /* the closed dot */
   --orange-mark: #f76b15; /* the offline sign */
+  --amber-mark: #e09a00; /* closing soon */
   /* The settings' controls: a selected option is a raised surface on a track. */
   --raised: #ffffff;
   /* The sheets' surface and edge: in dark mode a lifted grey instead of an outline. */
@@ -64,6 +65,7 @@
     --green-mark: #3ddc97;
     --red-mark: #ff6369;
     --orange-mark: #ff801f;
+    --amber-mark: #ffb224;
     --raised: #636366;
     --sheet-bg: #1c1c1e;
     --sheet-border: transparent;
@@ -90,6 +92,7 @@
   --green-mark: #3ddc97;
   --red-mark: #ff6369;
   --orange-mark: #ff801f;
+  --amber-mark: #ffb224;
   --raised: #636366;
   --sheet-bg: #1c1c1e;
   --sheet-border: transparent;
@@ -117,8 +120,13 @@ html[lang='en'] [lang='de'], html[lang='de'] [lang='en'] { display: none !import
 html:not([data-mode='informatiker']) [data-mode-text='informatiker'],
 html[data-mode='informatiker'] [data-mode-text=''] { display: none !important; }
 .icons { position: absolute; }
-/* The page scrolls but doesn't zoom with two fingers (see also the viewport in page.html). */
-html { -webkit-text-size-adjust: 100%; touch-action: pan-x pan-y; }
+/* Two fingers zoom the page, a double tap doesn't (see the viewport in page.html). */
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+/* iPhones zoom into a text field or dropdown with smaller text than 16px when it is tapped,
+   and stay zoomed in: theirs are 16px. (-webkit-touch-callout is only known to iOS.) */
+@supports (-webkit-touch-callout: none) {
+  :root :is(.search, .sync-input, .select-wrap select) { font-size: 16px; } /* over their own sizes, further down */
+}
 body {
   background: var(--bg); color: var(--text); font-family: var(--font-sans);
   font-size: 0.98rem; line-height: 1.5;
@@ -149,6 +157,7 @@ button { cursor: pointer; }
   }
 }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px var(--gutter); }
+.brand-title { margin: 0; font: inherit; flex-shrink: 0; }
 .brand { flex-shrink: 0; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.03em; text-decoration: none; color: var(--text); white-space: nowrap; }
 .header-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .icon-btn {
@@ -214,7 +223,7 @@ html[data-other-day] .today-dock { opacity: 1; visibility: visible; transform: n
 .cal-month { padding: 0 4px; font-size: 0.85rem; font-weight: 700; }
 .cal { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed;
   padding: 4px; border-radius: var(--radius-sm); background: var(--pill-bg); }
-.cal th { padding: 2px 0 4px; font-size: 0.68rem; font-weight: 600; color: var(--text-sub); text-align: center; }
+.cal th { padding: 2px 0 4px; font-size: 0.75rem; font-weight: 600; color: var(--text-sub); text-align: center; }
 .cal td { padding: 0; }
 .cal a, .cal-off {
   position: relative; display: grid; place-items: center; height: 36px; border-radius: 6px;
@@ -295,6 +304,7 @@ html[data-open-all] .canteen-head {
 .status::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .status.open::before { background: var(--green-mark); }
 .status.closed::before { background: var(--red-mark); }
+.status.soon::before { background: var(--amber-mark); } /* closes within CLOSING_SOON */
 
 .star { border: 0; background: transparent; color: var(--text-sub); padding: 2px; border-radius: var(--radius-pill); line-height: 0; transition: var(--transition); }
 .star:hover { color: var(--text); }
@@ -343,9 +353,14 @@ details.expanded .dish-row.has-photo { grid-template-columns: 1fr auto; }
 .dish-name .starred-mark { display: none; }
 /* The counter a dish is served at ("STREET", "garden"), after its name: thin capitals that
    stay out of the name's way. It wraps as a whole, never in the middle. */
-.dish-line { margin-left: 0.3em; font-family: var(--font-mono); font-size: 0.68rem; font-weight: 300;
+.dish-line { margin-left: 0.3em; font-family: var(--font-mono); font-size: 0.75rem; font-weight: 300;
   letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-sub); white-space: nowrap; }
 .dish[data-starred] .starred-mark { display: inline; }
+/* "New": the canteen never served the dish before (see markNew in page.go). A small green
+   tag under the price. */
+.dish-new { display: block; width: fit-content; margin: 4px 0 0 auto; padding: 0 0.4em; border-radius: 4px; font-size: 0.7rem;
+  font-weight: 700; line-height: 1.5; letter-spacing: 0.04em; text-transform: uppercase; color: color-mix(in srgb, var(--green-mark) 55%, var(--text));
+  background: color-mix(in srgb, var(--green-mark) 14%, transparent); } /* the green mixed with the text, to read well */
 .dish-name, .dish-desc { min-width: 0; }
 /* The description runs under the name. A closed dish shows two lines of it, an opened one all
    of it. */
@@ -356,6 +371,10 @@ details.expanded .dish-row.has-photo { grid-template-columns: 1fr auto; }
 .dish details[open]:not(.closing) .dish-desc { display: block; overflow: visible; }
 .price { font-variant-numeric: tabular-nums; font-size: 0.95rem; font-weight: 600; text-align: right; white-space: nowrap; }
 .price small { font-size: inherit; color: var(--text-sub); }
+/* Protein per franc, under the price (see showProtein). The price then spans the name's row and
+   the description's, so the description stays right under the name. */
+.protein-value { display: block; margin-top: 2px; font-size: 0.75rem; font-weight: 500; color: var(--text-sub); }
+.price:has(.protein-value, .dish-new) { grid-row: span 2; }
 /* The diet's icon before the name: a square in the diet's own colour, as tall as the letters
    (1em), so vegan and meat tell apart at a glance. Its centre sits at half the capitals' height:
    with overflow hidden, an inline-block's baseline is its bottom edge, so lowering that edge by
@@ -365,24 +384,34 @@ details.expanded .dish-row.has-photo { grid-template-columns: 1fr auto; }
   margin-right: 0.35em; vertical-align: -0.15em; vertical-align: calc(0.5cap - 0.5em);
   border-radius: 3px; background: var(--line); color: var(--text); }
 .diet-icon svg { display: block; width: 100%; height: 100%; fill: currentColor; }
-.dish[data-diet='vegan'] .diet-icon { background: var(--diet-vegan-bg); color: var(--diet-vegan); }
-.dish[data-diet='vegetarian'] .diet-icon { background: var(--diet-veggie-bg); color: var(--diet-veggie); }
-.dish[data-diet='meat'] .diet-icon { background: var(--diet-meat-bg); color: var(--diet-meat); }
-.dish[data-diet='fish'] .diet-icon { background: var(--diet-fish-bg); color: var(--diet-fish); }
+:is(.dish, .week-dish, .upcoming-dish)[data-diet='vegan'] .diet-icon { background: var(--diet-vegan-bg); color: var(--diet-vegan); }
+:is(.dish, .week-dish, .upcoming-dish)[data-diet='vegetarian'] .diet-icon { background: var(--diet-veggie-bg); color: var(--diet-veggie); }
+:is(.dish, .week-dish, .upcoming-dish)[data-diet='meat'] .diet-icon { background: var(--diet-meat-bg); color: var(--diet-meat); }
+:is(.dish, .week-dish, .upcoming-dish)[data-diet='fish'] .diet-icon { background: var(--diet-fish-bg); color: var(--diet-fish); }
 
 .dish-detail { padding: 0 0 12px; font-size: 0.85rem; color: var(--text-muted); display: grid; gap: 6px; }
 .dish-detail dt { font-size: 0.8rem; font-weight: 600; color: var(--text-sub); }
 /* Four nutrition values side by side, the number above its name. */
 .macros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; text-align: center; }
 .macros b { display: block; font-size: 0.95rem; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.macros span { font-size: 0.72rem; color: var(--text-sub); overflow-wrap: anywhere; }
-/* "All values" on the left, the star on the right. */
-.dish-detail .actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 4px; }
+.macros span { font-size: 0.75rem; color: var(--text-sub); overflow-wrap: anywhere; }
+/* "All values" on the left, the star on the right, each on one line. Where they don't fit,
+   the star shows only ☆, its words left for screen readers, and the left one wraps (see
+   fitActions in app.js). */
+.dish-detail .actions { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 4px; min-width: 0; } /* never wider than the dish: it would widen the page */
+.dish-detail .actions > * { white-space: nowrap; flex-shrink: 0; }
+.dish-detail .actions.compact > :first-child { white-space: normal; flex-shrink: 1; min-width: 0; }
+.dish-detail .actions.compact [data-star] { text-decoration: none; } /* a lone ☆ needs no underline */
+.dish-detail .actions.compact .star-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .no-nutrition { font-size: 0.8rem; color: var(--text-sub); }
 .link { border: 0; background: none; padding: 4px 0; color: var(--text-muted); font-size: 0.85rem; font-weight: 600;
   text-decoration: underline; text-decoration-color: var(--border); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .link:hover { color: var(--text); }
 .dish-detail [data-star] { margin-left: auto; }
+/* Share, after the star, with its icon after the text. */
+.dish-detail [data-star] + [data-share] { margin-left: 16px; }
+[data-share] .share-icon { position: relative; white-space: pre; }
+[data-share] svg { position: absolute; right: 0; top: 50%; width: 14px; height: 14px; transform: translateY(-58%); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .nutrition-wrap { overflow: hidden; }
 /* All values, listed like a food label on a soft panel. */
 .nutrition { margin-top: 4px; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--pill-bg);
@@ -415,6 +444,132 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 .empty-plate .plate { fill: #fff; stroke: var(--text-sub); stroke-width: 1.5; }
 .empty-plate .rim { fill: none; stroke: var(--text-sub); stroke-width: 1; opacity: 0.35; }
 .empty-plate .cutlery { fill: none; stroke: var(--text-sub); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* Sync chains, a page of the settings (see sync.js). */
+.sync { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 16px; }
+.sync p { margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.45; }
+.sync h4 { margin: 8px 0 0; }
+.sync [data-sync-view] { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.sync [data-sync-view][hidden] { display: none; }
+.sync-paste { display: flex; gap: 8px; width: 100%; }
+.sync-input { flex: 1; min-width: 0; padding: 9px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--pill-bg); color: var(--text); font: inherit; font-size: 0.9rem; outline: none; }
+.sync-input:focus { border-color: var(--text); }
+.sync-buttons { display: flex; gap: 8px; }
+.sync-qr svg { display: block; width: 200px; height: 200px; border-radius: 8px; }
+.sync-status { color: var(--text-sub); }
+.sync .sync-error { color: var(--text); font-weight: 600; }
+.sync .sync-note, .sync .sync-warning { font-size: 0.8rem; color: var(--text-sub); }
+
+/* The canteens that serve nothing at the meal shown, after all the others: a short list. */
+.not-serving { margin: 8px 0 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.not-serving h2 { font-size: 0.85rem; font-weight: 600; color: var(--text-sub); margin: 0 0 8px; }
+.not-serving ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
+.not-serving li { font-size: 0.9rem; color: var(--text-muted); }
+.not-serving a { color: inherit; text-decoration: none; }
+.not-serving a:hover { text-decoration: underline; }
+.not-serving .campus { font-size: 0.75rem; color: var(--text-sub); }
+.not-serving .fav-mark { display: none; color: var(--text-muted); }
+.not-serving li.fav .fav-mark { display: inline; }
+/* ---------- The coming days' matches of a search (see upcoming.js) ---------- */
+.upcoming { margin: 8px 0 24px; padding-top: 16px; border-top: 1px solid var(--border); }
+.upcoming h2 { font-size: 1.05rem; font-weight: 700; margin: 0 0 4px; }
+.upcoming-date { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-sub); margin: 14px 0 2px; }
+.upcoming-dishes { list-style: none; margin: 0; padding: 0; }
+.upcoming-dishes li + li { border-top: 1px solid var(--line); }
+.upcoming-dish { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; width: 100%; padding: 8px 0;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.upcoming-dish .week-name .name-text { white-space: normal; }
+.upcoming-dish.starred .name-text::before { content: '★ '; }
+.upcoming-dish .price { font-size: 0.85rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.upcoming-where { grid-column: 1 / -1; font-size: 0.8rem; color: var(--text-sub); }
+.upcoming-dish:hover .name-text { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.upcoming-more { margin: 10px 0 0; font-size: 0.85rem; color: var(--text-sub); }
+
+/* ---------- A canteen's week (see week.js) ---------- */
+.week-bar { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
+.week-range { flex: 1; margin: 0; text-align: center; font-size: 0.9rem; font-weight: 600; }
+.week-bar .icon-btn { width: 36px; height: 36px; }
+.week-bar .icon-btn:disabled { opacity: 0.3; }
+.week-meal { margin-bottom: 6px; }
+.week-day { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.week-day:first-child { border-top: 0; }
+.week-date { margin: 0; padding-top: 3px; font-size: 0.75rem; font-weight: 700; line-height: 1.3; color: var(--text-sub); }
+.week-date.current { color: var(--text); }
+.week-dishes { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.week-dishes .sk { height: 18px; margin: 4px 0; border-radius: var(--radius-xs); }
+.week-dish { display: flex; align-items: center; gap: 8px; width: 100%; padding: 3px 0; border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.week-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 0.9rem; font-weight: 600; }
+.week-name .name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.week-dish.starred .name-text::before { content: '★ '; }
+.week-dish .price { flex-shrink: 0; font-size: 0.8rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.week-dish:hover .name-text { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; }
+.week-note { font-size: 0.85rem; color: var(--text-sub); padding: 3px 0; }
+.week-hours { font-size: 0.75rem; font-weight: 600; color: var(--text-sub); padding: 3px 0 1px; font-variant-numeric: tabular-nums; }
+/* Under the canteen's name: its address, which opens it on a map. */
+.week-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: -6px 0 14px; font-size: 0.85rem; color: var(--text-muted); }
+.week-place[hidden] { display: none; }
+.week-place a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* This week's days that have passed: shown, greyed, not to be tapped. */
+.week-day.past .week-dish { cursor: default; }
+/* Greyed with the paler text colour rather than faded, so they stay readable (4.5:1). */
+.week-day.past :is(.week-name, .price, .week-date, .week-hours) { color: var(--text-sub); }
+.week-day.past .diet-icon { opacity: 0.6; }
+.week-day.past .week-dish:hover .name-text { text-decoration: none; }
+.canteen-name { border: 0; background: none; padding: 0; margin: 0; font: inherit; letter-spacing: inherit; color: inherit; text-align: start; cursor: pointer; }
+.canteen-name:disabled { cursor: auto; }
+
+/* ---------- Tips for new visitors (see tips.js) ---------- */
+/* As wide as on a large phone at most: across a computer's screen, the diet's buttons would
+   stretch apart and the eye would have far to go. */
+.tip {
+  position: relative; max-width: 520px; margin: 16px 0 8px; padding: 16px; border-radius: var(--radius-md);
+  background: var(--pill-bg); border: 1px solid var(--line); animation: fade-in 0.2s ease-out;
+}
+.tip .tip-close { position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border: none; background: none; }
+.tip .tip-close svg { width: 16px; height: 16px; }
+/* The icon, "Welcome" or "Tip", and the title. */
+.tip-head { display: flex; align-items: center; gap: 12px; margin: 0 36px 10px 0; }
+.tip-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: var(--radius-sm); }
+.tip-icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.tip-icon.welcome { background: var(--diet-vegan-bg); color: var(--diet-vegan); }
+.tip-icon.install { background: var(--diet-fish-bg); color: var(--diet-fish); }
+.tip-step { margin: 0; font-size: 0.75rem; font-weight: 600; color: var(--text-sub); }
+.tip-title { font-size: 1.05rem; font-weight: 700; margin: 0; }
+.tip-text { font-size: 0.9rem; color: var(--text-muted); margin: 0 0 12px; }
+.tip-label { font-size: 0.7rem; font-weight: 700; color: var(--text-sub); margin: 14px 0 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+/* The diet as in the settings, across the card. */
+.tip-segmented { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.tip-segmented button { text-align: center; font-size: 0.85rem; padding: 8px 6px; }
+.tip-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A campus chosen has a tick. */
+.tip-chips .chip svg { width: 14px; height: 14px; margin: 0 4px 0 -2px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; display: none; }
+.tip-chips .chip[aria-pressed='true'] svg { display: inline; }
+/* The buttons, at the end. */
+.tip-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; }
+.tip-actions { display: flex; gap: 6px; }
+.tip .tip-later { border-color: transparent; background: none; color: var(--text-muted); }
+.tip .tip-done { border-color: transparent; background: var(--text); color: var(--bg); }
+/* The favourites' tip: a callout under the canteen's name, pointing at its star. */
+.tip-fav {
+  /* 10px wider than the canteen on each side: the arrow, under the star, then sits on the
+     straight part of the top edge, clear of the rounded corner. */
+  position: relative; display: flex; align-items: center; gap: 10px; margin: 10px -10px 12px; padding: 10px 4px 10px 12px;
+  border-radius: 10px; font-size: 0.85rem; color: var(--text);
+  background: color-mix(in srgb, var(--amber-mark) 12%, var(--bg)); border: 1px solid color-mix(in srgb, var(--amber-mark) 40%, var(--bg));
+  animation: fade-in 0.4s ease-out;
+}
+/* The arrow, under the star (--arrow-x, set by tips.js). */
+.tip-fav::before {
+  content: ''; position: absolute; top: -6px; left: calc(var(--arrow-x, 22px) - 6px); width: 10px; height: 10px; transform: rotate(45deg);
+  background: inherit; border-left: inherit; border-top: inherit;
+}
+.tip-fav-icon { display: grid; place-items: center; flex-shrink: 0; color: var(--amber-mark); }
+.tip-fav-icon svg { width: 18px; height: 18px; fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.tip-fav-text { flex: 1; }
+.tip-fav .tip-close { width: 32px; height: 32px; border: none; background: none; }
+.tip-fav .tip-close svg { width: 14px; height: 14px; }
+html.loading .tip { display: none; }
+
 /* ---------- Placeholder cards while app.js applies the settings (see boot.js) ---------- */
 /* The menus wait hidden (.loading) until they are sorted by the settings, or until the day
    picked arrives (see switchDay in app.js); the placeholders show only once that takes long
@@ -426,15 +581,17 @@ html.loading.waiting .skeletons { display: grid; animation: fade-in 0.2s ease-ou
    pulses, so the tap shows it was noticed. */
 .dish-row.loading-photo .thumb { animation: pulse 0.7s ease-in-out infinite alternate; }
 @keyframes pulse { to { opacity: 0.45; } }
-html.loading #canteens, html.loading #no-results,
-html.loading #starred-hits, html.loading #hidden-count { display: none; }
+html.loading #canteens, html.loading #no-results, html.loading #not-serving,
+html.loading #starred-hits { display: none; }
 /* Spaced like the canteens. */
 .skeleton-card { padding: 16px 0; }
 @media (min-width: 900px) {
   .skeletons { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 48px; padding-top: 4px; }
 }
-.sk {
-  border-radius: var(--radius-xs);
+/* A dish's photo still loading once the menus show (see markPending in app.js) shimmers the
+   same way. */
+.sk { border-radius: var(--radius-xs); }
+.sk, .thumb.pending {
   background: linear-gradient(90deg, var(--pill-bg) 25%, var(--line) 50%, var(--pill-bg) 75%) 0 0 / 300% 100%;
   animation: shimmer 1.4s ease-in-out infinite;
 }
@@ -511,7 +668,7 @@ dialog.sheet:focus { outline: none; }
 .app-card h4 { font-size: 0.95rem; font-weight: 700; }
 .app-card p { font-size: 0.82rem; color: var(--text-muted); }
 .setting-group { padding-top: 22px; }
-.group-title { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); padding: 0 14px 6px; }
+.group-title { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); padding: 0 14px 6px; }
 /* One column no wider than the sheet: an auto column would grow to fit a heading and its
    buttons, and the line would never be too narrow for them (see .setting-head). */
 .setting { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; border-top: 1px solid var(--line); }
@@ -573,6 +730,9 @@ dialog.sheet:focus { outline: none; }
   border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
 }
 .remove-mark { color: var(--text-sub); font-size: 0.85rem; }
+/* Under a starred dish, when it is next on the menu (see showStarredNext). */
+[data-setting='star'] .choice { flex-wrap: wrap; row-gap: 2px; }
+.star-next { order: 3; flex-basis: 100%; font-size: 0.8rem; color: var(--text-sub); }
 /* On or off: a switch. */
 .switch {
   position: relative; flex-shrink: 0; width: 44px; height: 26px; border: 0; border-radius: var(--radius-pill);
@@ -618,6 +778,29 @@ dialog.sheet:focus { outline: none; }
 dialog.sheet.question { max-width: 420px; }
 .question-answers { display: flex; justify-content: flex-end; gap: 10px; }
 .question-answers .chip { min-width: 84px; padding: 9px 18px; font-size: 0.9rem; }
+
+/* ---------- the welcome tip's window, on a computer (see tips.js) ---------- */
+/* The card fills the window, which gives it its background and outline. */
+dialog#tip-window { max-width: 520px; padding: 0; }
+#tip-window .tip { margin: 0; max-width: none; border: 0; background: none; padding: 20px; }
+
+/* ---------- What's new (see news.js) and the changelog in the settings ---------- */
+/* As much room under the note as above the title, not the settings' 32px for scrolling past the end. */
+dialog#news { max-width: 480px; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+.news-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; font-size: 0.95rem; line-height: 1.45; }
+/* The dots line up with the title and the buttons, the text only a little further in, so the list
+   doesn't look shifted to the right. */
+.news-list li { position: relative; padding-left: 14px; }
+.news-list li::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+/* Two buttons of the same size and shape across the window, the note centred under them. */
+.news-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
+.news-buttons .chip { justify-content: center; padding: 11px 18px; border-radius: 6px; font-size: 0.9rem; text-align: center; }
+.news-note { margin: 14px 0 0; font-size: 0.8rem; color: var(--text-sub); text-align: center; }
+.changes { display: grid; gap: 22px; padding: 4px 0 16px; }
+.change h3 { font-size: 1rem; font-weight: 700; margin: 0; }
+.change-date { margin-left: 6px; font-size: 0.8rem; font-weight: 500; color: var(--text-sub); }
+.change h4 { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); margin: 10px 0 4px; }
+.change ul { margin: 0; padding: 0 0 0 20px; display: grid; gap: 6px; font-size: 0.9rem; line-height: 1.45; }
 
 /* ---------- The Informatiker mode (html[data-mode='informatiker'], see app.js) ---------- */
 /* All of it in monospace. */

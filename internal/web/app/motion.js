@@ -34,6 +34,7 @@ function sortDishes(list) {
   const order = [...dishesOf(list)].sort((a, b) =>
     (Number(overBudget(a)) - Number(overBudget(b)))
     || (Number(b.hasAttribute('data-starred')) - Number(a.hasAttribute('data-starred')))
+    || (settings.cheapest === true ? sortPrice(a) - sortPrice(b) : 0)
     || (a.dataset.order - b.dataset.order));
   const label = list.querySelector(':scope > .over-budget');
   const firstOver = order.findIndex(overBudget);
@@ -41,22 +42,79 @@ function sortDishes(list) {
   else order.splice(firstOver, 0, label);
   list.append(...order);
 }
+// With "Cheapest first" on, a dish's place by its price for the visitor's price group. Dishes
+// sold by weight (a price per 100 g) and those without a price can't be compared: they go last.
+function sortPrice(dish) {
+  const price = parseFloat(dish.dataset[priceGroup()]);
+  return dish.dataset.byWeight || !(price > 0) ? Infinity : price;
+}
 const sortAllDishes = () => { for (const list of document.querySelectorAll('.dishes')) sortDishes(list); };
 
 const isFavourite = (card) => card.querySelector('[data-favourite]').getAttribute('aria-pressed') === 'true';
 const starredCount = (card) => card.querySelectorAll(`.dishes[data-meal="${state.meal}"] .dish[data-starred]`).length;
 
-// Favourite canteens first, then the others. Sorted by distance, each part has the nearest
-// first. Otherwise favourites with more starred dishes in this meal come before the others,
-// and the rest is in the catalog's order.
+// How often a dish of each canteen was opened in this browser, in localStorage "mp-opens"
+// ({ at: the day, counts: { canteen id: opens } }): never sent anywhere, nor synced. Older
+// opens count less, the counts halving every OPENS_HALF_LIFE days, so a new habit takes over.
+// The order uses the counts the page opened with (openedBefore): a canteen doesn't move while
+// the visitor opens its dishes.
+const OPENS_KEY = 'mp-opens';
+const OPENS_HALF_LIFE = 30; // days
+const OPENS_MIN = 0.05; // less is forgotten
+const opens = readOpens();
+const openedBefore = { ...opens.counts };
+
+function readOpens() {
+  const today = zurichDate();
+  const counts = {};
+  try {
+    const saved = JSON.parse(localStorage.getItem(OPENS_KEY));
+    const days = (Date.parse(today) - Date.parse(saved?.at)) / 86400000;
+    const factor = days > 0 ? 0.5 ** (days / OPENS_HALF_LIFE) : 1;
+    for (const [id, n] of Object.entries(saved?.counts ?? {})) {
+      if (typeof n === 'number' && n * factor >= OPENS_MIN) counts[id] = n * factor;
+    }
+  } catch { /* none yet, or unreadable: start again */ }
+  return { at: today, counts };
+}
+
+function countOpened(card) {
+  const id = card?.dataset.id;
+  if (!id) return;
+  opens.counts[id] = (opens.counts[id] ?? 0) + 1;
+  try {
+    localStorage.setItem(OPENS_KEY, JSON.stringify(opens));
+  } catch { /* storage full or off: the order just doesn't learn */ }
+}
+
+// Which canteens are open, for the order: as the day and meal were first shown, not as the
+// labels change, so no canteen moves while the page is open. Today only.
+let openForOrder = { key: '', ids: new Set() };
+function openNowForOrder() {
+  const key = isToday ? `${body.dataset.date}|${state.meal}` : '';
+  if (key !== openForOrder.key) {
+    openForOrder = { key, ids: new Set(key ? cards.filter((c) => isOpen(c.dataset.hours ?? '')).map((c) => c.dataset.id) : []) };
+  }
+  return openForOrder.ids;
+}
+
+// Favourite canteens first, then the others; in each part, today, those open before those
+// closed. Then, sorted by distance, the nearest first. Otherwise favourites with more starred
+// dishes in this meal first, then the canteens whose dishes were opened most (see
+// openedBefore), then the catalog's order.
 function rankCards() {
   const near = settings.near === true && here;
+  const open = openNowForOrder();
+  const opened = (card) => openedBefore[card.dataset.id] ?? 0;
   return [...cards].sort((a, b) => {
     const fa = isFavourite(a);
     const fb = isFavourite(b);
     if (fa !== fb) return fa ? -1 : 1;
+    const oa = open.has(a.dataset.id);
+    const ob = open.has(b.dataset.id);
+    if (oa !== ob) return oa ? -1 : 1;
     if (near) return distance(a) - distance(b);
-    return (fa ? starredCount(b) - starredCount(a) : 0) || (a.dataset.order - b.dataset.order);
+    return (fa ? starredCount(b) - starredCount(a) : 0) || opened(b) - opened(a) || (a.dataset.order - b.dataset.order);
   });
 }
 
@@ -120,7 +178,11 @@ function markStarred(dishes) {
     const on = isStarred(dish);
     dish.toggleAttribute('data-starred', on);
     // Only dishes opened before have the button (see addDetail).
-    dish.querySelector('[data-star]')?.setAttribute('aria-pressed', String(on));
+    const star = dish.querySelector('[data-star]');
+    if (star) {
+      star.setAttribute('aria-pressed', String(on));
+      fitActions(star.parentElement); // "Starred" and "Star dish" differ in length
+    }
   }
 }
 
@@ -164,7 +226,10 @@ function showSummaries() {
 // whichever language it was starred in. anchor is the dish tapped, if any (see flip).
 function setStarred(name, on, keys = [starKey(name)], anchor = undefined) {
   settings.star = settings.star.filter((n) => !keys.includes(starKey(n)));
-  if (on) settings.star.unshift(name);
+  if (on) {
+    settings.star.unshift(name);
+    countUse('starsAdded');
+  }
   saveSettings();
   // Every copy of this dish on the page (it may be served in several canteens) moves.
   const dishes = [...document.querySelectorAll('.dish')].filter((d) => dishKeys(d).some((k) => keys.includes(k)));

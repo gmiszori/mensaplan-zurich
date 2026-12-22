@@ -42,10 +42,20 @@ type Server struct {
 	// Stats, if set, receives the anonymous usage reports at POST /api/stats (see package
 	// stats). Only then does the page send them and offer the setting to turn them off.
 	Stats http.Handler
+	// History, if set, knows what each canteen served before the store's days
+	// (archive.Archive): the page marks the dishes a canteen serves for the first time.
+	History interface {
+		Since(canteen string) string
+		FirstServed(canteen, key string) string
+	}
+	// Sync, if set, keeps the sync chains at /api/sync/... (see package chains). Only then does
+	// the page offer to sync settings across devices.
+	Sync http.Handler
 
 	page    *template.Template
 	version string        // changes whenever a static file changes; see staticVersion
 	launch  []launchImage // see launchImages
+	changes []release     // changelog.json, see changelog.go
 
 	days struct { // the last answer of dayHashes, see there
 		sync.Mutex
@@ -71,6 +81,11 @@ func (s *Server) Handler() http.Handler {
 		"largePhoto": func(key string) string { return "/photos/" + key + photos.LargeSuffix + ".jpg" },
 	}).ParseFS(files, "templates/page.html"))
 
+	changes, err := readChangelog(changelogJSON)
+	if err != nil {
+		panic(err) // TestChangelog keeps it valid
+	}
+	s.changes = changes
 	static, _ := fs.Sub(files, "static")
 	s.version = staticVersion(static)
 	s.launch = launchImages(static)
@@ -91,7 +106,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /api/days", s.dayHashes)
 	if s.Stats != nil {
+		mux.Handle("GET /api/stats/challenge", s.Stats) // the puzzle a report solves first
 		mux.Handle("POST /api/stats", s.Stats)
+	}
+	if s.Sync != nil {
+		mux.Handle("GET /api/sync/challenge", s.Sync) // the puzzle a new chain costs
+		mux.Handle("POST /api/sync/pull", s.Sync)
+		mux.Handle("POST /api/sync/push", s.Sync)
 	}
 	if s.Admin != nil {
 		mux.Handle("GET /admin", s.Admin)
@@ -109,6 +130,38 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	// Without menus today, it drops the day instead, so the page picks the next day with
 	// menus and says so. The redirect is temporary, because "today" changes.
 	today := now.Format(time.DateOnly)
+	// The days of this week that have passed are kept for the week view of a canteen (see
+	// week.js), which asks for them with past=1; nothing links to them, and any other request
+	// for a past day moves on as below. One without menus is not found.
+	if q.Get("past") == "1" {
+		day, err := time.ParseInLocation(time.DateOnly, q.Get("day"), s.Zone)
+		date := day.Format(time.DateOnly)
+		if err != nil || date >= today || date < menu.WeekStart(now).Format(time.DateOnly) || !slices.Contains(s.Store.Dates(), date) {
+			http.NotFound(w, r)
+			return
+		}
+		data := s.buildPage(pageLang, date, "", day.Add(12*time.Hour)) // as if on that day
+		data.SiteURL = s.siteURL(r)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("CDN-Cache-Control", "max-age=60")
+		if err := s.page.Execute(w, data); err != nil {
+			s.Log.Error("rendering page", "err", err)
+		}
+		return
+	}
+	// "Tomorrow", a shortcut of the app on the home screen (see manifest.json), is the next day
+	// with menus, else the day after today (which then says it has none, and shows the next).
+	if q.Get("day") == "tomorrow" {
+		next := now.AddDate(0, 0, 1).Format(time.DateOnly)
+		if i := slices.IndexFunc(s.Store.Dates(), func(d string) bool { return d > today }); i >= 0 {
+			next = s.Store.Dates()[i]
+		}
+		q.Set("day", next)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, "/?"+q.Encode(), http.StatusFound)
+		return
+	}
 	if day := q.Get("day"); day != "" && day < today {
 		if _, err := time.Parse(time.DateOnly, day); err == nil {
 			if slices.Contains(s.Store.Dates(), today) {
@@ -124,6 +177,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	}
 	data := s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now)
 	data.SiteURL = s.siteURL(r)
+	data.dishPreview(q.Get("dish"), q.Get("lang")) // a shared dish's link (see share.js)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Browsers always ask again, since menus change. Cloudflare may answer from a copy up to a
 	// minute old, which is faster than asking the server when others just opened the page. The

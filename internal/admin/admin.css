@@ -160,6 +160,8 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 /* The averages per weekday, and this week: seven bars, each with its number. Nothing to drag. */
 .weekdays { max-width: 640px; }
 .weekdays .readout { flex-basis: 100%; text-align: right; } /* a line of its own in both, so they line up */
+/* The storage's readout names what the directory holds: on a line of its own, wrapped on phones. */
+[data-chart="storage"] .readout { flex-basis: 100%; text-align: right; white-space: normal; }
 .weekdays .plot { cursor: default; }
 .weekdays .plot svg { pointer-events: none; } /* redrawn under the pointer: Safari then misses that it leaves */
 .weekdays .plot .value { fill: var(--text); font-size: 12px; font-weight: 600; }

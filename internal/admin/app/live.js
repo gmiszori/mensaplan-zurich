@@ -1,7 +1,7 @@
 // The parts of the page that show what the server knows; the rest never changes, or is drawn from
 // the charts' data. The headings stay: markSections knows them.
 const MANAGE = ['#live-fetch', '#live-retry'];
-const LIVE = ['.side a[href="#health"]', '#part-health', '#live-status', '#live-logs', '#refreshes', '#live-photos', '#live-days', '#live-now', '#live-shares', '.page-meta', ...MANAGE];
+const LIVE = ['.side a[href="#health"]', '#part-health', '#live-status', '#live-logs', '#refreshes', '#live-photos', '#live-days', '#live-now', '#live-shares', '#live-errors', '.page-meta', ...MANAGE];
 const written = new Map(); // by part: its HTML as the server wrote it, without what was opened or marked since
 const answered = new Map(); // by part: the number of the latest update shown in it
 let updates = 0;

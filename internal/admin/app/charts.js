@@ -38,15 +38,51 @@ const p95 = (d, s, e) => {
   return null;
 };
 
+// stats.BaseBits: the zero bits of the usual puzzle, 1× its work.
+const PUZZLE_BASE_BITS = 21;
+
 const CHARTS = {
   requests: { kind: 'bars', value: sum('requests'), format: count, min: 10 },
   errors: { kind: 'bars', value: sum('errors'), format: count, min: 2, className: 'critical' },
   page: { kind: 'line', value: p95, format: (v) => `≤ ${ms(v)}`, axis: ms, min: 50 },
   memory: { kind: 'line', value: highest('memory'), format: mib, min: 64 },
   cpu: { kind: 'line', value: average('cpu'), format: pct, min: 5 },
+  // The usage reports' puzzle: the work it takes, as a multiple of the usual. Zoomed out, the
+  // hardest of the minutes.
+  puzzle: {
+    kind: 'line',
+    value: highest('puzzle'),
+    format: (v) => `${+v.toFixed(2)}× (${Math.round(Math.log2(v)) + PUZZLE_BASE_BITS} bits)`,
+    axis: (v) => `${+v.toFixed(1)}×`,
+    min: 4,
+  },
   browsers: { kind: 'bars', value: sum('browsers'), format: count, min: 5 },
   usageRequests: { kind: 'bars', value: sum('requests'), format: count, min: 10 },
   firstOpen: { kind: 'bars', value: sum('reports'), format: count, min: 5 },
+  // The data directory per day (storageData in data.go): a week shows its largest. Pointed
+  // at, what it holds, and the space left on the disk, on the last day measured.
+  storage: {
+    kind: 'line',
+    value: highest('total'),
+    format: (v, d, s, e) => {
+      let i = e - 1;
+      while (i >= s && d.total[i] == null) i--;
+      if (i < s) return bytes(v);
+      const free = d.free[i] == null ? '' : ` · ${bytes(d.free[i])} free on the disk`;
+      return `${bytes(v)}: photos ${bytes(d.photos[i])}, menus ${bytes(d.menus[i])}, archive ${bytes(d.archive[i])}, other ${bytes(d.other[i])}${free}`;
+    },
+    axis: bytes,
+    min: 2 ** 20,
+  },
+  // Sync chains per day (syncData in data.go): a week shows its highest count.
+  syncChains: { kind: 'line', value: highest('chains'), format: count, min: 5 },
+  syncOpened: {
+    kind: 'bars',
+    value: sum('opened'),
+    format: (v, d, s, e) => `${count(v)} opened, ${count(sum('created')(d, s, e) ?? 0)} new`,
+    axis: count,
+    min: 5,
+  },
   // The values of one field of the usage reports, each day's bar split by their shares.
   feature: {
     kind: 'stack',

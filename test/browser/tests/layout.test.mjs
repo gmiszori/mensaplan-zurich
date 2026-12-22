@@ -2,7 +2,7 @@
 // top bar, and the photos on the first screen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DESKTOP, inEachBrowser, openSite, PHONE, switchTo } from './helpers.mjs';
+import { DESKTOP, inEachBrowser, launch, openSite, PHONE, switchTo, waitFor } from './helpers.mjs';
 
 // The columns: how many, how many cards in each, and how tall each is.
 const columns = (page) => page.$$eval('#canteens > .column', (cols) => cols.map((col) => ({
@@ -352,6 +352,138 @@ inEachBrowser((t) => {
     } finally {
       await t.site.mode();
       await s.close();
+    }
+  });
+  test('on a slow connection, the menus show after a second, their photos shimmering until they come', async () => {
+    const s = await launch(t); // nothing saved yet, as on a first visit
+    try {
+      await t.site.mode('thumbdelay=2500');
+      const started = Date.now();
+      await s.page.goto(`${t.site.url}/`, { waitUntil: 'commit' });
+      await s.page.waitForFunction(() => document.getElementById('canteens')
+        && !document.documentElement.classList.contains('loading'), null, { timeout: 2500, polling: 50 });
+      const shownAfter = Date.now() - started;
+      assert.ok(shownAfter < 2400, `the menus waited for the photos: ${shownAfter} ms`);
+      const pending = await s.page.$$eval('.thumb.pending', (imgs) => imgs.filter((img) => img.offsetParent
+        && img.getBoundingClientRect().top < innerHeight).length);
+      assert.ok(pending > 0, 'no photo on the first screen shimmers');
+      // Once they came, they show, and nothing shimmers on the first screen any more.
+      await s.page.waitForFunction(() => [...document.querySelectorAll('.thumb')]
+        .filter((img) => img.offsetParent && img.getBoundingClientRect().top < innerHeight)
+        .every((img) => !img.classList.contains('pending') && img.complete && img.naturalWidth > 0), null, { timeout: 8000 });
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('the canteens that serve nothing at the meal shown are listed after the others', async () => {
+    const s = await openSite(t);
+    try {
+      const listed = () => s.page.$$eval('#not-serving li:not([hidden])', (items) => items.map((li) => li.dataset.id));
+      const serving = await s.page.$$eval('.canteen:not([hidden])', (cards) => cards.map((card) => card.dataset.id));
+      const idle = await listed();
+      assert.ok(idle.length > 0 && await s.page.isVisible('#not-serving'), 'no list of canteens without menus');
+      assert.deepEqual(idle.filter((id) => serving.includes(id)), [], 'a canteen both served and listed');
+      // Only the canteen that serves on another day: the others never do.
+      assert.equal(idle.length, 1, `listed ${idle}`);
+      // After the last canteen.
+      const [lastCard, list] = await s.page.$$eval('.canteen:not([hidden]), #not-serving', (els) => els.map((el) => el.getBoundingClientRect().bottom));
+      assert.ok(list >= lastCard, 'the list is above a canteen');
+      // A favourite comes first.
+      const fav = idle[idle.length - 1];
+      await s.page.evaluate((id) => localStorage.setItem('mp', JSON.stringify({ v: 2, fav: [id], search: true })), fav);
+      await s.page.reload();
+      await s.page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      assert.equal((await listed())[0], fav);
+      assert.equal(await s.page.isVisible('#not-serving li.fav .fav-mark'), true, 'no star at the favourite');
+      // Not while searching.
+      await s.page.fill('#search', 'zzz');
+      assert.equal(await s.page.isVisible('#not-serving'), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('an opened dish shares a link that shows the dish in a message and opens it', async () => {
+    const s = await openSite(t);
+    try {
+      // The share sheet, as on a phone: what it was given.
+      await s.page.evaluate(() => {
+        navigator.share = async (data) => { window.shared = data; };
+      });
+      // A dish of the second canteen shown, so that the link has to scroll to it.
+      const { id, name } = await s.page.evaluate(() => {
+        const card = [...document.querySelectorAll('.canteen')].filter((c) => !c.hidden)[1];
+        const dish = [...card.querySelectorAll('.dish')].find((d) => d.offsetParent);
+        dish.querySelector('.dish-row').click();
+        return { id: card.dataset.id, name: dish.dataset.name };
+      });
+      await s.page.waitForSelector('details[open] [data-share]');
+      await s.page.click('details[open] [data-share]');
+      const shared = await waitFor(s.page, () => window.shared);
+      const url = new URL(shared.url);
+      assert.equal(url.hash, `#${id}`);
+      assert.equal(url.searchParams.get('day'), await s.page.evaluate(() => document.body.dataset.date));
+      assert.match(url.searchParams.get('meal'), /^(lunch|dinner)$/);
+      assert.match(url.searchParams.get('dish'), /^[0-9a-f]{8}$/);
+      assert.equal(url.searchParams.get('lang'), null, 'a language in an English link');
+      assert.ok(shared.text.includes(await s.page.$eval(`.canteen[data-id="${id}"]`, (card) => card.dataset.name)), shared.text);
+      // In a message, the link shows the dish: the server finds it by the id the page made.
+      const html = await (await s.page.request.get(shared.url)).text();
+      const title = html.match(/<meta property="og:title" content="([^"]*)">/)?.[1]
+        .replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'); // &amp; last: "&amp;lt;" is "&lt;"
+      assert.equal(title, name);
+      // Opening the link: the dish is open and on the screen, and the address
+      // no longer names either.
+      await s.page.goto(shared.url);
+      await s.page.waitForFunction(() => !document.documentElement.classList.contains('loading') && !location.hash);
+      const opened = await waitFor(s.page, (n) => {
+        const d = [...document.querySelectorAll('.dish')].find((dish) => dish.dataset.name === n && dish.querySelector('details[open]'));
+        return d && { top: d.getBoundingClientRect().top };
+      }, name);
+      const height = await s.page.evaluate(() => window.innerHeight);
+      assert.ok(opened.top >= 0 && opened.top < height, `the dish is at ${Math.round(opened.top)}px`);
+      assert.equal(await s.page.evaluate(() => location.search.includes('dish=')), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the star under an open dish never wraps: where its words don\'t fit, it shows only ☆', async () => {
+    for (const [options, compact] of [
+      [{ ...PHONE, viewport: { width: 320, height: 700 }, locale: 'de-CH' }, true],
+      [DESKTOP, false],
+    ]) {
+      const s = await openSite(t, options, '10:00');
+      try {
+        // A dish without nutrition values: the longest text on the left.
+        const n = await s.page.$$eval('.dishes:not([hidden]) > .dish:not([hidden])', (dishes) => dishes
+          .findIndex((d) => d.querySelector('template.detail')?.content.querySelector('.no-nutrition')));
+        assert.ok(n >= 0, 'a dish without nutrition values');
+        const dish = s.page.locator('.dishes:not([hidden]) > .dish:not([hidden])').nth(n);
+        await dish.locator('summary').click();
+        await s.page.waitForFunction(() => document.querySelector('details[open] .actions'));
+        await s.page.waitForTimeout(500);
+        const row = await dish.locator('.actions').evaluate((actions) => ({
+          compact: actions.classList.contains('compact'),
+          overflows: actions.scrollWidth > actions.clientWidth + 1,
+          lines: [...actions.querySelectorAll('[data-star], [data-share]')].map((button) => {
+            const lineHeight = parseFloat(getComputedStyle(button).lineHeight) || 20;
+            return Math.round(button.querySelector(':scope > :not([hidden])')?.getBoundingClientRect().height / lineHeight) || 1;
+          }),
+        }));
+        assert.equal(row.compact, compact, JSON.stringify(row));
+        assert.equal(row.overflows, false, 'nothing sticks out');
+        assert.equal(await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'the page no wider than the screen');
+        assert.ok(row.lines.every((n) => n === 1), `the buttons on one line: ${row.lines}`);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 });

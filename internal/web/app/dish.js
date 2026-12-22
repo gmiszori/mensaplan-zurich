@@ -112,6 +112,7 @@ async function toggleDish(details) {
       d.style.clipPath = '';
     }
     animating = false;
+    if (opening) afterDishOpened(opening); // the favourites' tip may show (see tips.js)
     // A photo that took longer than the wait above grows in when it arrives.
     if (opening && !photoReady) loadPhoto(opening, 0).then((ok) => { if (ok) growLate(opening); });
   };
@@ -251,7 +252,9 @@ grid.addEventListener('click', (e) => {
   if (!summary) return;
   e.preventDefault(); // the browser would open it instantly; toggleDish animates instead
   if (settings.openAll === true) return; // every dish is open already
-  toggleDish(summary.parentElement);
+  const details = summary.parentElement;
+  if (!details.open && !animating) countOpened(details.closest('.canteen')); // see rankCards
+  toggleDish(details);
 });
 
 // With the "Expanded dishes" setting on, every dish is open, with its details and its large
@@ -290,11 +293,30 @@ function openFully(details) {
 
 // A dish's details (allergens, nutrition, its buttons) are in the page as a <template>, so
 // the browser doesn't build them for every dish up front. They are built the first time the
-// dish opens.
+// dish opens, with the Share button, which is the same for every dish (see shareButton).
 function addDetail(details) {
   const template = details.querySelector(':scope > template.detail');
   if (!template) return;
   const detail = template.content.cloneNode(true);
-  detail.querySelector('[data-star]').setAttribute('aria-pressed', String(details.closest('.dish').hasAttribute('data-starred')));
+  const star = detail.querySelector('[data-star]');
+  star.setAttribute('aria-pressed', String(details.closest('.dish').hasAttribute('data-starred')));
+  star.after(shareButton());
+  const actions = detail.querySelector('.actions');
   template.replaceWith(detail);
+  actionsObserver.observe(actions); // fitted once laid out, and whenever its width changes
 }
+
+// The row under a dish's details keeps each of its parts on one line: "All values" (or that
+// there are none) on the left, the star and share on the right. Where they don't all fit, the
+// star shows only ☆ (compact in app.css), rather than its words on two lines.
+function fitActions(actions) {
+  actions.classList.remove('compact');
+  if (actions.scrollWidth > actions.clientWidth + 1) actions.classList.add('compact');
+}
+const actionsObserver = new ResizeObserver((entries) => {
+  for (const entry of entries) {
+    // A row gone from the page (another day shown) is told once, at no size: let it go.
+    if (entry.target.isConnected) fitActions(entry.target);
+    else actionsObserver.unobserve(entry.target);
+  }
+});

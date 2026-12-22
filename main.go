@@ -52,8 +52,10 @@ import (
 	_ "time/tzdata" // include the time zone database, so Europe/Zurich works in any container
 
 	"mensaplan/internal/admin"
+	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
 	"mensaplan/internal/catalog"
+	"mensaplan/internal/chains"
 	"mensaplan/internal/eth"
 	"mensaplan/internal/food2050"
 	"mensaplan/internal/menu"
@@ -134,10 +136,17 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	// The photos of the hidden Informatiker mode, drawn as ASCII art in the background (DrawASCII).
 	photoHandler.ASCII = ascii.Draw
 
+	// The menus of past days; what they served marks the dishes new on the menus.
+	past := &archive.Archive{Dir: filepath.Join(dataDir, "archive")}
+	if err := past.Load(); err != nil {
+		log.Error("reading the archive failed: no dish is marked new", "err", err)
+	}
+
 	// Menus are refreshed in the background; the site serves what the store has meanwhile.
 	refresher := &refresh.Refresher{
 		Catalog: cat, Store: store, Zone: zurich, Log: log,
 		ETH: ethClient, SV: sv.New(client), Food2050: food2050.New(client), Photos: photoHandler, Monitor: mon,
+		Archive: past,
 	}
 	photoHandler.Gone = refresher.PhotoGone
 	go photoHandler.DrawASCII(ctx)
@@ -154,18 +163,29 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 
 	site := &web.Server{
 		Catalog: cat, Store: store, Zone: zurich, Log: log, Photos: photoHandler,
-		Domain: os.Getenv("DOMAIN"), Release: strings.TrimSpace(version),
+		Domain: os.Getenv("DOMAIN"), Release: strings.TrimSpace(version), History: past,
 		// Menus count as stale after six missed hourly refreshes.
 		StaleAfter: 6 * time.Hour,
 	}
 	if os.Getenv("STATS") == "on" {
-		site.Stats = &stats.Handler{Count: mon.CountUsage}
+		reports := &stats.Handler{Count: mon.CountUsage, Normal: func() int { return mon.BusiestUsage(7) }, Place: web.ErrorPlace}
+		mon.SetPuzzle(reports.Difficulty)
+		site.Stats = reports
 		log.Info("anonymous usage reports on")
 	}
+	chainsHandler, err := chains.Open(filepath.Join(dataDir, "sync"), log)
+	if err != nil {
+		return err
+	}
+	chainsHandler.Opened = mon.CountSyncOpened
+	mon.SetSyncChains(chainsHandler.Count)
+	mon.SetStorageDir(dataDir)
+	go chainsHandler.Run(ctx)
+	site.Sync = chainsHandler
 	site.Admin = adminPage(log, client, &admin.Page{
 		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zurich,
 		Release: site.Release, StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: log,
-		Fetcher: refresher,
+		Fetcher: refresher, CodeLine: web.CodeLine,
 	})
 	server := &http.Server{
 		Addr: addr, Handler: mon.Middleware(site.Handler()),

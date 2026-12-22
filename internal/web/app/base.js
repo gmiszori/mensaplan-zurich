@@ -64,6 +64,14 @@ function readSettings() {
 }
 
 function saveSettings() {
+  storeSettings();
+  // Sent to the visitor's other devices, if this one is in a sync chain. Before sync.js has
+  // started, nothing is: it finds the change itself then (see noteSettingsChange).
+  try { noteSettingsChange(); } catch { /* not started yet */ }
+}
+
+// storeSettings saves the settings without syncing them: for those that came from a sync.
+function storeSettings() {
   try { localStorage.setItem('mp', JSON.stringify(settings)); } catch { /* not saved, still applied */ }
 }
 
@@ -86,3 +94,41 @@ const mode = () => (MODES.includes(settings.mode) ? settings.mode : '');
 // The Informatiker mode writes umlauts as ae, oe and ue (see nerdText).
 const UMLAUTS = { ä: 'ae', ö: 'oe', ü: 'ue', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue' };
 const asciiUmlauts = (s) => s.replace(/[äöüÄÖÜ]/g, (c) => UMLAUTS[c]);
+
+// ---------- what the visitor did, for the usage report ----------
+
+// A few things the visitor does are counted since the browser's last usage report, in their own
+// localStorage key, and sent with the next one in ranges (see sendStats): that a week was
+// opened, never which. Nothing is counted when no report would be sent.
+const COUNTS_KEY = 'mp-counts';
+const counting = () => body.dataset.stats === 'on' && settings.stats !== false
+  && navigator.globalPrivacyControl !== true && navigator.doNotTrack !== '1';
+function countUse(name, error = '') {
+  if (!counting()) return;
+  try {
+    const counts = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}');
+    counts[name] = (Number(counts[name]) || 0) + 1;
+    if (error) counts.error = error;
+    localStorage.setItem(COUNTS_KEY, JSON.stringify(counts));
+  } catch { /* not counted */ }
+}
+
+// Script errors are counted, with where the last one happened: the part of app.js and the line
+// in it (from APP_PARTS, which the server writes at the top of app.js, see appCode in code.go).
+// Never the error's message, which may hold text of the page. Only errors of this script count:
+// not those of a browser extension, nor a request that failed, offline, which is no fault of it.
+function errorPlace(error) {
+  const at = String(error?.stack || '').match(/\/static\/app\.js[^\s:)]*:(\d+):\d+/);
+  if (!at) return '';
+  const line = Number(at[1]);
+  let place = '';
+  for (const [part, start] of APP_PARTS) if (start <= line) place = `${part}:${line - start + 1}`;
+  return place;
+}
+function noteError(error) {
+  if (error?.name === 'AbortError' || (error?.name === 'TypeError' && /fetch|load failed|network/i.test(error.message))) return;
+  const place = errorPlace(error);
+  if (place) countUse('errors', place);
+}
+window.addEventListener('error', (e) => noteError(e.error));
+window.addEventListener('unhandledrejection', (e) => noteError(e.reason));

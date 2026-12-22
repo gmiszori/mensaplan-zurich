@@ -64,9 +64,10 @@ func (s *Server) dayHashes(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.currentHashes(time.Now().In(s.Zone)))
 }
 
-// currentHashes is the hash of each day's page, by day. Every open page asks for them every 10
-// seconds (see probe in app.js), and working them out means building every page, so they are
-// kept until the menus or the date change: a running server's hashes depend on nothing else.
+// currentHashes is the hash of each day's page, by day. Every open page asks for them every
+// minute, or every 10 seconds while offline (see probe in app.js), and working them out means
+// building every page, so they are kept until the menus or the date change: a running server's
+// hashes depend on nothing else.
 func (s *Server) currentHashes(now time.Time) map[string]string {
 	s.days.Lock()
 	defer s.days.Unlock()

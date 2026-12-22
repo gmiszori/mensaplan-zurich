@@ -84,8 +84,9 @@ export async function launch(t, options = PHONE) {
     session.page = context.pages()[0] || await context.newPage();
     session.page.on('pageerror', (error) => {
       // WebKit also reports a photo that couldn't load (the worker answers an error for one it
-      // didn't save, offline), which is no script error.
-      if (/^(Response served by service worker is an error|Cannot load .*)$/.test(error.message)) return;
+      // didn't save, offline), which is no script error, and a request of the site's own that a
+      // reload cut off (as "access control checks": the site asks only itself).
+      if (/^(Response served by service worker is an error|Cannot load .*|.* due to access control checks\.)$/.test(error.message)) return;
       session.errors.push(error.message);
     });
   };
@@ -103,9 +104,22 @@ export async function launch(t, options = PHONE) {
 }
 
 // openSite opens the site in a new profile and waits until the offline worker has saved every
-// day the picker offers, and their photos. The session (see launch) also has those days.
-export async function openSite(t, options = PHONE) {
+// day the picker offers, and their photos. The session (see launch) also has those days. With
+// at ("HH:MM"), the page's clock stands at that time of today in Zurich: for tests that need
+// lunch shown, which gives way to dinner once the lunches are over (14:00 on the test site).
+// (Not for every test: a fixed clock would make the usage report's puzzle, which a worker
+// solves by the real clock, run out of time.)
+// It shows no tips.
+export async function openSite(t, options = PHONE, at = '') {
   const session = await launch(t, options);
+  if (at) await session.context.clock.setFixedTime(zurichAt(at));
+  // No tips (see tips.js; tips.test.mjs tests them): the welcome would cover the page on a
+  // computer, and the favourites' tip moves the dishes when it grows in.
+  await session.context.addInitScript(() => {
+    if (localStorage.getItem('mp-tips') === null) {
+      localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+    }
+  });
   await session.page.goto(`${t.site.url}/`);
   session.days = await session.page.$$eval('.cal a[data-day-link]', (links) => links.map((a) => new URL(a.href).searchParams.get('day')));
   await waitFor(session.page, async (n) => {
@@ -176,3 +190,14 @@ export const forgetPhotos = (page, day) => page.evaluate(async (day) => {
 
 // noticeShown says whether the offline notice shows.
 export const noticeShown = (page) => page.$eval('#offline', (notice) => !notice.hidden);
+
+// Today in Zurich, YYYY-MM-DD.
+export const zurichToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+
+// Today at a time in Zurich, "HH:MM".
+export function zurichAt(clock) {
+  const noon = new Date(`${zurichToday()}T12:00:00Z`);
+  const ahead = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Zurich', hour: 'numeric', hourCycle: 'h23' }).format(noon) - 12;
+  const [hours, minutes] = clock.split(':').map(Number);
+  return new Date(noon.getTime() + ((hours - 12 - ahead) * 60 + minutes) * 60000);
+}

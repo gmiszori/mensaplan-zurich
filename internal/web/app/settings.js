@@ -45,11 +45,11 @@ async function closeSheet(sheet, pulledBy = 0) {
   closingSheets.delete(sheet);
 }
 
-// A sheet's close button, Escape and a tap outside it (on the dimmed page, which the browser
+// A sheet's close button (if it has one), Escape and a tap outside it (on the dimmed page, which the browser
 // reports as a tap on the sheet itself) close it with the same animation. The tap has to
 // start outside too, so a drag from inside the sheet that ends outside doesn't close it.
 function closesSheet(sheet, button) {
-  button.addEventListener('click', () => closeSheet(sheet));
+  button?.addEventListener('click', () => closeSheet(sheet));
   sheet.addEventListener('cancel', (e) => {
     e.preventDefault();
     closeSheet(sheet);
@@ -141,6 +141,7 @@ function showPage(name, from = null) {
   }
   leaving.hidden = true;
   page.hidden = false;
+  if (name === 'star') showStarredNext();
   if (page === mainPage) {
     dialog.style.minHeight = '';
     fitControls();
@@ -180,5 +181,35 @@ function showPrices(dishes = document.querySelectorAll('.dish')) {
   const group = priceGroup();
   for (const dish of dishes) {
     dish.querySelector('.price-value').textContent = dish.dataset[group];
+    showProtein(dish, group);
   }
+}
+
+// With "Protein per franc" on, a dish shows under its price how many grams of protein a franc
+// buys in it: the protein of its portion over its price for the visitor's price group. Only
+// dishes whose portion weight is known, sold by the portion (not by weight), with a price.
+const PROTEIN = 6; // its place in data-portion (see nutrients in page.go, and menu.NutrientKeys)
+function proteinPerFranc(dish, group) {
+  if (dish.dataset.byWeight) return null;
+  const protein = parseFloat((dish.dataset.portion || '').split(' ')[PROTEIN]);
+  const price = parseFloat(dish.dataset[group]);
+  return protein > 0 && price > 0 ? protein / price : null;
+}
+function showProtein(dish, group) {
+  const value = settings.protein === true ? proteinPerFranc(dish, group) : null;
+  let el = dish.querySelector('.protein-value');
+  if (value === null) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = Object.assign(document.createElement('span'), { className: 'protein-value' });
+    dish.querySelector('.price').append(el);
+  }
+  // Screen readers hear "2.6 g Protein/CHF".
+  const word = document.createElement('span');
+  setText(word, 'protein');
+  const said = Object.assign(document.createElement('span'), { className: 'sr-only' });
+  said.append(' ', word, ' ');
+  el.replaceChildren(`${value.toFixed(1)} g`, said, '/CHF');
 }

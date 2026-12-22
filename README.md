@@ -21,17 +21,21 @@ then rewritten from scratch. The code was written with AI under my direction.
   values.
 - **Only what you eat.** Show only vegetarian or vegan dishes, hide your allergens, and set a budget.
 - **Your canteens first.** Star your favourites, sort by distance, or show only your campuses. Star
-  a dish, and it is marked whenever it is on a menu.
-- **Any day, lunch or dinner.** Look up to two weeks ahead. After 15:00 the page switches to dinner
-  on its own.
+  a dish, and it is marked whenever it is on a menu; the settings say when it is next served.
+- **Any day, lunch or dinner.** Look up to three weeks ahead. Once the lunches you'd see are over, the
+  page switches to dinner on its own.
 - **Works offline.** The menus are saved on your phone, photos included. You can add the page to your
   home screen like an app.
 - **German and English, light and dark.** The language follows your browser until you pick one.
 
 **Your privacy:** there is no account and there are no cookies. Your settings, starred dishes and
-location stay in your browser. Visits are counted without cookies, and the page may send one
+location stay in your browser (a sync chain keeps a copy on the server, encrypted with a key only
+your devices have). Visits are counted without cookies, and the page may send one
 anonymous report a day about the settings in use: whether you filter by diet or hide allergens, for
-example, but never which allergens or dishes you picked. You can turn the report off in the settings.
+example, but never which allergens or dishes you picked. It also says roughly how often you used a
+few features since the last report (opened a canteen's week, shared a dish, ...), never which
+canteen or dish, and where in the site's code an error happened, if one did, never what it said.
+You can turn the report off in the settings.
 
 ## Why Mensaplan Zürich
 
@@ -56,7 +60,7 @@ app to install.
 ² Only if you ask for it.\
 ³ Only on UZH's menu pages, one canteen at a time.\
 ⁴ Only on UZH's menu pages, one canteen at a time, and only gluten and lactose.\
-⁵ Every day it offers (up to ten) is saved, photos included.\
+⁵ The next two weeks are saved, photos included.\
 ⁶ A language model can skip or misread a dish.\
 ⁷ It needs a Claude account.
 

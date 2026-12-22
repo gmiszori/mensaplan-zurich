@@ -82,12 +82,15 @@ async function updateMenus(before) {
 // where the two differ: a dish whose name, description, price, allergens, nutrition or photo
 // changed, or that came or went, and a canteen whose name or hours changed, or that came or
 // went. Those fade out, change all at the same moment once their new photos are loaded
-// (at most SETTLE_WAIT), and fade back in; everything else stays as it is, so most of the
+// (at most CHANGE_WAIT), and fade back in; everything else stays as it is, so most of the
 // time nothing on the screen moves, and when only the days in the picker changed (every
 // morning) nothing shows at all. The open dish stays open, also when it changed, and the
 // page stays scrolled where it was. old and doc are compared rather than what is shown,
 // which this script changed (prices, order, the open dish).
 const CHANGE_FADE = 200;
+// Longer than SETTLE_WAIT: the menus shown stay meanwhile, so waiting for the new photos hides
+// nothing, and the open dish keeps its large photo.
+const CHANGE_WAIT = 3500;
 async function mergeMenus(old, doc) {
   const byId = (d) => new Map([...d.querySelectorAll('#canteens .canteen')].map((card) => [card.dataset.id, card]));
   const [oldCards, newCards, liveCards] = [byId(old), byId(doc), byId(document)];
@@ -149,12 +152,12 @@ async function mergeMenus(old, doc) {
     ...cardsIn.flatMap(([card]) => [...card.querySelectorAll(`.dishes[data-meal="${state.meal}"] .thumb`)]),
   ].filter(Boolean).map((img) => decoded(img.getAttribute('src')));
   let openReady = false; // read when the dish opens, which mustn't wait (see below)
-  const openPhoto = openFresh ? loadPhoto(openFresh.querySelector('details'), SETTLE_WAIT) : Promise.resolve(false);
+  const openPhoto = openFresh ? loadPhoto(openFresh.querySelector('details'), CHANGE_WAIT) : Promise.resolve(false);
   openPhoto.then((ok) => { openReady = ok; });
   const fades = reduceMotion.matches ? []
     : going.map((el) => el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: CHANGE_FADE, fill: 'forwards' }));
   await Promise.all([
-    Promise.race([Promise.all([...photos, openPhoto]), new Promise((resolve) => setTimeout(resolve, SETTLE_WAIT))]),
+    Promise.race([Promise.all([...photos, openPhoto]), new Promise((resolve) => setTimeout(resolve, CHANGE_WAIT))]),
     ...fades.map((fade) => fade.finished.catch(() => {})),
   ]);
   while (animating) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -178,6 +181,7 @@ async function mergeMenus(old, doc) {
   for (const el of [...cardsOut, ...dishesOut]) el.remove();
   for (const [live, order] of orders) live.dataset.order = order;
   showAroundMenus(doc);
+  markPending();
 
   const added = coming.flatMap((el) => (el.matches('.dish') ? [el] : [...el.querySelectorAll('.dish')]));
   // Loaded above: no need to wait for it to come near the screen (a lazy photo in the meal
@@ -418,8 +422,14 @@ function showSavedDayNotice() {
 // save there): this page's, unless sw.js saved a newer one since the page opened (a deploy,
 // see checkSaved).
 let savedVersion = versionOf(document);
+// Saved for offline use: the days offered over the next two weeks (from today, SAVED_DAYS), not
+// those further ahead, so a visit doesn't download three weeks of photos.
+const SAVED_DAYS = 14;
 function saveDays() {
   const today = zurichDate();
-  const days = dayLinks.map(dayOf).filter((day) => day >= today);
+  const end = new Date(`${today}T12:00:00Z`);
+  end.setUTCDate(end.getUTCDate() + SAVED_DAYS);
+  const last = end.toISOString().slice(0, 10); // not included
+  const days = dayLinks.map(dayOf).filter((day) => day >= today && day < last);
   navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ save: days, version: savedVersion }));
 }
