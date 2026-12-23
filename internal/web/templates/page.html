@@ -46,9 +46,8 @@
   <!-- Runs before anything is drawn: sets the visitor's language and theme. -->
   <script src="/static/boot.js?v={{.Version}}"></script>
   <script src="/static/app.js?v={{.Version}}" defer></script>
-  <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0d012aaaaf8d433fa8ea607f2200131f"}'></script><!-- End Cloudflare Web Analytics -->
 </head>
-<body data-date="{{.Date}}" data-release="{{.Release}}" data-hash="{{.Hash}}" data-menus="{{.Menus}}" data-texts="{{.JSTexts}}"{{if .Stats}} data-stats="on"{{end}}{{if .Sync}} data-sync="on"{{end}}>
+<body data-date="{{.Date}}" data-release="{{.Release}}" data-hash="{{.Hash}}" data-menus="{{.Menus}}" data-texts="{{.JSTexts}}"{{if .Stats}} data-stats="on"{{end}}{{if .Sync}} data-sync="on"{{end}} data-analytics="0d012aaaaf8d433fa8ea607f2200131f">
 <svg width="0" height="0" class="icons" aria-hidden="true">
   <!-- Diet icons, drawn filled on a 16 grid: a leaf (vegan), the same leaf as an outline (vegetarian), a drumstick
        (meat) and a fish. -->
@@ -133,7 +132,7 @@
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   <p class="notice" id="starred-hits" hidden></p>
 
-  <!-- Tips for new visitors, at most one a day, each shown until dismissed (see tips.js). -->
+  <!-- Tips for new visitors, each shown until dismissed (see tips.js). -->
   <!-- Each card: an icon, its title and text, and "Later" (again tomorrow) beside its button. -->
   <section class="tip" id="tip-welcome" aria-labelledby="tip-welcome-title" hidden>
     <button class="icon-btn tip-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close" data-tip-close><svg><use href="#i-x"/></svg></button>
@@ -162,7 +161,9 @@
       <span class="tip-icon install" aria-hidden="true"><svg><use href="#i-plus-square"/></svg></span>
       <div><p class="tip-step">{{call .B "tipInstallLabel"}}</p><h2 class="tip-title" id="tip-install-title">{{call .B "tipInstall"}}</h2></div>
     </div>
-    <p class="tip-text">{{call .B "tipInstallText"}}</p>
+    <p class="tip-text" data-browser="safari" hidden>{{call .B "tipSafari"}}</p>
+    <p class="tip-text" data-browser="ios" hidden>{{call .B "tipIOS"}}</p>
+    <p class="tip-text" data-browser="android">{{call .B "tipInstallText"}}</p>
     <div class="tip-foot">
       <span class="tip-actions"><button class="chip tip-later" type="button" data-tip-later>{{call .B "tipLater"}}</button><button class="chip primary tip-done" type="button" data-tip-install><span data-guide>{{call .B "showHow"}}</span><span data-prompt hidden>{{call .B "install"}}</span></button></span>
     </div>
@@ -267,8 +268,9 @@
     <p class="upcoming-more" hidden></p>
   </section>
 
-  <!-- The canteens on the visitor's campuses that serve nothing at the meal shown, but do on
-       another day, after all the others (see showNotServing in app.js). Each name opens the canteen on a map. -->
+  <!-- The canteens on the visitor's campuses that serve nothing at the meal shown, but
+       usually do on that weekday, after all the others (see showNotServing in app.js). Each name
+       opens the canteen on a map. -->
   <section class="not-serving" id="not-serving" aria-labelledby="not-serving-title" hidden>
     <h2 id="not-serving-title"><span data-for-meal="lunch">{{call .B "noLunch"}}</span><span data-for-meal="dinner">{{call .B "noDinner"}}</span></h2>
     <ul>
@@ -363,14 +365,12 @@
           <h4 id="set-protein">{{call .B "setProtein"}}</h4>
           <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-protein" data-setting="protein"></button>
         </div>
-        <p>{{call .B "setProteinHelp"}}</p>
       </div>
       <div class="setting">
         <div class="setting-head">
           <h4 id="set-cheapest">{{call .B "setCheapest"}}</h4>
           <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-cheapest" data-setting="cheapest"></button>
         </div>
-        <p>{{call .B "setCheapestHelp"}}</p>
       </div>
       <div class="setting">
         <div class="setting-head">

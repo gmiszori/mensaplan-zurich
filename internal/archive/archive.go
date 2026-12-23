@@ -7,7 +7,8 @@
 //
 // Once loaded (Load), it also knows, for each canteen, the first day it has menus of and the
 // first day it served each dish (by DishKey): the page marks a dish no canteen's past menus
-// have as new.
+// have as new. And it knows which meals each canteen served on each day, for the list of those
+// that usually serve one on a weekday but don't this time.
 package archive
 
 import (
@@ -34,7 +35,11 @@ type Archive struct {
 	loaded bool
 	since  map[string]string            // canteen -> the first day it has dishes in the archive
 	first  map[string]map[string]string // canteen -> dish key -> the first day it was served
+	meals  map[string]map[string]Meals  // day -> canteen -> what it served
 }
+
+// Meals says which meals a canteen served on a day.
+type Meals struct{ Lunch, Dinner bool }
 
 // DishKey is what makes two dishes the same: their German name (or else the English one),
 // ignoring case and spacing.
@@ -42,14 +47,14 @@ func DishKey(d menu.Dish) string {
 	return strings.Join(strings.Fields(strings.ToLower(d.Name.In("de"))), " ")
 }
 
-// Load reads every archived day, to answer Since and FirstServed. Days saved later are added
+// Load reads every archived day, to answer Since, FirstServed and Served. Days saved later are added
 // as they are saved. A day that can't be read is skipped.
 func (a *Archive) Load() error {
 	files, err := a.files()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.loaded = true
-	a.since, a.first = map[string]string{}, map[string]map[string]string{}
+	a.since, a.first, a.meals = map[string]string{}, map[string]map[string]string{}, map[string]map[string]Meals{}
 	for _, f := range files {
 		date := strings.TrimSuffix(f.name, ".json.gz")
 		if canteens, err := a.read(date); err == nil {
@@ -74,9 +79,18 @@ func (a *Archive) FirstServed(canteen, key string) string {
 	return a.first[canteen][key]
 }
 
-// note adds a day to what Since and FirstServed know. a.mu must be held.
+// Served says which meals canteen served on a day, neither for a day the archive doesn't have.
+func (a *Archive) Served(canteen, date string) Meals {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.meals[date][canteen]
+}
+
+// note adds a day to what Since, FirstServed and Served know. a.mu must be held.
 func (a *Archive) note(date string, canteens map[string]menu.Day) {
+	a.meals[date] = map[string]Meals{}
 	for id, day := range canteens {
+		a.meals[date][id] = Meals{Lunch: len(day.Lunch.Dishes) > 0, Dinner: len(day.Dinner.Dishes) > 0}
 		for _, meal := range []menu.Meal{day.Lunch, day.Dinner} {
 			for _, d := range meal.Dishes {
 				if a.since[id] == "" || date < a.since[id] {

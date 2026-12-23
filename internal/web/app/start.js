@@ -66,6 +66,15 @@ setInterval(() => { refreshStatus(); markCalendar(); showOtherDay(); }, 60 * 100
 if (settings.near === true) locate();
 keepOffline();
 setTimeout(askDayMenus, DAY_MENUS_DELAY);
+// Cloudflare Web Analytics counts the page views, without cookies. Its script isn't in the page
+// itself but loads from here: not offline, and not on a page opened by a sync chain's link, as
+// browsers go on telling every script of a page the address it was opened with, secret included
+// (performance.getEntriesByType('navigation')), also once it is gone from the address bar.
+if (body.dataset.analytics && !offlineNow() && !openedBySyncLink) {
+  const script = Object.assign(document.createElement('script'), { type: 'module', src: 'https://static.cloudflareinsights.com/beacon.min.js' });
+  script.dataset.cfBeacon = JSON.stringify({ token: body.dataset.analytics });
+  document.head.append(script);
+}
 // The usage report goes out a few seconds after the menus are up, so it never holds
 // anything up; a failure changes nothing (see sendStats).
 const STATS_KEY = 'mp-stats'; // the day of the last report

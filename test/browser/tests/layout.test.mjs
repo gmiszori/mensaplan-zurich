@@ -386,7 +386,8 @@ inEachBrowser((t) => {
       const idle = await listed();
       assert.ok(idle.length > 0 && await s.page.isVisible('#not-serving'), 'no list of canteens without menus');
       assert.deepEqual(idle.filter((id) => serving.includes(id)), [], 'a canteen both served and listed');
-      // Only the canteen that serves on another day: the others never do.
+      // Only the canteen that served on this weekday last week: another did on another weekday
+      // only, and the rest never does.
       assert.equal(idle.length, 1, `listed ${idle}`);
       // After the last canteen.
       const [lastCard, list] = await s.page.$$eval('.canteen:not([hidden]), #not-serving', (els) => els.map((el) => el.getBoundingClientRect().bottom));

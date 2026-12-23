@@ -363,6 +363,9 @@ func (d *dish) toDish() (menu.Dish, bool) {
 	return out, true
 }
 
+// maxPage is the largest page FOOD2050 may send.
+const maxPage = 10 << 20 // 10 MB
+
 // fetch downloads a page and returns its embedded Next.js data.
 func (c *Client) fetch(ctx context.Context, pageURL string) (*nextData, error) {
 	u, err := url.Parse(pageURL)
@@ -388,9 +391,12 @@ func (c *Client) fetch(ctx context.Context, pageURL string) (*nextData, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GET %s: %s", pageURL, resp.Status)
 	}
-	html, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+	html, err := io.ReadAll(io.LimitReader(resp.Body, maxPage+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(html) > maxPage {
+		return nil, fmt.Errorf("GET %s: page larger than %d bytes", pageURL, maxPage)
 	}
 	data := parseNextData(html)
 	if len(data.rows) == 0 {

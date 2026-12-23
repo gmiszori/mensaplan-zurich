@@ -704,6 +704,8 @@ func TestDishID(t *testing.T) {
 	}
 }
 
+// The canteens without a meal they usually have on that weekday are listed: going by the same
+// weekday of the weeks around it, not by other days.
 func TestIdleCanteens(t *testing.T) {
 	zone, _ := time.LoadLocation("Europe/Zurich")
 	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
@@ -714,12 +716,12 @@ func TestIdleCanteens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	day := "2026-12-14"
+	day := "2026-12-14" // a Monday
 	soup := menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}
-	later := "2026-12-15"
+	later := "2026-12-21" // the next one
 	both, lunch, dinner, closed, never := cat.Canteens[0], cat.Canteens[1], cat.Canteens[2], cat.Canteens[3], cat.Canteens[4]
-	// Both meals on both days; lunch today, dinner tomorrow; dinner today, lunch tomorrow;
-	// nothing today, both tomorrow; nothing on either day.
+	// Both meals on both Mondays; lunch on the first, dinner on the next; the other way round;
+	// nothing on the first, both on the next; nothing on either.
 	store.Replace(both.ID, day, later, map[string]menu.Day{day: {Lunch: soup, Dinner: soup}, later: {Lunch: soup, Dinner: soup}})
 	store.Replace(lunch.ID, day, later, map[string]menu.Day{day: {Lunch: soup}, later: {Dinner: soup}})
 	store.Replace(dinner.ID, day, later, map[string]menu.Day{day: {Dinner: soup}, later: {Lunch: soup}})
@@ -727,13 +729,30 @@ func TestIdleCanteens(t *testing.T) {
 	// One that serves lunch only, ever: never listed without dinner.
 	only := cat.Canteens[5]
 	store.Replace(only.ID, later, later, map[string]menu.Day{later: {Lunch: soup}})
-	p := (&Server{Zone: zone, Store: store, Catalog: cat}).buildPage("en", day, "", time.Date(2026, 12, 14, 10, 0, 0, 0, zone))
+	// One that serves on Tuesdays, never on a Monday: no news on a Monday.
+	tuesdays := cat.Canteens[6]
+	store.Replace(tuesdays.ID, "2026-12-15", "2026-12-15", map[string]menu.Day{"2026-12-15": {Lunch: soup, Dinner: soup}})
+	// Those only the archive knows: dinner two Mondays ago; lunch on a Monday too long ago, and
+	// on a Tuesday.
+	recent, longAgo := cat.Canteens[7], cat.Canteens[8]
+	past := &archive.Archive{Dir: filepath.Join(t.TempDir(), "archive")}
+	if err := past.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if err := past.Save(map[string]map[string]menu.Day{
+		"2026-11-09": {longAgo.ID: {Lunch: soup}}, // five weeks before
+		"2026-11-30": {recent.ID: {Dinner: soup}},
+		"2026-12-08": {longAgo.ID: {Lunch: soup}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := (&Server{Zone: zone, Store: store, Catalog: cat, History: past}).buildPage("en", day, "", time.Date(2026, 12, 14, 10, 0, 0, 0, zone))
 
 	missing := map[string]string{}
 	for _, c := range p.Idle {
 		missing[c.ID] = c.Missing
 	}
-	want := map[string]string{lunch.ID: "dinner", dinner.ID: "lunch", closed.ID: "lunch dinner", only.ID: "lunch"}
+	want := map[string]string{lunch.ID: "dinner", dinner.ID: "lunch", closed.ID: "lunch dinner", only.ID: "lunch", recent.ID: "dinner"}
 	if !maps.Equal(missing, want) {
 		t.Errorf("listed %v, want %v (not %s, which serves both, nor %s, which serves nothing)", missing, want, both.ID, never.ID)
 	}
@@ -994,5 +1013,96 @@ func TestNewDishes(t *testing.T) {
 	}
 	if got := newOn(&Server{Zone: zone, Store: store, Catalog: cat}, day); got != nil {
 		t.Errorf("without an archive: %q new", got)
+	}
+}
+
+// A page is made once a minute at most while the menus stay the same, and at once when they change.
+func TestRenderedPages(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	today := time.Now().In(zone).Format(time.DateOnly)
+	serve := func(dish string) {
+		store.Replace(cat.Canteens[0].ID, today, today, map[string]menu.Day{
+			today: {Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same(dish)}}}},
+		})
+	}
+	serve("Soup")
+	s := &Server{Zone: zone, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default(), Domain: "mensa.example"}
+	h := s.Handler()
+	get := func(target string) string {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", target, w.Code)
+		}
+		return w.Body.String()
+	}
+	// Whatever else the address has, it is the same page; other pages are not mixed up with it.
+	for _, target := range []string{"/", "/?x=1", "/?x=2", "/?day=" + today, "/?meal=dinner", "/?day=" + today + "&meal=dinner"} {
+		if page := get(target); !strings.Contains(page, "Soup") || strings.Contains(target, "dinner") != strings.Contains(page, `data-meal-label="lunch" hidden`) {
+			t.Errorf("%s: another page", target)
+		}
+	}
+	if n := len(s.pages.pages); n != 4 {
+		t.Errorf("%d pages kept, want 4", n)
+	}
+	// Those of any address someone makes up aren't kept.
+	for _, target := range []string{"/?day=2999-01-01", "/?day=foo", "/?meal=foo", "/?dish=01234567"} {
+		get(target)
+	}
+	if n := len(s.pages.pages); n != 4 {
+		t.Errorf("%d pages kept after made-up addresses, want 4", n)
+	}
+	serve("Curry")
+	if page := get("/"); !strings.Contains(page, "Curry") || strings.Contains(page, "Soup") {
+		t.Error("the menus changed, but not the page")
+	}
+
+	// A minute later, or on another day, the page is made again.
+	made := 0
+	at := func(now time.Time) {
+		_, _ = s.pages.get("test", now, store.Changes, func() ([]byte, error) { made++; return nil, nil })
+	}
+	noon := time.Date(2026, 12, 14, 12, 0, 0, 0, zone)
+	midnight := time.Date(2026, 12, 15, 0, 0, 0, 0, zone)
+	for i, step := range []struct {
+		now  time.Time
+		want int
+	}{{noon, 1}, {noon.Add(59 * time.Second), 1}, {noon.Add(time.Minute), 2}, {midnight.Add(-time.Second), 3}, {midnight, 4}} {
+		if at(step.now); made != step.want {
+			t.Errorf("step %d: made %d times, want %d", i, made, step.want)
+		}
+	}
+}
+
+// A browser that has the current static files, or service worker, isn't sent them again.
+func TestNotModified(t *testing.T) {
+	s := &Server{Photos: http.NotFoundHandler(), Log: slog.Default()}
+	h := s.Handler()
+	for _, target := range []string{"/sw.js", "/static/app.js", "/static/fonts/instrument-sans-latin-wght-normal.woff2", "/favicon.ico"} {
+		get := func(tag string) *httptest.ResponseRecorder {
+			r := httptest.NewRequest("GET", target, nil)
+			r.Header.Set("If-None-Match", tag)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			return w
+		}
+		first := get("")
+		if first.Code != http.StatusOK || first.Header().Get("ETag") == "" {
+			t.Errorf("%s: status %d, ETag %q", target, first.Code, first.Header().Get("ETag"))
+		}
+		if again := get(first.Header().Get("ETag")); again.Code != http.StatusNotModified || again.Body.Len() > 0 {
+			t.Errorf("%s again: status %d, %d bytes", target, again.Code, again.Body.Len())
+		}
+		if other := get(`"0"`); other.Code != http.StatusOK {
+			t.Errorf("%s with an outdated copy: status %d", target, other.Code)
+		}
 	}
 }

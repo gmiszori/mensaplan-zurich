@@ -34,23 +34,20 @@ inEachBrowser((t) => {
       const thisWeek = s.days.filter((day) => mondayOf(day) === mondayOf(s.days[0]));
       const passed = [];
       for (let day = mondayOf(s.days[0]); day < s.days[0]; day = shift(day, 1)) passed.push(day);
-      // Offline, the days ahead come from the copies the worker saved; the days that have
-      // passed weren't saved.
+      // Offline, the days come from the copies the worker saved, those that have passed too.
       await s.context.setOffline(true);
       await page.evaluate(() => window.dispatchEvent(new Event('offline')));
       await card.locator('.canteen-name').click();
       await loaded(page);
       let lines = await weekLines(page);
       assert.deepEqual(lines.map((l) => l.day), [...passed, ...thisWeek]);
-      assert.deepEqual(lines.map((l) => l.dishes.length), [...passed.map(() => 0), ...thisWeek.map(() => 3)]);
-      assert.ok(lines.slice(0, passed.length).every((l) => l.note === 'Not saved for offline use'));
+      assert.deepEqual(lines.map((l) => l.dishes.length), lines.map(() => 3));
       await page.click('#close-week');
       await page.waitForFunction(() => !document.getElementById('week').open);
       await s.context.setOffline(false);
       await page.evaluate(() => window.dispatchEvent(new Event('online')));
 
-      // Online, the days that have passed come from the server, greyed,
-      // their dishes not to be tapped.
+      // Online too; the days that have passed are greyed, their dishes not to be tapped.
       await card.locator('.canteen-name').click();
       await loaded(page);
       lines = await weekLines(page);

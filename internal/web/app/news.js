@@ -39,7 +39,7 @@ function showNews() {
   if (!isVersion(current)) return; // a development build
   let seen = readNewsSeen();
   if (!isVersion(seen)) {
-    if (!welcomeTip.hidden) { // a new visitor, being welcomed
+    if (!tipDone('welcome')) { // a new visitor
       saveNewsSeen(current);
       return;
     }

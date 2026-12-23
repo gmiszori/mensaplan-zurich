@@ -191,7 +191,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 		Addr: addr, Handler: mon.Middleware(site.Handler()),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      60 * time.Second, // a photo's first request downloads it (up to 30s)
+		WriteTimeout:      60 * time.Second, // a photo's first request downloads it (up to 30s), and chains.WaitFor
 		IdleTimeout:       2 * time.Minute,
 		// The site reads no cookies or other large headers; Go's default allows 1 MB.
 		MaxHeaderBytes: 32 << 10,

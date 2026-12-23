@@ -7,9 +7,8 @@
 // with it open. This week's days that have passed show too, greyed, and can't be tapped.
 //
 // The days come from their pages, as switching to them would fetch them: offline, from the
-// copies the worker saved (see sw.js), so the week works offline too. The days that have passed
-// come from the server only (past=1, the worker keeps only days ahead), and not offline. They
-// are kept for a while (DAYS_KEPT), so going back and forth doesn't fetch them again.
+// copies the worker saved (see sw.js), so the week works offline too, the days that have passed
+// (past=1) included. They are kept for a while (DAYS_KEPT), so going back and forth doesn't fetch them again.
 
 const weekSheet = document.getElementById('week');
 const weekList = weekSheet.querySelector('.week-days');
@@ -50,7 +49,7 @@ function weekPage(day) {
   if (kept && Date.now() - kept.at < DAYS_KEPT) return kept.page;
   const passed = day < zurichDate();
   const page = (passed
-    ? fetch(`/?day=${day}&past=1`) // not through the worker: no X-Mensaplan-Page
+    ? fetch(`/?day=${day}&past=1`)
     : fetch(`/?day=${day}`, { headers: { 'X-Mensaplan-Page': '1', ...(offlineNow() && { 'X-Mensaplan-Offline': '1' }) } }))
     .then(async (response) => {
       if (passed && response.status === 404) return false;

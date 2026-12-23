@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.0.1",
+    "date": "2026-12-23",
+    "features": [
+      { "en": "Sync chains: a change on one device now shows on your others at once.", "de": "Sync-Ketten: Eine Änderung auf einem Gerät zeigt sich jetzt sofort auf deinen anderen." },
+      { "en": "All the menus are saved for offline use, not only the next two weeks: up to three weeks ahead, and this week's past days in a canteen's week.", "de": "Alle Menüs sind offline gespeichert, nicht nur die nächsten zwei Wochen: bis zu drei Wochen voraus, und in der Woche einer Mensa auch die vergangenen Tage." }
+    ],
+    "fixes": [
+      { "en": "On phones, the page suggests from the first visit to add it to the home screen, before you set anything up: Safari deletes your favourites, starred dishes and settings after 7 days without a visit, but not those of the app.", "de": "Auf Handys schlägt die Seite ab dem ersten Besuch vor, sie zum Home-Bildschirm hinzuzufügen, bevor du etwas einstellst: Safari löscht deine Favoriten, markierten Gerichte und Einstellungen nach 7 Tagen ohne Besuch, die der App aber nicht." },
+      { "en": "\"No lunch\" and \"No dinner\" list only the canteens that usually serve it on that weekday.", "de": "«Kein Mittagessen» und «Kein Abendessen» nennen nur noch die Mensen, die es an diesem Wochentag sonst anbieten." },
+      { "en": "A sync link also works when you paste it into the address bar of the open site.", "de": "Ein Sync-Link funktioniert auch, wenn du ihn in die Adressleiste der offenen Seite einfügst." }
+    ]
+  },
+  {
     "version": "2.0.0",
     "date": "2026-12-22",
     "features": [

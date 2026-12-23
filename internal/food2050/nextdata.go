@@ -28,6 +28,7 @@ import (
 type nextData struct {
 	rows  map[string]any
 	order []string // row ids in page order, so results come out in a stable order
+	steps int      // references followed by find so far, see maxValues
 }
 
 // chunkPattern matches one data chunk: self.__next_f.push([1,"..."])
@@ -106,7 +107,8 @@ func parseRows(text string) *nextData {
 // maxValues is how many values (objects, lists, strings, numbers) the objects that one call
 // of find returns may hold in all, counting every copy of a referenced object. A real page
 // needs a few thousand. Without a limit, a page whose rows point at the same rows over and over
-// would expand exponentially and hang the refresh.
+// would expand exponentially and hang the refresh. The same goes for how many references it
+// follows, as following one can take following others.
 const maxValues = 200_000
 
 // maxDepth is how deeply objects may nest, references included. Real pages stay far below it.
@@ -119,6 +121,7 @@ var errTooLarge = fmt.Errorf("page data expands to more than %d values", maxValu
 // would hold more than maxValues values.
 func (d *nextData) find(typenames ...string) ([]json.RawMessage, error) {
 	r := &resolver{d: d, done: map[string]resolved{}, active: map[string]bool{}}
+	d.steps = 0
 	var out []json.RawMessage
 	total := 0
 	var walk func(v any) error
@@ -127,7 +130,7 @@ func (d *nextData) find(typenames ...string) ([]json.RawMessage, error) {
 		case map[string]any:
 			if name, ok := v["__typename"].(string); ok && slices.Contains(typenames, name) {
 				obj, n := r.resolve(v, 0)
-				if total += n; total > maxValues {
+				if total += n; total > maxValues || d.steps > maxValues {
 					return errTooLarge
 				}
 				if raw, err := json.Marshal(obj); err == nil {
@@ -226,7 +229,11 @@ func (r *resolver) resolve(v any, depth int) (any, int) {
 }
 
 // lookup follows a reference such as "$14:props:outlet:menuItems:0:dish".
+// Past maxValues references, it finds nothing: find fails then.
 func (d *nextData) lookup(ref string, depth int) any {
+	if d.steps++; d.steps > maxValues {
+		return nil
+	}
 	parts := strings.Split(ref[1:], ":")
 	v := d.rows[parts[0]]
 	for _, key := range parts[1:] {

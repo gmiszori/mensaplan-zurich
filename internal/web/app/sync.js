@@ -13,13 +13,18 @@
 // stats.js). A device leaves by forgetting the secret; a chain no device opened for six months
 // is deleted on the server.
 //
+// A change shows on the other devices at once: each one with the site in view waits at the server
+// for the chain to change (see listen), which answers only then. Out of view, it doesn't wait, and
+// catches up when it comes back. Requests that fail are tried again ever more rarely (see
+// tryAgain), so devices don't press a server in trouble.
+//
 // Each setting keeps the time it was last changed, and the newest wins: two devices merge their
 // settings this way, whatever order they sync in. Starred dishes and favourite canteens are
 // merged one by one, so starring a dish on one device and another on the second keeps both; an
 // unstarred one is remembered as gone (for a while: TOMBSTONE_KEEP). A device joining a chain
 // takes the chain's settings, as its own count as never changed, and adds its stars and
-// favourites. A change is sent a moment after it is made (PUSH_WAIT); the chain is fetched
-// when the site opens or comes back into view.
+// favourites. A change is sent a moment after it is made (PUSH_WAIT), so that several taps in a
+// row go out as one.
 //
 // The state is in localStorage "mp-sync", apart from the settings: the secret, the version of
 // the chain last seen (rev), the times, and the settings as last synced (base), to tell what
@@ -27,9 +32,12 @@
 
 const SYNC_KEY = 'mp-sync';
 const SYNCED = ['diet', 'hide', 'campuses', 'price', 'budget', 'overBelow', 'open', 'lang', 'mode', 'search', 'noFooter', 'hideNutrition', 'news', 'protein', 'cheapest'];
-const PUSH_WAIT = 1500;
-const SYNC_AGAIN = 60 * 1000; // coming back into view syncs, if the last time was longer ago
+const PUSH_WAIT = 300;
+const LISTEN_WAIT = 70 * 1000; // the server answers within 50 s (chains.WaitFor); later, the connection is gone
+const RETRY_FIRST = 5 * 1000; // after a failure, doubled with each one after it
+const RETRY_MOST = 5 * 60 * 1000;
 const TOMBSTONE_KEEP = 200 * 24 * 3600; // seconds: longer than a chain lives unused
+const openedBySyncLink = location.hash.startsWith('#sync='); // see also the analytics in start.js
 const syncPage = dialog.querySelector('[data-page="sync"]');
 
 // Times of changes are whole seconds, as the chain keeps them.
@@ -40,6 +48,10 @@ let syncedAt = 0;
 let pushTimer = 0;
 let syncing = null;
 let syncAgain = false;
+let lastSeen = null; // { rev, doc }: the chain as the server had it when this page last heard
+let listening = null; // the AbortController of the question under way (see listen)
+let failures = 0; // in a row, of changing the chain or waiting for a change
+let retryTimer = 0;
 
 function readChain() {
   try {
@@ -73,35 +85,41 @@ function begin(secret, time) {
 // time of what changed since, and sends it a moment later.
 function noteSettingsChange() {
   if (!chain) return;
+  // Always later than the change before it, wherever that was made: two changes within a second,
+  // or a clock that is behind another device's, would else lose to the older one.
   const now = syncClock();
+  const after = (time) => Math.max(now, (time || 0) + 1);
   const current = syncedNow();
   for (const key of SYNCED) {
-    if (JSON.stringify(current[key]) !== JSON.stringify(chain.base[key] ?? null)) chain.times[key] = now;
+    if (JSON.stringify(current[key]) !== JSON.stringify(chain.base[key] ?? null)) chain.times[key] = after(chain.times[key]);
   }
   for (const [kind, pairs] of Object.entries(listed())) {
     const items = chain.items[kind];
     const present = new Map(pairs);
     for (const [key, value] of present) {
-      if (!items[key] || items[key][0] === null) items[key] = [value, now];
+      if (!items[key] || items[key][0] === null) items[key] = [value, after(items[key]?.[1])];
     }
     for (const key of Object.keys(items)) {
-      if (items[key][0] !== null && !present.has(key)) items[key] = [null, now];
+      if (items[key][0] !== null && !present.has(key)) items[key] = [null, after(items[key][1])];
     }
   }
   chain.base = current;
   saveChain();
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => syncNow(), PUSH_WAIT);
+  pushTimer = setTimeout(() => {
+    pushTimer = 0;
+    syncNow();
+  }, PUSH_WAIT);
 }
 
 // The settings as synced: { v: 1, s: { key: [value, time] }, star: { key: [name or null, time] },
 // fav: { id: [id or null, time] } }.
-function localDoc() {
+function localDoc(of = chain) {
   return {
     v: 1,
-    s: Object.fromEntries(SYNCED.map((key) => [key, [settings[key] ?? null, chain.times[key] || 0]])),
-    star: chain.items.star,
-    fav: chain.items.fav,
+    s: Object.fromEntries(SYNCED.map((key) => [key, [settings[key] ?? null, of.times[key] || 0]])),
+    star: { ...of.items.star }, // a copy: lastSeen mustn't change with the chain
+    fav: { ...of.items.fav },
   };
 }
 
@@ -150,7 +168,7 @@ function applyDoc(doc) {
     const same = live.length === settings[kind].length && live.every((v) => settings[kind].includes(v));
     if (!same) settings[kind] = live; // newest first, as starring puts them
   }
-  chain.items = { star: doc.star, fav: doc.fav };
+  chain.items = { star: { ...doc.star }, fav: { ...doc.fav } }; // copies, as in localDoc
   chain.base = syncedNow();
   if (sorted([syncedNow(), [...settings.star].sort(), [...settings.fav].sort()]) === before) return;
   storeSettings();
@@ -173,6 +191,7 @@ function showSyncedSettings() {
   sortAllDishes();
   lastLayout = '';
   showSearch(); // also applies the filters
+  if (!dialog.querySelector('.sheet-page[data-page="star"]').hidden) showStarredNext(); // its list is new
 }
 
 // ---- encryption ----
@@ -234,9 +253,9 @@ async function decrypt(keys, data) {
   return unpackDoc(JSON.parse(new TextDecoder().decode(plain)));
 }
 
-async function syncCall(path, request) {
+async function syncCall(path, request, signal = null) {
   const response = await fetch(`/api/sync/${path}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), cache: 'no-store',
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), cache: 'no-store', signal,
   });
   let data = null;
   try { data = await response.json(); } catch { /* an error's text */ }
@@ -245,54 +264,137 @@ async function syncCall(path, request) {
 
 // ---- syncing ----
 
-// syncNow fetches the chain, merges it with this device's settings, and sends the result when
-// it differs. One sync at a time; a change meanwhile syncs again after it.
-function syncNow() {
+// syncNow merges this device's settings with the chain's, sends the result when it differs, and
+// then listens for the next change. told is the chain, when the server just told of a change. One
+// sync at a time; a change meanwhile syncs again after it.
+function syncNow(told = null) {
   if (syncing) {
     syncAgain = true;
     return syncing;
   }
-  syncing = runSync().catch(() => showSyncStatus('failed')).finally(() => {
+  clearTimeout(retryTimer);
+  stopListening();
+  syncing = runSync(told).catch(() => {
+    showSyncStatus('failed');
+    tryAgain();
+  }).finally(() => {
     syncing = null;
     if (syncAgain) {
       syncAgain = false;
       syncNow();
+    } else {
+      listen();
     }
   });
   return syncing;
 }
 
-async function runSync() {
+// tryAgain syncs again after a failure: later with each one in a row, and not at the same time
+// as all the other devices that failed with it (when the server restarts, say).
+function tryAgain() {
+  failures += 1;
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(() => syncNow(), Math.min(RETRY_MOST, RETRY_FIRST * 2 ** (failures - 1)) * (0.5 + Math.random()));
+}
+
+function syncedJustNow() {
+  syncedAt = Date.now();
+  showSyncStatus('synced');
+}
+
+async function runSync(told) {
   if (!chain || !canSync()) return;
   if (offlineNow()) {
-    showSyncStatus('pending');
+    showSyncStatus('pending'); // goes on once the server answers again (see setConnection)
+    lastSeen = null;
     return;
   }
-  const keys = await chainKeys(chain.secret);
-  for (let attempt = 0; attempt < 4 && chain; attempt++) {
-    const pulled = await syncCall('pull', { id: keys.id });
-    if (pulled.status === 404) {
-      // Deleted after six months unused, or a link to a chain that never was.
-      leaveChain(chain.rev > 0 ? 'syncGone' : 'syncNoChain');
+  const { secret } = chain;
+  const keys = await chainKeys(secret);
+  const left = () => chain?.secret !== secret; // the visitor, meanwhile
+  // The chain as the server has it: as it just told, or as this page last heard. That may have
+  // changed since, but then the server refuses the change, or tells as soon as it is listened to.
+  // Only a page just opened asks for it.
+  let remote = told ? { rev: told.rev, doc: await decrypt(keys, told.data) } : lastSeen;
+  for (let attempt = 0; attempt < 4 && !left(); attempt++) {
+    const asked = !remote;
+    if (asked) {
+      const pulled = await syncCall('pull', { id: keys.id });
+      if (left()) return;
+      if (pulled.status === 404) {
+        // Deleted after six months unused, or a link to a chain that never was.
+        leaveChain(chain.rev > 0 ? 'syncGone' : 'syncNoChain');
+        return;
+      }
+      if (pulled.status !== 200 || !pulled.data) throw new Error(`pull: ${pulled.status}`);
+      remote = { rev: pulled.data.rev, doc: await decrypt(keys, pulled.data.data) };
+      if (left()) return;
+    }
+    const merged = mergeDocs(localDoc(), remote.doc);
+    applyDoc(merged);
+    chain.rev = remote.rev;
+    lastSeen = remote;
+    saveChain();
+    if (sorted(merged) === sorted(remote.doc)) {
+      if (told || asked || attempt > 0) syncedJustNow();
       return;
     }
-    if (pulled.status !== 200 || !pulled.data) throw new Error(`pull: ${pulled.status}`);
-    const remote = await decrypt(keys, pulled.data.data);
-    const merged = mergeDocs(localDoc(), remote);
-    applyDoc(merged);
-    chain.rev = pulled.data.rev;
-    saveChain();
-    if (sorted(merged) !== sorted(remote)) {
-      const pushed = await syncCall('push', { id: keys.id, rev: chain.rev, data: await encrypt(keys, merged) });
-      if (pushed.status === 409) continue; // another device was quicker: merge with its settings
-      if (pushed.status !== 200) throw new Error(`push: ${pushed.status}`);
-      chain.rev = pushed.data.rev;
-      saveChain();
+    const pushed = await syncCall('push', { id: keys.id, rev: remote.rev, data: await encrypt(keys, merged) });
+    if (left()) return;
+    if (pushed.status === 409 && pushed.data) { // another device was quicker: merge with its settings
+      remote = { rev: pushed.data.rev, doc: await decrypt(keys, pushed.data.data) };
+      continue;
     }
-    syncedAt = Date.now();
-    showSyncStatus('synced');
+    if (pushed.status === 404) { // gone: pulling it tells why
+      remote = null;
+      continue;
+    }
+    if (pushed.status !== 200) throw new Error(`push: ${pushed.status}`);
+    chain.rev = pushed.data.rev;
+    lastSeen = { rev: chain.rev, doc: merged };
+    saveChain();
+    failures = 0;
+    syncedJustNow();
     return;
   }
+  if (!left()) throw new Error('other devices were always quicker');
+}
+
+// listen waits at the server until another device changes the chain (chains.WaitFor at most, then
+// asks again), and syncs then. The question also tells of a change missed while not listening, as
+// it names the version this device has. Only with the page in view and a connection.
+async function listen() {
+  if (!chain || chain.rev === 0 || listening || syncing || !canSync() || offlineNow() || document.visibilityState !== 'visible') return;
+  const controller = new AbortController();
+  listening = controller;
+  const { secret, rev } = chain;
+  const giveUp = setTimeout(() => controller.abort(), LISTEN_WAIT);
+  let answer = null;
+  try {
+    const { id } = await chainKeys(secret);
+    answer = await syncCall('wait', { id, rev }, controller.signal);
+  } catch { /* no connection */ }
+  clearTimeout(giveUp);
+  if (listening !== controller) return; // stopped meanwhile
+  listening = null;
+  if (answer?.status === 200 && answer.data) {
+    failures = 0;
+    syncNow(answer.data);
+  } else if (answer?.status === 204) {
+    failures = 0;
+    syncedJustNow();
+    listen();
+  } else {
+    // Too many devices waiting, a server in trouble, or no such chain any more: the next sync
+    // asks for the chain.
+    if (answer?.status === 404) lastSeen = null;
+    tryAgain();
+  }
+}
+
+function stopListening() {
+  listening?.abort();
+  listening = null;
 }
 
 // createChain starts a chain with this device's settings.
@@ -306,12 +408,14 @@ async function createChain() {
     const seed = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(challenge.c)));
     const nonce = await solvePuzzle(seed, challenge.bits);
     if (typeof nonce !== 'string') throw new Error('puzzle not solved');
-    chain = fresh;
-    const pushed = await syncCall('push', { id: keys.id, rev: 0, data: await encrypt(keys, localDoc()), c: challenge.c, n: nonce });
+    const doc = localDoc(fresh);
+    const pushed = await syncCall('push', { id: keys.id, rev: 0, data: await encrypt(keys, doc), c: challenge.c, n: nonce });
     if (pushed.status !== 200) throw new Error(`create: ${pushed.status}`);
+    chain = fresh;
     chain.rev = pushed.data.rev;
-    saveChain();
-    syncedAt = Date.now();
+    lastSeen = { rev: chain.rev, doc };
+    syncedJustNow();
+    noteSettingsChange(); // what was changed meanwhile; also saves the chain, and starts listening
   } catch {
     chain = null;
     showSyncError('syncFailed');
@@ -322,6 +426,7 @@ async function createChain() {
 // joinChain joins the chain of secret: its settings replace this device's, stars and
 // favourites are combined.
 async function joinChain(secret) {
+  forgetChain();
   chain = begin(secret, 0);
   saveChain();
   showSync();
@@ -329,10 +434,20 @@ async function joinChain(secret) {
   showSync();
 }
 
-function leaveChain(reason = '') {
+// forgetChain ends everything under way for the chain this device is in.
+function forgetChain() {
   chain = null;
-  saveChain();
+  lastSeen = null;
+  failures = 0;
+  stopListening();
   clearTimeout(pushTimer);
+  clearTimeout(retryTimer);
+  pushTimer = 0;
+}
+
+function leaveChain(reason = '') {
+  forgetChain();
+  saveChain();
   showSync();
   if (reason) showSyncError(reason);
 }
@@ -434,28 +549,36 @@ if (syncPage) {
   dialog.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-page="sync"]')) showSync();
   });
-  // Another device's changes, when the site comes back into view.
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && pushTimer) {
+    if (document.visibilityState === 'visible') {
+      failures = 0;
+      syncNow(); // and listens again
+      return;
+    }
+    stopListening();
+    clearTimeout(retryTimer);
+    if (pushTimer) {
       clearTimeout(pushTimer);
+      pushTimer = 0;
       syncNow(); // a change just made goes out before the page may be closed
-    } else if (document.visibilityState === 'visible' && Date.now() - syncedAt > SYNC_AGAIN) {
-      syncNow();
     }
   });
   window.addEventListener('online', () => syncNow());
 
   // A sync link opened (from a QR code, say): the address loses the secret at once, and the
-  // settings open on the sync page, asking whether to join.
-  const opened = location.hash.startsWith('#sync=') ? linkSecret(location.hash) : null;
-  if (location.hash.startsWith('#sync=')) history.replaceState(history.state, '', location.pathname + location.search);
-  showSync();
-  if (opened && canSync()) {
-    joining = opened;
+  // settings open on the sync page, asking whether to join. It says whether they did.
+  const openLink = () => {
+    if (!location.hash.startsWith('#sync=')) return false;
+    const secret = linkSecret(location.hash);
+    history.replaceState(history.state, '', location.pathname + location.search);
+    if (!secret || !canSync()) return false;
+    joining = secret;
     showSync();
-    openSheet(dialog);
+    if (!dialog.open) openSheet(dialog);
     showPage('sync');
-  } else if (chain) {
-    syncNow();
-  }
+    return true;
+  };
+  showSync();
+  if (!openLink() && chain) syncNow();
+  window.addEventListener('hashchange', openLink); // a link pasted into the address of the open page
 }

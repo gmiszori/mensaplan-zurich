@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/photos"
@@ -43,10 +44,12 @@ type Server struct {
 	// stats). Only then does the page send them and offer the setting to turn them off.
 	Stats http.Handler
 	// History, if set, knows what each canteen served before the store's days
-	// (archive.Archive): the page marks the dishes a canteen serves for the first time.
+	// (archive.Archive): the page marks the dishes a canteen serves for the first time, and
+	// lists the canteens that usually serve a meal on that weekday (see usualMeals).
 	History interface {
 		Since(canteen string) string
 		FirstServed(canteen, key string) string
+		Served(canteen, date string) archive.Meals
 	}
 	// Sync, if set, keeps the sync chains at /api/sync/... (see package chains). Only then does
 	// the page offer to sync settings across devices.
@@ -56,6 +59,8 @@ type Server struct {
 	version string        // changes whenever a static file changes; see staticVersion
 	launch  []launchImage // see launchImages
 	changes []release     // changelog.json, see changelog.go
+
+	pages rendered // the pages made in the last minute, see there
 
 	days struct { // the last answer of dayHashes, see there
 		sync.Mutex
@@ -91,17 +96,17 @@ func (s *Server) Handler() http.Handler {
 	s.launch = launchImages(static)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.home)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheStatic(serveStatic(static))))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", s.cacheStatic(serveStatic(static))))
 	// Browsers, bookmarks and link previews ask for /favicon.ico on their own.
-	mux.Handle("GET /favicon.ico", cacheStatic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /favicon.ico", s.cacheStatic(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, static, "favicon.ico")
 	})))
 	// The service worker (offline copies of the menus) must come from the root to act on
 	// every page. Browsers check it for a new version on each visit.
-	mux.HandleFunc("GET /sw.js", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /sw.js", s.tagged(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 		serveCode(w, r, "sw.js")
-	})
+	})))
 	mux.Handle("GET /photos/{file}", s.Photos)
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /api/days", s.dayHashes)
@@ -113,6 +118,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /api/sync/challenge", s.Sync) // the puzzle a new chain costs
 		mux.Handle("POST /api/sync/pull", s.Sync)
 		mux.Handle("POST /api/sync/push", s.Sync)
+		mux.Handle("POST /api/sync/wait", s.Sync) // answered when another device changes the chain
 	}
 	if s.Admin != nil {
 		mux.Handle("GET /admin", s.Admin)
@@ -142,12 +148,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 		data := s.buildPage(pageLang, date, "", day.Add(12*time.Hour)) // as if on that day
 		data.SiteURL = s.siteURL(r)
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("CDN-Cache-Control", "max-age=60")
-		if err := s.page.Execute(w, data); err != nil {
-			s.Log.Error("rendering page", "err", err)
-		}
+		page, err := s.render(data)
+		s.sendPage(w, page, err)
 		return
 	}
 	// "Tomorrow", a shortcut of the app on the home screen (see manifest.json), is the next day
@@ -175,9 +177,29 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	data := s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now)
-	data.SiteURL = s.siteURL(r)
-	data.dishPreview(q.Get("dish"), q.Get("lang")) // a shared dish's link (see share.js)
+	render := func() ([]byte, error) {
+		data := s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now)
+		data.SiteURL = s.siteURL(r)
+		data.dishPreview(q.Get("dish"), q.Get("lang")) // a shared dish's link (see share.js)
+		return s.render(data)
+	}
+	var page []byte
+	var err error
+	if s.keepsRendered(q) {
+		page, err = s.pages.get(q.Get("day")+" "+q.Get("meal"), now, s.Store.Changes, render)
+	} else {
+		page, err = render()
+	}
+	s.sendPage(w, page, err)
+}
+
+// sendPage answers with a page, or says that rendering it failed.
+func (s *Server) sendPage(w http.ResponseWriter, page []byte, err error) {
+	if err != nil {
+		s.Log.Error("rendering page", "err", err)
+		http.Error(w, "could not show the menus", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	// Browsers always ask again, since menus change. Cloudflare may answer from a copy up to a
 	// minute old, which is faster than asking the server when others just opened the page. The
@@ -185,9 +207,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	// canteens are open, app.js works out in the browser.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("CDN-Cache-Control", "max-age=60")
-	if err := s.page.Execute(w, data); err != nil {
-		s.Log.Error("rendering page", "err", err)
-	}
+	_, _ = w.Write(page)
 }
 
 // health answers as long as the server runs; Docker's health check uses it. It also says when
@@ -237,7 +257,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 // can be strict.
 func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin") // no other site keeps a hold of the window
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "geolocation=(self), camera=(), microphone=()") // location: sorting by distance
