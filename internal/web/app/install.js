@@ -41,3 +41,10 @@ document.getElementById('app-install').addEventListener('click', () => {
 });
 closesSheet(installSheet, document.getElementById('close-install'));
 swipeCloses(installSheet);
+
+// Browsers may delete what a site saved: when the device runs out of storage (all of them, though
+// rarely), and those on iPhones and iPads after 7 days without a visit. This asks them not to. Chrome decides by itself (it agrees for a site
+// that is used often or installed), and so does Safari, which mostly agrees only for the app on
+// the home screen: hence the tip to add it there (see tips.js). Firefox isn't asked, as it would
+// bother the visitor with a question.
+if (!/Firefox\//.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => { /* not granted */ });

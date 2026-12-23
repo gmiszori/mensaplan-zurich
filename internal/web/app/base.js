@@ -17,6 +17,15 @@
 let connection = 'unknown';
 const offlineNow = () => navigator.onLine === false || connection === 'offline';
 
+// The time and the date in Zurich (see zurichClock and isoDate). Making one of these takes longer
+// than using it many times, so they are made once.
+const clockFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+});
+const dateFormat = new Intl.DateTimeFormat('en', {
+  timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 const body = document.body;
 const root = document.documentElement;
 const allTexts = JSON.parse(body.dataset.texts || '{}'); // {en: {...}, de: {...}}
@@ -77,7 +86,7 @@ function storeSettings() {
 
 const settings = readSettings();
 for (const key of ['campuses', 'hide', 'fav', 'star']) {
-  if (!Array.isArray(settings[key])) settings[key] = [];
+  settings[key] = Array.isArray(settings[key]) ? settings[key].filter((value) => typeof value === 'string') : [];
 }
 // The language is saved only once the visitor picks one; until then it follows the browser
 // (boot.js has set <html lang> to it), so other settings don't save it in passing.

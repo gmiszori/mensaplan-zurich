@@ -27,9 +27,12 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    `data/archive/` (one gzipped file per day, about 15 KB), which nothing serves. The archive
    keeps every day, for looking back later (about 5 MB a year). Read at start, it also tells
    which dishes a canteen served before: a dish it never did is marked "New", once the canteen's
-   menus are known for eight weeks.
-3. **Showing.** Every page request renders the HTML from the stored menus, the same for every
-   visitor, with every text in English and German. In the browser, `boot.js` sets the
+   menus are known for eight weeks. And with the store, it tells which canteens usually serve
+   lunch or dinner on a weekday (that weekday in the last four weeks, or ahead): only those are
+   listed under "No lunch" or "No dinner" when they don't.
+3. **Showing.** The server renders the HTML from the stored menus, the same for every visitor,
+   with every text in English and German. It uses a page again for up to a minute, as long as the
+   menus stay the same (`rendered.go`). In the browser, `boot.js` sets the
    language (the saved one, else the browser's) and theme before anything is drawn. `app.js` then applies the other settings
    (prices, filters, favourites, starred dishes) while placeholder cards show, filters
    instantly as you type or change settings, and animates opening dishes. The day picker shows
@@ -53,7 +56,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/sv/` | Reads the weights of the portions at ETH's canteens from SV Group's website, as a guest like every visitor there. `sv` in `canteens.json` has the ids. |
 | `internal/food2050/` | Reads FOOD2050 weekly pages and dish pages (prices, photo, nutrition values) by decoding the Next.js data in them. |
 | `internal/refresh/` | Runs both sources on a timer and writes into the store. |
-| `internal/archive/` | Keeps the menus of past days in `data/archive/`, never served, never deleted. Knows when each canteen first served each dish, for the "New" mark. |
+| `internal/archive/` | Keeps the menus of past days in `data/archive/`, never served, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
 | `internal/photos/` | Downloads, resizes and caches dish photos. It serves only photos of dishes on the menus. |
 | `internal/monitor/` | Counts requests (by kind of route, status and duration), memory and CPU per minute for 7 days, and daily totals for 90 days, saved in `data/monitor.json`. Keeps the latest warnings and errors in memory, and those of the last 30 days in `data/logs/`. Nothing about visitors. |
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
@@ -96,6 +99,8 @@ that have passed with `/?day=...&past=1` (only those; any other past day moves o
 
 `POST /api/sync/pull` and `POST /api/sync/push` fetch and change a sync chain's encrypted
 settings; a push names the version it changes, and gets the current one back when another device
-was quicker (`409`). Creating a chain needs the puzzle of `GET /api/sync/challenge`. A link to a
+was quicker (`409`). `POST /api/sync/wait` tells a device of a change the moment another makes it:
+it names the version the device has, and is answered once there is another, or after 50 seconds
+with `204`, upon which the device asks again. Devices ask it only while the page is in view. Creating a chain needs the puzzle of `GET /api/sync/challenge`. A link to a
 dish, `/?day=...&meal=...&dish=<id>`, shows that dish when shared in a message (its name, canteen,
 day, price and photo; `&lang=de` in German).

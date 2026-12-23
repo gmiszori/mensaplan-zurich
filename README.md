@@ -60,7 +60,7 @@ app to install.
 ² Only if you ask for it.\
 ³ Only on UZH's menu pages, one canteen at a time.\
 ⁴ Only on UZH's menu pages, one canteen at a time, and only gluten and lactose.\
-⁵ The next two weeks are saved, photos included.\
+⁵ All the menus are saved, up to three weeks ahead, photos included.\
 ⁶ A language model can skip or misread a dish.\
 ⁷ It needs a Claude account.
 

@@ -283,3 +283,38 @@ func TestUnreadableCategory(t *testing.T) {
 		t.Errorf("got %+v", it)
 	}
 }
+
+// Following one reference can take following two others, each of which takes two more, and so on:
+// some 2^38 steps here, in a page of a few KB.
+func TestPageDataLookupsAreBounded(t *testing.T) {
+	const last = 38
+	ref := func(kind string, i int) string {
+		if i == last {
+			return map[string]string{"P": "$aaa1", "Q": "$aaa2"}[kind]
+		}
+		return fmt.Sprintf("$%x:0:b:%s", i, kind)
+	}
+	var b strings.Builder
+	value := "{}" // what following Q leads to, for each step down
+	for i := range last {
+		fmt.Fprintf(&b, "%x:[%q]\n", i, ref("P", i+1))
+		value = fmt.Sprintf(`{"P":{"b":%q},"Q":%s}`, ref("Q", i), value)
+	}
+	fmt.Fprintf(&b, "aaa1:{\"b\":\"$aaa2\"}\naaa2:%s\n", value)
+	fmt.Fprintf(&b, "bbbb:{\"__typename\":\"T\",\"x\":%q}\n", ref("P", 0))
+	d := parseRows(b.String())
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.find("T")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if !errors.Is(err, errTooLarge) {
+			t.Errorf("err = %v, want %v", err, errTooLarge)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("find still running after 5 s")
+	}
+}

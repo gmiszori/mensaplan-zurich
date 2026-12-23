@@ -29,6 +29,7 @@ function setConnection(state) {
   }
   offlineNotice.hidden = true;
   for (const link of dayLinks) offerDay(link, true);
+  syncNow(); // the sync chain, which waited for a connection
   if (recheck) recheck();
   else saveDays();
 }
@@ -47,8 +48,7 @@ document.addEventListener('visibilitychange', () => probe(true));
 window.addEventListener('online', () => probe(true));
 window.addEventListener('offline', () => setConnection('offline'));
 navigator.serviceWorker?.addEventListener('message', (e) => setConnection(e.data?.connection));
-// Messages from sw.js otherwise wait for DOMContentLoaded, which a script from elsewhere
-// (Cloudflare's analytics) holds up while it hangs in flight mode.
+// Messages from sw.js otherwise wait for DOMContentLoaded.
 navigator.serviceWorker?.startMessages?.();
 
 function keepOffline() {

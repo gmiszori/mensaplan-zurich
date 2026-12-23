@@ -78,7 +78,8 @@ async function shareDish(button) {
 // or dish the visitor's settings hide (another campus, say) stays hidden, and the page stays at
 // the top. A dish that isn't on the menu any more leaves the canteen closed.
 function showSharedDish() {
-  const id = decodeURIComponent(location.hash.slice(1));
+  let id = '';
+  try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* a broken link: no canteen */ }
   if (id.startsWith('sync=')) return; // a sync chain's link (see sync.js)
   const url = new URL(location.href);
   const dishParam = url.searchParams.get('dish');

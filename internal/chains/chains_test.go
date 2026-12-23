@@ -1,6 +1,7 @@
 package chains
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -180,6 +181,166 @@ func TestCreateLimit(t *testing.T) {
 	}
 }
 
+// waiting starts a device waiting for a change of the chain after rev, and returns where its
+// answer comes, once it is in line.
+func waiting(t *testing.T, url, id string, rev int) <-chan answer {
+	t.Helper()
+	out := make(chan answer, 1)
+	go func() {
+		raw, _ := json.Marshal(map[string]any{"id": id, "rev": rev})
+		resp, err := http.Post(url+"/api/sync/wait", "application/json", strings.NewReader(string(raw)))
+		if err != nil {
+			out <- answer{}
+			return
+		}
+		defer resp.Body.Close()
+		a := answer{code: resp.StatusCode}
+		_ = json.NewDecoder(resp.Body).Decode(&a.body)
+		out <- a
+	}()
+	return out
+}
+
+// inLine waits until n devices are waiting.
+func inLine(t *testing.T, h *Handler, n int) {
+	t.Helper()
+	for range 500 {
+		h.mu.Lock()
+		got := h.waiting
+		h.mu.Unlock()
+		if got == n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("never %d devices waiting", n)
+}
+
+// A device waiting hears of another's change at once, one that missed a change right away, and
+// one with nothing to hear that there was none. Waiting outlasts the server's ReadTimeout.
+func TestWait(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	site := httptest.NewUnstartedServer(h)
+	site.Config.ReadTimeout = 100 * time.Millisecond
+	site.Start()
+	defer site.Close()
+
+	if a := <-waiting(t, site.URL, id, 1); a.code != http.StatusNotFound {
+		t.Errorf("waiting for no chain: %d", a.code)
+	}
+	call(h, http.MethodPost, "/api/sync/push", solved(h, id))
+	call(h, http.MethodPost, "/api/sync/push", solved(h, other))
+	first, second, elsewhere := waiting(t, site.URL, id, 1), waiting(t, site.URL, id, 1), waiting(t, site.URL, other, 1)
+	inLine(t, h, 3)
+	time.Sleep(300 * time.Millisecond) // past the ReadTimeout
+	inLine(t, h, 3)
+	changed := base64.RawURLEncoding.EncodeToString(make([]byte, 80))
+	call(h, http.MethodPost, "/api/sync/push", map[string]any{"id": id, "rev": 1, "data": changed})
+	for _, device := range []<-chan answer{first, second} {
+		if a := <-device; a.code != http.StatusOK || a.body["rev"] != 2.0 || a.body["data"] != changed {
+			t.Errorf("told of a change: %d %v", a.code, a.body)
+		}
+	}
+	inLine(t, h, 1)
+	select {
+	case a := <-elsewhere:
+		t.Errorf("a device of another chain was told: %d %v", a.code, a.body)
+	default:
+	}
+	// A change missed: no waiting.
+	if a := <-waiting(t, site.URL, id, 1); a.code != http.StatusOK || a.body["rev"] != 2.0 {
+		t.Errorf("behind already: %d %v", a.code, a.body)
+	}
+	// The server stops: the devices are sent away.
+	close(h.closing)
+	if a := <-elsewhere; a.code != http.StatusTooManyRequests {
+		t.Errorf("when the server stops: %d", a.code)
+	}
+	inLine(t, h, 0)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.lines) != 0 {
+		t.Errorf("%d lines left with no one in them", len(h.lines))
+	}
+}
+
+func TestWaitWithoutChange(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	h.waitFor = 20 * time.Millisecond
+	call(h, http.MethodPost, "/api/sync/push", solved(h, id))
+	if a := call(h, http.MethodPost, "/api/sync/wait", map[string]any{"id": id, "rev": 1}); a.code != http.StatusNoContent {
+		t.Errorf("no change: %d", a.code)
+	}
+}
+
+// Only so many devices wait, of one chain and overall; one that leaves makes room.
+func TestWaitLimits(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	site := httptest.NewServer(h)
+	defer site.Close()
+	defer close(h.closing)
+	call(h, http.MethodPost, "/api/sync/push", solved(h, id))
+	call(h, http.MethodPost, "/api/sync/push", solved(h, other))
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	raw, _ := json.Marshal(map[string]any{"id": id, "rev": 1})
+	r, _ := http.NewRequestWithContext(ctx, http.MethodPost, site.URL+"/api/sync/wait", strings.NewReader(string(raw)))
+	go func() {
+		if resp, err := http.DefaultClient.Do(r); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	for range MaxWaitingPerChain - 1 {
+		waiting(t, site.URL, id, 1)
+	}
+	inLine(t, h, MaxWaitingPerChain)
+	if a := <-waiting(t, site.URL, id, 1); a.code != http.StatusTooManyRequests {
+		t.Errorf("one device too many: %d", a.code)
+	}
+	leave()
+	inLine(t, h, MaxWaitingPerChain-1)
+	waiting(t, site.URL, id, 1)
+	inLine(t, h, MaxWaitingPerChain)
+
+	h.mu.Lock()
+	h.waiting += MaxWaiting - MaxWaitingPerChain
+	h.mu.Unlock()
+	if a := <-waiting(t, site.URL, other, 1); a.code != http.StatusTooManyRequests {
+		t.Errorf("one device too many of all chains: %d", a.code)
+	}
+	// It can still ask whether it missed a change.
+	if a := <-waiting(t, site.URL, other, 0); a.code != http.StatusOK {
+		t.Errorf("behind, when full: %d", a.code)
+	}
+}
+
+// One chain changed over and over is refused, and leaves the others their share.
+func TestChangeLimit(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	call(h, http.MethodPost, "/api/sync/push", solved(h, id))
+	call(h, http.MethodPost, "/api/sync/push", solved(h, other))
+	rev := 1
+	for range 1000 {
+		if call(h, http.MethodPost, "/api/sync/push", map[string]any{"id": id, "rev": rev, "data": blob}).code == http.StatusOK {
+			rev++
+		}
+	}
+	if rev-1 != 30 {
+		t.Errorf("%d changes at once, want the burst of 30", rev-1)
+	}
+	if a := call(h, http.MethodPost, "/api/sync/push", map[string]any{"id": other, "rev": 1, "data": blob}); a.code != http.StatusOK {
+		t.Errorf("another chain's change: %d", a.code)
+	}
+	now = now.Add(4 * time.Second)
+	if a := call(h, http.MethodPost, "/api/sync/push", map[string]any{"id": id, "rev": rev, "data": blob}); a.code != http.StatusOK {
+		t.Errorf("a few seconds later: %d", a.code)
+	}
+}
+
 // Opened hears of each chain once a day, on its first pull or push, and whether it is new.
 func TestOpened(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC)
@@ -218,5 +379,42 @@ func TestPathOnlyOfIDs(t *testing.T) {
 	}
 	if _, err := h.path(strings.Repeat("a", 32)); err != nil {
 		t.Error(err)
+	}
+}
+
+// Asking for chains that don't exist takes nothing from what all chains share.
+func TestUnknownChainsTakeNothing(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 30, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	if a := call(h, http.MethodPost, "/api/sync/push", solved(h, id)); a.code != http.StatusOK {
+		t.Fatalf("new chain: %d", a.code)
+	}
+	for range 1000 {
+		for path, body := range map[string]map[string]any{
+			"pull": {"id": other}, "wait": {"id": other, "rev": 1}, "push": {"id": other, "rev": 1, "data": blob},
+		} {
+			if a := call(h, http.MethodPost, "/api/sync/"+path, body); a.code != http.StatusNotFound {
+				t.Fatalf("%s of no chain: %d", path, a.code)
+			}
+		}
+	}
+	if a := call(h, http.MethodPost, "/api/sync/pull", map[string]any{"id": id}); a.code != http.StatusOK {
+		t.Errorf("pull after many of unknown chains: %d", a.code)
+	}
+}
+
+// What a crash left of a half-written chain is deleted.
+func TestLeftovers(t *testing.T) {
+	dir := t.TempDir()
+	left := filepath.Join(dir, ".push-123")
+	if err := os.WriteFile(left, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h, err := Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) || h.Count() != 0 {
+		t.Errorf("leftover: %v, count %d", err, h.Count())
 	}
 }

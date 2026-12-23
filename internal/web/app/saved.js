@@ -422,14 +422,10 @@ function showSavedDayNotice() {
 // save there): this page's, unless sw.js saved a newer one since the page opened (a deploy,
 // see checkSaved).
 let savedVersion = versionOf(document);
-// Saved for offline use: the days offered over the next two weeks (from today, SAVED_DAYS), not
-// those further ahead, so a visit doesn't download three weeks of photos.
-const SAVED_DAYS = 14;
+// Saved for offline use: every day offered, and this week's days that have passed, for the week
+// of a canteen (see week.js).
 function saveDays() {
-  const today = zurichDate();
-  const end = new Date(`${today}T12:00:00Z`);
-  end.setUTCDate(end.getUTCDate() + SAVED_DAYS);
-  const last = end.toISOString().slice(0, 10); // not included
-  const days = dayLinks.map(dayOf).filter((day) => day >= today && day < last);
-  navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage({ save: days, version: savedVersion }));
+  const days = dayLinks.map(dayOf).filter((day) => day >= zurichDate());
+  const message = { save: days, past: weekDaysPassed(), version: savedVersion };
+  navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage(message));
 }

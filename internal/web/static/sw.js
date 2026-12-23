@@ -1,11 +1,12 @@
-// The service worker: keeps the menus of the days the site offers over the next two weeks (see
-// saveDays in app.js) in this browser, so the site opens and works without a connection (on a
+// The service worker: keeps the menus of all the days the site offers, up to three weeks (see
+// saveDays in app.js), in this browser, so the site opens and works without a connection (on a
 // train, in a basement canteen).
 //
 // While online, app.js sends it the days the picker offers, and it saves, in this order:
-//   1. the pages and the CSS, JavaScript and fonts (a few hundred KB, a second or two),
+//   1. the pages and the CSS, JavaScript and fonts (a few hundred KB, a second or two), then the
+//      pages of this week's days that have passed (for the week of a canteen, see week.js),
 //   2. the small photos (about 8 KB each, a few MB in all),
-//   3. the large photos (about 75 KB each, some 30 MB in all), one at a time and at low priority.
+//   3. the large photos (about 75 KB each, some 40 MB in all), one at a time and at low priority.
 // Each step goes from the closest day to the latest. Whenever the visitor opens a dish, saving
 // pauses for a moment, so its photo has the connection to itself and the dish opens smoothly.
 // Phones stop service workers soon after the browser goes to the background, so the important
@@ -13,7 +14,7 @@
 // only when its menus changed (see latestHashes); photos never change, so only new ones are
 // fetched.
 //
-// Pages live in one cache, photos in another. A photo is kept as long as a saved page shows it,
+// Pages live in one cache, those of days that have passed in one of their own, photos in another. A photo is kept as long as a saved page shows it,
 // so a day's photos go once the day has passed or the site no longer offers it.
 //
 // Opening the site, this worker asks the server first whether the saved page is current, and
@@ -28,6 +29,7 @@
 
 const HOUR = 60 * 60 * 1000;
 const PAGES = 'mp-pages';
+const PAST = 'mp-past';
 const PHOTOS = 'mp-photos';
 const STATIC_PREFIX = 'mp-static-'; // + the static files' version, see staticVersion in static.go
 
@@ -56,8 +58,9 @@ function today() {
 }
 // The server's protective headers (see securityHeaders in server.go), kept with a saved page so
 // it is just as protected offline.
-const SECURITY_HEADERS = ['Content-Security-Policy', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy'];
+const SECURITY_HEADERS = ['Content-Security-Policy', 'X-Content-Type-Options', 'Referrer-Policy', 'Permissions-Policy', 'Cross-Origin-Opener-Policy'];
 const pageURL = (day) => new URL(`/?day=${day}`, self.location).href;
+const pastURL = (day) => `${pageURL(day)}&past=1`;
 const dayOf = (url) => new URL(url).searchParams.get('day');
 // Large photos are named -large plus a number (see LargeSuffix in photos.go).
 const photosOn = (html) => (html.match(/\/photos\/[0-9a-f]+(?:-large\d*)?\.jpg/g) || [])
@@ -197,14 +200,16 @@ self.addEventListener('message', (e) => {
   const days = e.data?.save;
   if (!Array.isArray(days) || !days.every(isDay)) return;
   const version = /^[0-9a-f]+$/.test(e.data.version) ? e.data.version : undefined;
-  saving = saving.then(() => save([...days].sort(), version)).catch(() => { /* offline or flaky: next time */ });
+  const past = Array.isArray(e.data.past) ? e.data.past.filter(isDay) : [];
+  saving = saving.then(() => save([...days].sort(), past.sort().reverse(), version)).catch(() => { /* offline or flaky: next time */ });
   e.waitUntil(saving);
 });
 
-// save saves the pages of days, then their photos, each from the first day to the last. version
+// save saves the pages of days, then those of the days in past, then the photos, each from the
+// day closest to today to the furthest. version
 // is that of the static files the page asking knows to be current: its own, or a newer one
 // refreshPage saved since it opened (see savedVersion in app.js).
-async function save(days, version) {
+async function save(days, past, version) {
   if (isOffline()) return;
   const pages = await caches.open(PAGES);
   const latest = await latestHashes();
@@ -218,6 +223,7 @@ async function save(days, version) {
   }
   await removePages(days);
   await pruneStatic();
+  await savePast(past);
   const { photos, wanted, have } = await prunePhotos();
   const missing = [...wanted].filter((url) => !have.has(url));
   await inParallel(missing.filter((url) => !url.includes('-large')), 4, (url) => savePhoto(photos, url));
@@ -238,6 +244,30 @@ async function savePage(pages, day, force = false, latest = null) {
   // A redirect means the day has passed.
   if (!response.ok || response.redirected) return;
   await storePage(pages, day, response);
+}
+
+// savePast saves the pages of the days that have passed, as past=1 shows them, and deletes those of
+// other days (last week's). Their menus don't change any more, so each is fetched once. That a day
+// had no menus (404) is saved too, so the week knows it offline.
+async function savePast(days) {
+  const cache = await caches.open(PAST);
+  for (const request of await cache.keys()) {
+    if (!days.includes(dayOf(request.url))) await cache.delete(request);
+  }
+  for (const day of days) {
+    if (await cache.match(pastURL(day))) continue;
+    const response = await fromServer(pastURL(day), { cache: 'no-store', signal: AbortSignal.timeout(SAVE_WAIT) });
+    if (response.redirected || !(response.ok || response.status === 404)) continue;
+    await cache.put(pastURL(day), new Response(await response.text(), { status: response.status, headers: pageHeaders(response.headers) }));
+  }
+}
+
+// pastPage answers with the saved page of a day that has passed, or else from the network.
+async function pastPage(request) {
+  const saved = await (await caches.open(PAST)).match(request.url);
+  if (saved) return saved;
+  if (isOffline()) return Response.error();
+  return fromServer(request, { signal: AbortSignal.timeout(SAVE_WAIT) }).catch(() => Response.error());
 }
 
 // storePage saves a page fetched from the server, as saved at the time given, and returns its
@@ -482,6 +512,8 @@ self.addEventListener('fetch', (e) => {
   // Pages: opened, or fetched by app.js to switch days in place (see switchDay).
   if (url.pathname === '/' && (e.request.mode === 'navigate' || e.request.headers.get('X-Mensaplan-Page') === '1')) {
     e.respondWith(page(e, url));
+  } else if (url.pathname === '/' && url.searchParams.get('past') === '1') {
+    e.respondWith(pastPage(e.request));
   } else if (url.pathname.startsWith('/photos/')) {
     e.respondWith(photo(e.request));
   } else if (url.pathname.startsWith('/static/')) {

@@ -5,7 +5,11 @@ What protects the site, its server and its visitors. To report a vulnerability, 
 
 - **Strict content security policy.** The page loads scripts, styles, fonts and images only from
   its own origin, plus the script of Cloudflare Web Analytics (cookieless page-view counts). This
-  blocks injected scripts and any other third-party code.
+  blocks injected scripts and any other third-party code. Pages can't be framed, send forms or
+  hold plugins, and no other site keeps a hold of their window.
+- **No analytics where a secret is.** A page opened by a sync chain's link doesn't load the
+  analytics script. The secret leaves the address bar at once, but browsers go on telling every
+  script of a page the address it was opened with.
 - **Escaped output.** Menu texts come from other websites and are always HTML-escaped by Go's
   templates, so a dish name can't inject markup.
 - **No cookies, no readable settings on the server.** The page is the same for everyone; the
@@ -20,7 +24,16 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   months is deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
   the ID is known only to the chain's devices. A new chain costs a puzzle (as usage reports do),
   at most 30 are made at once and then one every 5 seconds, a chain holds at most 12 KB and there
-  are at most 20,000, so the disk can't be filled.
+  are at most 20,000, so the disk can't be filled. Asking for chains that don't exist takes
+  nothing from the limits that all chains share.
+- **Waiting for changes is limited.** A device with the page in view keeps one request open, which
+  the server answers when another device changes the chain. Such a request costs an open
+  connection and no work. At most 500 wait at a time, and 10 of one chain, well below the
+  connections the containers may have (2048 each); a chain that doesn't exist can't be waited for,
+  and making one costs a puzzle. A device refused asks again after a few seconds, then ever more
+  rarely, up to every 5 minutes or so. One chain can be changed 30 times at once and then every
+  2 seconds, so it can't use up what all chains share. Who waits for which chain is known only in
+  memory, while they wait.
 - **Anonymous statistics only** (with `STATS=on`). `POST /api/stats` takes a report of at most
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's
   own pages, and at most 10 a second overall. Counts (how often a week was opened since the last
@@ -59,7 +72,8 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   login are logged at most once a minute.
 - **No accounts, no personal data.** Nothing on the server can be changed from outside:
   refreshes run on the timer, when started on the admin page, or once when a photo on the menus
-  turns out to be deleted at its source. Responses from the sources are size-limited. The logs leave
+  turns out to be deleted at its source. Responses from the sources are size-limited, and so is
+  the work that FOOD2050's page data, whose parts refer to each other, can cause. The logs leave
   out visitors' addresses and all request headers, so nothing personal is stored. The same goes
   for the saved warnings and errors (`data/logs/`) and for `data/monitor.json`:
   requests are counted by kind of route, status and duration only. Sync chains (`data/sync/`)

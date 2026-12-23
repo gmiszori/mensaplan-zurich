@@ -1,10 +1,12 @@
-// Tips for new visitors (tips.js): the welcome card, the favourite canteens line, the card to
-// add the site to the home screen.
+// Tips for new visitors (tips.js): the card to add the site to the home screen, the welcome card,
+// the favourite canteens line.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DESKTOP, PHONE, inEachBrowser, launch, zurichAt } from './helpers.mjs';
 
 const IPHONE = { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1' };
+const IPHONE_CHROME = { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.0.0 Mobile/15E148 Safari/604.1' };
+const ANDROID = { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36' };
 const ready = (page) => page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
 const store = (page, items) => page.addInitScript((i) => {
   if (sessionStorage.getItem('seeded')) return;
@@ -56,15 +58,10 @@ inEachBrowser((t) => {
         await ready(s.page);
         assert.equal(await visible(s.page, '#tip-welcome'), false, key);
         assert.deepEqual((await tips(s.page)).done, ['welcome', 'fav'], key);
-        // On the third day the phone is offered the home screen; there's no favourites line.
-        await s.page.evaluate(() => {
-          const t = JSON.parse(localStorage.getItem('mp-tips'));
-          localStorage.setItem('mp-tips', JSON.stringify({ ...t, days: 5, last: '2000-01-01' }));
-        });
-        await s.page.reload();
-        await ready(s.page);
+        // The phone is offered the home screen; nothing comes after it, nor a favourites line.
         assert.equal(await visible(s.page, '#tip-install'), true, key);
         await s.page.click('#tip-install [data-tip-close]');
+        assert.equal(await visible(s.page, '#tip-welcome'), false, key);
         await s.page.locator('.canteen:not([hidden]) .dish:not([hidden]) summary').first().click();
         await s.page.waitForTimeout(800);
         assert.equal(await s.page.locator('.tip-fav').count(), 0, key);
@@ -94,7 +91,7 @@ inEachBrowser((t) => {
       // Done closes it for good.
       await s.page.evaluate(() => {
         const t = JSON.parse(localStorage.getItem('mp-tips'));
-        localStorage.setItem('mp-tips', JSON.stringify({ ...t, last: '2000-01-01', shown: '2000-01-01' }));
+        localStorage.setItem('mp-tips', JSON.stringify({ ...t, shown: '2000-01-01' }));
       });
       await s.page.reload();
       await ready(s.page);
@@ -120,7 +117,7 @@ inEachBrowser((t) => {
       assert.equal(await visible(s.page, '#tip-welcome'), false, 'again the same day');
       await s.page.evaluate(() => {
         const t = JSON.parse(localStorage.getItem('mp-tips'));
-        localStorage.setItem('mp-tips', JSON.stringify({ ...t, last: '2000-01-01', shown: '2000-01-01' }));
+        localStorage.setItem('mp-tips', JSON.stringify({ ...t, shown: '2000-01-01' }));
       });
       await s.page.reload();
       await ready(s.page);
@@ -182,7 +179,7 @@ inEachBrowser((t) => {
     const s = await launch(t);
     await s.context.clock.setFixedTime(zurichAt('10:00')); // lunch shown
     try {
-      await store(s.page, { mp: { v: 2 }, 'mp-tips': { days: 1, last: '2000-01-01', done: ['welcome'], shown: '2000-01-01', which: 'welcome' } });
+      await store(s.page, { mp: { v: 2 }, 'mp-tips': { done: ['welcome'], shown: '2000-01-01', which: 'welcome' } });
       await s.page.goto(`${t.site.url}/`);
       await ready(s.page);
       await s.page.locator('.canteen:not([hidden])').first().locator('.tip-fav').waitFor();
@@ -195,26 +192,55 @@ inEachBrowser((t) => {
     }
   });
 
-  test('on the third day, a phone is offered the home screen before favourites, which wait a day', async () => {
+  test('from the first visit, a phone is offered the home screen, and welcomed once that is closed', async () => {
     const s = await launch(t, IPHONE);
-    await s.context.clock.setFixedTime(zurichAt('10:00')); // lunch shown
     try {
-      await store(s.page, { mp: { v: 2 }, 'mp-tips': { days: 2, last: '2000-01-01', done: ['welcome'], shown: '2000-01-01', which: 'welcome' } });
       await s.page.goto(`${t.site.url}/`);
       await ready(s.page);
       assert.equal(await visible(s.page, '#tip-install'), true);
-      assert.equal(await s.page.locator('.tip-fav').count(), 0);
-      await s.page.click('#tip-install [data-tip-close]');
+      assert.equal(await visible(s.page, '#tip-welcome'), false, 'nothing to choose before it is on the home screen');
+      assert.match(await s.page.locator('#tip-install .tip-text').filter({ visible: true }).innerText(), /Safari deletes everything you save here .* after 7 days/);
+      // "Later": nothing more today, and the same card the next day.
+      await s.page.click('#tip-install [data-tip-later]');
+      await s.page.reload();
+      await ready(s.page);
+      assert.equal(await visible(s.page, '#tip-install'), false, 'again the same day');
+      assert.equal(await visible(s.page, '#tip-welcome'), false);
       await s.page.evaluate(() => {
         const t = JSON.parse(localStorage.getItem('mp-tips'));
-        localStorage.setItem('mp-tips', JSON.stringify({ ...t, last: '2000-01-01', shown: '2000-01-01' }));
+        localStorage.setItem('mp-tips', JSON.stringify({ ...t, shown: '2000-01-01' }));
       });
       await s.page.reload();
       await ready(s.page);
-      await s.page.locator('.tip-fav').waitFor();
+      assert.equal(await visible(s.page, '#tip-install'), true, 'not again the next day');
+      // Closed for good: the visitor stays in the browser, and chooses what to see there.
+      await s.page.click('#tip-install [data-tip-close]');
+      assert.equal(await visible(s.page, '#tip-install'), false);
+      assert.equal(await visible(s.page, '#tip-welcome'), true);
+      await s.page.reload();
+      await ready(s.page);
+      assert.equal(await visible(s.page, '#tip-install'), false);
+      assert.equal(await visible(s.page, '#tip-welcome'), true);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
+    }
+  });
+
+  test('a new visitor on a phone is not told what is new', async () => {
+    await t.site.mode('release=1');
+    const s = await launch(t, IPHONE);
+    try {
+      await s.page.goto(`${t.site.url}/`);
+      await ready(s.page);
+      await s.page.waitForTimeout(300);
+      assert.equal(await visible(s.page, '#tip-install'), true);
+      assert.equal(await s.page.$eval('#news', (d) => d.open), false);
+      assert.equal(await s.page.evaluate(() => localStorage.getItem('mp-news')), '999.0.0');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+      await t.site.mode();
     }
   });
 
@@ -226,7 +252,7 @@ inEachBrowser((t) => {
         await ready(s.page);
         return s.page.locator('.canteen').first().getAttribute('data-id');
       })();
-      await store(s.page, { mp: { v: 2, fav: [id] }, 'mp-tips': { days: 1, last: '2000-01-01', done: ['welcome'], shown: '2000-01-01', which: 'welcome' } });
+      await store(s.page, { mp: { v: 2, fav: [id] }, 'mp-tips': { done: ['welcome'], shown: '2000-01-01', which: 'welcome' } });
       await s.page.reload();
       await ready(s.page);
       await s.page.waitForTimeout(500);
@@ -237,19 +263,22 @@ inEachBrowser((t) => {
     }
   });
 
-  test('on the third day, a phone is offered to add the site to the home screen', async () => {
-    for (const [options, shown] of [[IPHONE, true], [DESKTOP, false]]) {
+  test('a phone is offered to add the site to the home screen, a computer is not', async () => {
+    for (const [options, shown] of [[IPHONE, true], [IPHONE_CHROME, true], [ANDROID, true], [DESKTOP, false]]) {
       const s = await launch(t, options);
       await s.context.clock.setFixedTime(zurichAt('10:00')); // lunch shown
       try {
-        await store(s.page, { mp: { v: 2 }, 'mp-tips': { days: 2, last: '2000-01-01', done: ['welcome', 'fav'], shown: '', which: '' } });
+        await store(s.page, { mp: { v: 2 }, 'mp-tips': { done: ['welcome', 'fav'], shown: '', which: '' } });
         await s.page.goto(`${t.site.url}/`);
         await ready(s.page);
-        assert.equal((await tips(s.page)).days, 3);
         assert.equal(await visible(s.page, '#tip-install'), shown);
         // A computer can't add the site to a home screen: that tip is done for good.
         assert.equal((await tips(s.page)).done.includes('install'), !shown);
         if (!shown) continue;
+        // Every browser on an iPhone deletes what a site saved after 7 days; Android's don't.
+        const why = await s.page.locator('#tip-install .tip-text').filter({ visible: true }).innerText();
+        const want = new Map([[IPHONE, /^Safari deletes .* 7 days/], [IPHONE_CHROME, /^Your browser deletes .* 7 days/], [ANDROID, /^Add it to your home screen/]]);
+        assert.match(why, want.get(options));
         // Where the browser can install the site itself (Chromium), the button opens its
         // own dialog; elsewhere the sheet that shows how. Which, is read as it's clicked: Chromium
         // may say it can install only after the page is ready.

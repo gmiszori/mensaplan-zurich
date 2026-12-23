@@ -75,18 +75,12 @@ const fitsSettings = (dish) => !allergenHidden(dish) && dietMatches(dish.diet) &
 const dishesOf = (list) => list.querySelectorAll(':scope > .dish');
 
 // Current time in Zurich as "HH:MM", whatever the visitor's time zone.
-function zurichClock() {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).format(new Date());
-}
+const zurichClock = () => clockFormat.format(new Date());
 
 // The date of a time (a Date or milliseconds) in Zurich as "YYYY-MM-DD", like the server's
 // dates and ISO 8601.
 function isoDate(time) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en', {
-    timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit',
-  }).formatToParts(time).map((p) => [p.type, p.value]));
+  const parts = Object.fromEntries(dateFormat.formatToParts(time).map((p) => [p.type, p.value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
@@ -132,8 +126,8 @@ function notice(id, key, count) {
 }
 
 // showNotServing lists, after all the canteens, those on the visitor's campuses that serve
-// nothing at the meal shown, though they do on another day (see idleView in page.go), favourites
-// first. Not while searching: they have nothing to find.
+// nothing at the meal shown, though they usually do on that weekday (see idleView in page.go),
+// favourites first. Not while searching: they have nothing to find.
 function showNotServing() {
   const box = document.getElementById('not-serving');
   if (!box) return;

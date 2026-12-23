@@ -1,31 +1,35 @@
 // ---------- tips for new visitors ----------
 //
 // Three tips, each shown until dismissed and then never again:
-//   - welcome: on the first visit, a card above the menus to choose the diet and campuses,
-//     the settings that change the most (the same as in the settings sheet);
+//   - install: on a phone or tablet, from the first visit on, a card to add the site to the home
+//     screen (not where it runs from there already). It goes before the others: Safari, and
+//     every other browser on an iPhone or iPad (they share its engine and its tracking
+//     prevention), deletes what a site saved after 7 days without a visit, but not what an app
+//     on the home screen saved. And such an app starts empty, as it doesn't share what the
+//     browser saved, so what was chosen there before would have to be chosen again;
+//   - welcome: on the first visit (on a phone, once the card above is closed, or in the app), a
+//     card above the menus to choose the diet and campuses, the settings that change the most
+//     (the same as in the settings sheet);
 //   - fav: a callout under a canteen's name, pointing at its star: favourite canteens come
 //     first (not if there is a favourite already); once, dismissed or not. On the welcome's
 //     day, it grows in when a dish is opened, in that dish's canteen, but only where nothing
 //     has to move for it: the canteen's name below the top bar (which may come back), and the
 //     dish still on screen once the tip has pushed it down; the page never scrolls for it.
-//     Otherwise, on a later day, it shows under the first canteen as the page opens;
-//   - install: on a phone, on the third day the site is opened, a card to add it to the home
-//     screen (not where it runs from there already). It goes before the favourites' tip,
-//     which then waits a day. Not on a day another tip was shown.
+//     Otherwise, on a later day, it shows under the first canteen as the page opens.
+// But for the welcome after the install card, only one shows a day.
 // On a computer, the welcome shows in a window in the middle of the screen, over the menus;
 // Escape and a click outside it are "Later". Not on a page opened for a shared dish: the dish
 // comes first.
 // "Later" hides a card until the next day, when it shows again; its close button and its own
 // button dismiss it for good.
-// What was shown is kept in this browser only, in localStorage "mp-tips": the days the site
-// was opened on (days, the last one: last), the tips dismissed (done), and the day the last tip
-// was shown and which (shown, which; which is "" after "Later"). A visitor from before the tips
-// existed (one with settings, a sync chain or a usage report sent in this browser) isn't
-// welcomed or told about favourites, but may still be offered the home screen. That one is done for good where the
-// site runs from the home screen already, or can't be added to it (not a phone).
+// What was shown is kept in this browser only, in localStorage "mp-tips": the tips dismissed
+// (done), and the day the last tip was shown and which (shown, which; which is "" after
+// "Later"). A visitor from before the tips existed (one with settings, a sync chain or a usage
+// report sent in this browser) isn't welcomed or told about favourites, but may still be offered
+// the home screen. That one is done for good where the site runs from the home screen already,
+// or can't be added to it (not a phone or tablet).
 
 const TIPS_KEY = 'mp-tips';
-const INSTALL_DAY = 3;
 const welcomeTip = document.getElementById('tip-welcome');
 const installTip = document.getElementById('tip-install');
 const tipWindow = document.getElementById('tip-window');
@@ -35,15 +39,10 @@ const tips = (() => {
   let t = null;
   try { t = JSON.parse(localStorage.getItem(TIPS_KEY)); } catch { /* none */ }
   if (!t || !Array.isArray(t.done)) {
-    t = { days: 0, last: '', done: [], shown: '', which: '' };
+    t = { done: [], shown: '', which: '' };
     if (['mp', 'mp-sync', 'mp-stats'].some((key) => localStorage.getItem(key) !== null)) {
       t.done.push('welcome', 'fav'); // a visitor from before
     }
-  }
-  const today = zurichDate();
-  if (t.last !== today) {
-    t.days += 1;
-    t.last = today;
   }
   return t;
 })();
@@ -184,6 +183,11 @@ grid.addEventListener('click', (e) => {
 // ---- installing ----
 
 function showInstallTip() {
+  // Every browser on an iPhone or iPad deletes what a site saved (see above); the card names
+  // Safari only in Safari. Android's don't, so there it only says what else the app is good for.
+  const inSafari = / Version\/.* Safari\//.test(navigator.userAgent) && !/(OPT|DuckDuckGo|Ddg|YaBrowser)\//.test(navigator.userAgent);
+  const browser = !isIOS ? 'android' : inSafari ? 'safari' : 'ios';
+  for (const text of installTip.querySelectorAll('[data-browser]')) text.hidden = text.dataset.browser !== browser;
   installTip.querySelector('[data-guide]').hidden = installPrompt !== null;
   installTip.querySelector('[data-prompt]').hidden = installPrompt === null;
 }
@@ -195,22 +199,30 @@ installTip.addEventListener('click', (e) => {
     return;
   }
   if (e.target.closest('[data-tip-later]')) laterTip(installTip);
-  else if (e.target.closest('[data-tip-close]')) dismissTip('install', installTip);
+  else if (e.target.closest('[data-tip-close]')) {
+    // It stays in the browser, then: a new visitor chooses what to see here.
+    dismissTip('install', installTip);
+    if (!tipDone('welcome')) welcomeToday();
+  }
 });
 window.addEventListener('appinstalled', () => dismissTip('install', installTip));
 window.addEventListener('beforeinstallprompt', showInstallTip);
 
+function welcomeToday() {
+  showWelcome();
+  shownTip('welcome');
+  favTipOnDish = true;
+}
+
 // Shows the tip of the day, if there is one: called once the page is set up.
 function showTips() {
   saveTips();
-  if (tipAllowed('welcome')) {
-    showWelcome();
-    shownTip('welcome');
-    favTipOnDish = true;
-  } else if (tipAllowed('install') && tips.days >= INSTALL_DAY && (isIOS || isAndroid) && !runsAsApp) {
+  if (tipAllowed('install')) {
     showInstallTip();
     installTip.hidden = false;
     shownTip('install');
+  } else if (tipAllowed('welcome')) {
+    welcomeToday();
   } else if (tipAllowed('fav') && settings.fav.length === 0) {
     const card = cards.find((c) => !c.hidden);
     if (card) {

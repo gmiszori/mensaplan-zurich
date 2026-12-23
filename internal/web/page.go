@@ -44,7 +44,7 @@ type pageData struct {
 	Campuses  []option
 	Allergens []option
 	Canteens  []canteenView
-	Idle      []idleView    // the canteens without lunch or dinner that day, listed after the others
+	Idle      []idleView    // the canteens without the lunch or dinner they usually have that weekday, listed after the others
 	Footer    template.HTML // where the menus come from
 	Updated   template.HTML // when they were last refreshed
 	JSTexts   string        // every interface text in both languages and every mode, as JSON, for app.js
@@ -154,10 +154,10 @@ type canteenView struct {
 	Meals                                []mealView // lunch, then dinner
 }
 
-// idleView is a canteen that serves no lunch or no dinner on the day, though it does on another
-// of the days offered: app.js lists it after the others while that meal is shown (see
-// showNotServing). One that never serves a meal on those days isn't listed for it: it may be
-// closed for the semester, or never open in the evening.
+// idleView is a canteen that serves no lunch or no dinner on the day, though it usually does on
+// that weekday (see usualMeals): app.js lists it after the others while that meal is shown (see
+// showNotServing). One that never serves a meal on, say, Saturdays isn't listed for it on a
+// Saturday: that is no news.
 type idleView struct {
 	ID, Name, Campus, CampusName, MapURL string
 	Order                                int    // position in the catalog
@@ -245,19 +245,15 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 		p.Allergens = append(p.Allergens, option{ID: a, Name: both(allergenNames["en"][a], allergenNames["de"][a])})
 	}
 
-	// The meals each canteen serves on any day offered (or the past day shown), and when it
-	// first opens on a day after the one shown: what the label of a canteen closed for the
-	// day says (see status.js).
-	served := map[string]map[string]bool{}
+	// When each canteen first opens on a day after the one shown: what the label of a canteen
+	// closed for the day says (see status.js).
 	next := map[string]string{}
-	for _, d := range append(slices.Clone(dates), date) { // dates are in order
+	for _, d := range dates { // in order
+		if d <= date {
+			continue
+		}
 		for id, m := range s.Store.On(d) {
-			if served[id] == nil {
-				served[id] = map[string]bool{}
-			}
-			served[id]["lunch"] = served[id]["lunch"] || len(m.Lunch.Dishes) > 0
-			served[id]["dinner"] = served[id]["dinner"] || len(m.Dinner.Dishes) > 0
-			if d <= date || next[id] != "" {
+			if next[id] != "" {
 				continue
 			}
 			for _, meal := range []menu.Meal{m.Lunch, m.Dinner} {
@@ -271,6 +267,7 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 
 	// One view per canteen, in catalog order; app.js puts the visitor's favourites first.
 	seen := s.servedBefore(date)
+	usual := s.usualMeals(day)
 	menus := s.Store.On(date)
 	hasDinner := false
 	for i, c := range s.Catalog.Canteens {
@@ -282,7 +279,7 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 		for _, m := range v.Meals {
 			if len(m.Dishes) > 0 {
 				serves = append(serves, m.Kind)
-			} else if served[c.ID][m.Kind] {
+			} else if u := usual[c.ID]; m.Kind == "lunch" && u.Lunch || m.Kind == "dinner" && u.Dinner {
 				missing = append(missing, m.Kind)
 			}
 		}
@@ -360,8 +357,8 @@ var jsTexts = sync.OnceValue(func() string {
 })
 
 // offered lists the days the picker offers: those with menus from today on, as far as the
-// refresher fetches (this week and the two after it, see refresh.weeks). sw.js saves the first
-// two weeks of them for offline use (see saveDays in app.js).
+// refresher fetches (this week and the two after it, see refresh.weeks). sw.js saves all of
+// them for offline use (see saveDays in app.js).
 func (s *Server) offered(today string) []string {
 	var dates []string
 	for _, d := range s.Store.Dates() {
@@ -522,6 +519,40 @@ func dietIcon(diet string) template.HTML {
 		return template.HTML(icon("", en))
 	}
 	return template.HTML(icon("en", en) + icon("de", de))
+}
+
+// UsualWeeks is how many weeks back usualMeals looks: far enough to know the usual meals also
+// after a short break, but not to go on listing a canteen that closed for the semester.
+const UsualWeeks = 4
+
+// usualMeals says which meals each canteen serves on the weekday of day, going by the same
+// weekday of the weeks around it: those ahead that the store has, and the last UsualWeeks,
+// from the store and the archive (History). The day itself doesn't count.
+func (s *Server) usualMeals(day time.Time) map[string]archive.Meals {
+	usual := map[string]archive.Meals{}
+	add := func(canteen string, m archive.Meals) {
+		u := usual[canteen]
+		usual[canteen] = archive.Meals{Lunch: u.Lunch || m.Lunch, Dinner: u.Dinner || m.Dinner}
+	}
+	first, date := day.AddDate(0, 0, -7*UsualWeeks).Format(time.DateOnly), day.Format(time.DateOnly)
+	for _, d := range s.Store.Dates() {
+		other, err := time.Parse(time.DateOnly, d)
+		if err != nil || d < first || d == date || other.Weekday() != day.Weekday() {
+			continue
+		}
+		for id, m := range s.Store.On(d) {
+			add(id, archive.Meals{Lunch: len(m.Lunch.Dishes) > 0, Dinner: len(m.Dinner.Dishes) > 0})
+		}
+	}
+	if s.History != nil {
+		for week := 1; week <= UsualWeeks; week++ {
+			d := day.AddDate(0, 0, -7*week).Format(time.DateOnly)
+			for _, c := range s.Catalog.Canteens {
+				add(c.ID, s.History.Served(c.ID, d))
+			}
+		}
+	}
+	return usual
 }
 
 // NewAfter is how long a canteen's menus must be known before its dishes can be marked new:

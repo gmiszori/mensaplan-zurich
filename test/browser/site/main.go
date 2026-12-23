@@ -63,6 +63,7 @@ import (
 	"time"
 
 	"mensaplan/internal/admin"
+	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/chains"
@@ -125,8 +126,12 @@ func main() {
 	}
 	// The Informatiker mode's photos, as on the real site.
 	photoHandler.ASCII = ascii.Draw
+	past, err := lastWeek(filepath.Join(dir, "archive"), cat, zone)
+	if err != nil {
+		log.Fatal(err)
+	}
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: Release,
+		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: Release, History: past,
 		Photos: photoHandler, StaleAfter: 6 * time.Hour,
 	}
 	if err := writeHistory(filepath.Join(dir, "monitor.json"), zone); err != nil {
@@ -303,8 +308,10 @@ func fill(store *menu.Store, cat *catalog.Catalog, zone *time.Location, photoSou
 		}
 		store.Replace(canteen.ID, from, to, days)
 	}
-	// A fifth canteen serves only on the last day, so it is listed under "No lunch" and "No
-	// dinner" on the others. The rest of the catalog never serves, and isn't.
+	// A fifth canteen serves only on the last day, but served every day the week before (see
+	// lastWeek), so it is listed under "No lunch" and "No dinner" on the others. The rest of the
+	// catalog never serves, and isn't; nor is a sixth, which last week served only on the weekday
+	// of the last day.
 	last := today.AddDate(0, 0, Days-1).Format(time.DateOnly)
 	dish := func(name string) menu.Dish {
 		return menu.Dish{Name: menu.Same(cat.Canteens[4].ID + " " + name), Diet: "vegan", Allergens: []string{"gluten"},
@@ -314,6 +321,25 @@ func fill(store *menu.Store, cat *catalog.Catalog, zone *time.Location, photoSou
 		Lunch:  menu.Meal{From: "11:00", To: "14:00", Dishes: []menu.Dish{dish("late lunch")}},
 		Dinner: menu.Meal{From: "17:00", To: "23:59", Dishes: []menu.Dish{dish("late dinner")}},
 	}})
+}
+
+// lastWeek is the archive with last week's menus: the fifth canteen served lunch and dinner every
+// day, the sixth only on the weekday of the last day offered.
+func lastWeek(dir string, cat *catalog.Catalog, zone *time.Location) (*archive.Archive, error) {
+	past := &archive.Archive{Dir: dir}
+	if err := past.Load(); err != nil {
+		return nil, err
+	}
+	meal := menu.Meal{From: "11:00", To: "14:00", Dishes: []menu.Dish{{Name: menu.Same("last week")}}}
+	days := map[string]map[string]menu.Day{}
+	for d := range Days {
+		date := time.Now().In(zone).AddDate(0, 0, d-7).Format(time.DateOnly)
+		days[date] = map[string]menu.Day{cat.Canteens[4].ID: {Lunch: meal, Dinner: meal}}
+		if d == Days-1 {
+			days[date][cat.Canteens[5].ID] = menu.Day{Lunch: meal, Dinner: meal}
+		}
+	}
+	return past, past.Save(days)
 }
 
 // controls answers the tests' own addresses (see the top of this file) and passes everything
@@ -454,8 +480,8 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.site.ServeHTTP(w, r)
 }
 
-// analytics is Cloudflare's analytics script in a page (see templates/page.html).
-var analytics = regexp.MustCompile(`<script[^>]*static\.cloudflareinsights\.com[^>]*></script>`)
+// analytics is what has a page load Cloudflare's analytics script (see start.js).
+var analytics = regexp.MustCompile(` data-analytics="[0-9a-f]+"`)
 
 // withoutAnalytics leaves Cloudflare's analytics script out of a page.
 func withoutAnalytics(page []byte) []byte {

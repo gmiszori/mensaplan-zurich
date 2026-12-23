@@ -18,6 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the whole history, to find the previous tag
+          persist-credentials: false # nothing here pushes
       # The VERSION file is what the running site reports, so it must match the tag.
       - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME" || (echo "VERSION is $(cat VERSION), tag is $GITHUB_REF_NAME" && exit 1)
       - name: Create the release

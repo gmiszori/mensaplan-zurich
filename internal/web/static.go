@@ -72,14 +72,26 @@ func launchImages(static fs.FS) []launchImage {
 }
 
 // cacheStatic lets browsers keep versioned links (?v=...) for a year, since their content
-// never changes, and anything else (fonts, the icon) for a day.
-func cacheStatic(h http.Handler) http.Handler {
+// never changes, and anything else (fonts, the icon) for a day. After that, a browser asks
+// whether its copy is still current (see tagged).
+func (s *Server) cacheStatic(h http.Handler) http.Handler {
+	h = s.tagged(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Has("v") {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "public, max-age=86400")
 		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// tagged marks what h serves with the static files' version (ETag), so that a browser that has it
+// already gets a short "not modified" instead of all of it again. Any deploy that changes a static
+// file changes the version, so an outdated copy never counts as current.
+func (s *Server) tagged(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("ETag", `"`+s.version+`"`)
 		h.ServeHTTP(w, r)
 	})
 }
