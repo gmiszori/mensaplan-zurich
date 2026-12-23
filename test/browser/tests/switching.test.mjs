@@ -3,6 +3,25 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { dishNames, inEachBrowser, launch, openSite, switchTo, waitFor } from './helpers.mjs';
 
+// The version of the static files the page shown uses.
+const versionShown = (page) => page.evaluate(() => new URL(document.querySelector('script[src*="/static/app.js"]').src).searchParams.get('v'));
+
+// savedWith waits until every day is saved with another version than old.
+const savedWith = (s, old) => waitFor(s.page, async ({ days, old }) => {
+  const pages = await caches.open('mp-pages');
+  for (const day of days) {
+    const html = await (await pages.match(new URL(`/?day=${day}`, location.href).href))?.text();
+    if (!html || html.includes(`app.js?v=${old}"`)) return false;
+  }
+  return true;
+}, { days: s.days, old }, { timeout: 20000, polling: 200 });
+
+// setVisible has the page go out of view ('hidden') or come back ('visible').
+const setVisible = (page, state) => page.evaluate((v) => {
+  Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+
 inEachBrowser((t) => {
   test('a saved day shows at once, without placeholders and without downloading it again', async () => {
     const s = await openSite(t);
@@ -360,6 +379,136 @@ inEachBrowser((t) => {
       const page = await s.reopen();
       await page.goto(`${t.site.url}/?day=${s.days[0]}`);
       assert.notEqual(await versionShown(page), old, 'the next start shows the old version');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('after a deploy, a new page that takes its time still opens, rather than the old version', async () => {
+    const s = await openSite(t);
+    try {
+      const old = await versionShown(s.page);
+      await t.site.mode('deployed=1&pagedelay=1800'); // longer than opening waits for new menus
+      await s.page.goto(`${t.site.url}/?day=${s.days[0]}`);
+      assert.notEqual(await versionShown(s.page), old, 'the old version opened');
+      // Without a deploy, new menus are not waited for that long: they come into the open page.
+      await t.site.mode('deployed=1');
+      await savedWith(s, old);
+      await t.site.change(s.days[0]);
+      await t.site.mode('deployed=1&pagedelay=1800');
+      await s.page.goto(`${t.site.url}/?day=${s.days[0]}`);
+      assert.ok(await s.page.evaluate(() => document.body.dataset.saved), 'waited for new menus');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('a page left open during a deploy opens the new version when the visitor comes back, unless they use it already', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      const old = await versionShown(page);
+      const away = async (minutes) => {
+        await setVisible(page, 'hidden');
+        await s.context.clock.setFixedTime(await page.evaluate(() => Date.now()) + minutes * 60000);
+        await setVisible(page, 'visible');
+      };
+      await page.evaluate(() => { window.samePage = true; });
+      await away(6);
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => window.samePage), true, 'loaded again without a new version');
+
+      // Tapped before the server answered: the page stays.
+      await t.site.mode('deployed=1&delay=700');
+      await away(6);
+      await page.click('#open-settings');
+      await page.waitForTimeout(1500);
+      assert.equal(await page.evaluate(() => window.samePage && document.getElementById('settings').open), true, 'loaded again under the visitor');
+      // A short while away changes nothing either; a longer one does.
+      await t.site.mode('deployed=1');
+      await away(1);
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => window.samePage), true, 'loaded again after a minute');
+      await away(6);
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+      assert.notEqual(await versionShown(page), old, 'still the old version');
+
+      // Not knowing of the deploy, and not used: the new version at once.
+      await t.site.mode();
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      assert.equal(await versionShown(page), old);
+      await page.evaluate(() => { window.samePage = true; });
+      await t.site.mode('deployed=1');
+      await away(6);
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+      assert.notEqual(await versionShown(page), old, 'the old version after coming back');
+      assert.equal(await page.evaluate(() => document.body.inert), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('a new version that comes with new menus never loads the page again under the visitor, only once they were away', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      const old = await versionShown(page);
+      await t.site.change(s.days[0]);
+      await t.site.mode('deployed=1&delay=1500'); // longer than opening waits for the server
+      await page.goto(`${t.site.url}/?day=${s.days[0]}`);
+      assert.ok(await page.evaluate(() => document.body.dataset.saved), 'not the saved copy');
+      await page.evaluate(() => { window.samePage = true; });
+      await page.click('#open-settings');
+      await t.site.mode('deployed=1');
+      await savedWith(s, old);
+      await page.waitForTimeout(1500); // time to load the page again
+      assert.equal(await page.evaluate(() => window.samePage && document.getElementById('settings').open), true, 'the page was loaded again');
+      assert.equal(await versionShown(page), old);
+
+      // Away for a minute: as the visitor left it. For longer: the new version.
+      const away = async (minutes) => {
+        await setVisible(page, 'hidden');
+        await s.context.clock.setFixedTime(Date.now() + minutes * 60000);
+        await setVisible(page, 'visible');
+      };
+      await away(1);
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => window.samePage), true, 'loaded again after a minute');
+      await away(10);
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+      assert.notEqual(await versionShown(page), old, 'still the old version');
+      assert.equal(await page.evaluate(() => document.body.inert), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('a page left open overnight can\'t be used while today\'s comes in its place', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      await page.evaluate(() => { window.samePage = true; });
+      await page.click('#open-settings');
+      await t.site.mode('delay=1500');
+      await setVisible(page, 'hidden');
+      await s.context.clock.setFixedTime(Date.now() + 24 * 3600 * 1000); // the next day, for the page
+      const state = await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+        document.dispatchEvent(new Event('visibilitychange'));
+        return { inert: document.body.inert, settings: document.getElementById('settings').open, placeholders: document.documentElement.matches('.loading.waiting') };
+      });
+      assert.deepEqual(state, { inert: true, settings: false, placeholders: true });
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+      assert.equal(await page.evaluate(() => document.body.inert), false);
       assert.deepEqual(s.errors, []);
     } finally {
       await t.site.mode();

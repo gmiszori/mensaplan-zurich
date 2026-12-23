@@ -58,8 +58,30 @@ function laterDay(lang, day) {
 // current menus. Offline, yesterday's menus beat an error page: wait for the connection.
 function leavePastDay() {
   if (!isToday || body.dataset.date === zurichDate() || offlineNow()) return false;
-  location.replace('/');
+  leavePage(() => location.replace('/'));
   return true;
+}
+
+// leavePage loads the page anew, by go(). That takes a moment, in which the old page would still
+// show and could be used, only to vanish under the visitor's finger: so the placeholders show at
+// once, and nothing can be tapped. Should the new page not come, the old one is back after
+// LEAVE_WAIT.
+const LEAVE_WAIT = 10 * 1000;
+let leaving = false;
+function leavePage(go) {
+  if (leaving) return; // on its way
+  leaving = true;
+  for (const sheet of document.querySelectorAll('dialog[open]:not(#tip-window)')) sheet.close();
+  root.classList.add('loading', 'waiting');
+  body.inert = true;
+  window.scrollTo(0, 0);
+  setTimeout(() => {
+    leaving = false;
+    root.classList.remove('loading', 'waiting');
+    body.inert = false;
+    placeCards();
+  }, LEAVE_WAIT);
+  go();
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') leavePastDay();

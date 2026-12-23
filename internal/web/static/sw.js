@@ -18,9 +18,9 @@
 // so a day's photos go once the day has passed or the site no longer offers it.
 //
 // Opening the site, this worker asks the server first whether the saved page is current, and
-// opens it with the newest menus when the server answers within OPEN_WAIT (openedPage). Without
-// an answer in time, the saved page opens; app.js then asks this worker whether it is current
-// (refreshPage); until the server answers, it treats the visitor as offline, and if the menus
+// opens it with the newest menus when the server answers within OPEN_WAIT, or with the site's new
+// version after a deploy, for which it waits longer (openedPage). Without an answer in time, the
+// saved page opens; app.js then asks this worker whether it is current (refreshPage); until the server answers, it treats the visitor as offline, and if the menus
 // changed, it shows what changed. Switching to another saved day, this worker asks the server
 // first too (checkedPage). Both are quick, as the server lists a short hash of every day's page
 // in one small answer. Days that weren't saved come from the network. Photos and static files
@@ -127,7 +127,9 @@ async function fromServer(request, options = undefined, live = false) {
 // tells app.js whether the server can be reached.
 
 const FRESH = 60 * 1000;
-let hashes = null; // { at, days: { day: hash } }, the server's last answer
+// The server's last answer: { at, days: { day: hash }, version }, version being that of the static
+// files its pages use now (null from a server that doesn't say).
+let hashes = null;
 let asking = null; // the request under way, shared by all who wait for it
 const hashOf = (html) => html.match(/<body[^>]*?\sdata-hash="([0-9a-f]+)"/)?.[1];
 
@@ -143,10 +145,10 @@ function latestHashes(fresh = false) {
   if (!fresh && connection === 'offline') return Promise.resolve(null);
   if (!fresh && hashes && Date.now() - hashes.at < FRESH) return Promise.resolve(hashes.days);
   asking ||= fromServer('/api/days', { cache: 'no-store', signal: AbortSignal.timeout(NETWORK_WAIT) }, true)
-    .then((response) => (response.ok ? response.json() : null))
-    .then((days) => {
+    .then(async (response) => {
+      const days = response.ok ? await response.json() : null;
       if (!days || typeof days !== 'object') return null;
-      hashes = { at: Date.now(), days };
+      hashes = { at: Date.now(), days, version: response.headers.get('X-Mensaplan-Version') };
       return days;
     })
     .catch(() => null)
@@ -177,13 +179,14 @@ self.addEventListener('message', (e) => {
     return;
   }
   // The connection as this worker knows it, and with probe, as the server's answer (or its
-  // silence) tells now (see probe in app.js).
+  // silence) tells now (see probe in app.js); with version, also the site's version, if it answered.
   if (e.data?.connection === true) {
     e.ports[0]?.postMessage(connection);
     return;
   }
   if (e.data?.probe === true) {
-    e.waitUntil(latestHashes(true).then(() => e.ports[0]?.postMessage(connection)));
+    e.waitUntil(latestHashes(true).then((days) => e.ports[0]?.postMessage(
+      e.data.version === true ? { connection, version: days ? hashes.version : null } : connection)));
     return;
   }
   // Which days can open offline (see reachable in app.js).
@@ -647,9 +650,13 @@ async function checkedPage(e, day) {
 //   - the saved copy is current: it, as a page that needs no further check;
 //   - it isn't: the new page from the server, saved too, so the site opens with the newest
 //     menus instead of showing them a moment after it opened;
+//   - it isn't, and the site itself was updated: the same, but waiting up to UPDATE_WAIT for the
+//     new page. New menus can come into an open page (see updateMenus in app.js), a new version
+//     can't, and the server just answered, so the page is on its way;
 //   - no answer in time, or the new page doesn't come in time: the saved copy, for app.js to
 //     check (see refreshPage). Meanwhile iPhones show the launch image.
 const OPEN_WAIT = 1000;
+const UPDATE_WAIT = 3000;
 
 async function openedPage(e, day, days) {
   const signal = AbortSignal.timeout(OPEN_WAIT);
@@ -659,8 +666,9 @@ async function openedPage(e, day, days) {
   const pages = await caches.open(PAGES);
   const saved = await pages.match(pageURL(day));
   if (saved.headers.get('x-hash') === want) return savedPage(day, true);
+  const updated = hashes?.version && hashes.version !== (await pageInfo(pageURL(day), saved)).version;
   try {
-    const response = await fetchPage(day, want, signal);
+    const response = await fetchPage(day, want, updated ? AbortSignal.timeout(UPDATE_WAIT) : signal);
     if (!response.ok || response.redirected) return savedPage(day, false, days);
     return await keepNewPage(e, pages, day, response);
   } catch {

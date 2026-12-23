@@ -33,19 +33,26 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 3. **Showing.** The server renders the HTML from the stored menus, the same for every visitor,
    with every text in English and German. It uses a page again for up to a minute, as long as the
    menus stay the same (`rendered.go`). In the browser, `boot.js` sets the
-   language (the saved one, else the browser's) and theme before anything is drawn. `app.js` then applies the other settings
-   (prices, filters, favourites, starred dishes) while placeholder cards show, filters
-   instantly as you type or change settings, and animates opening dishes. The day picker shows
-   days on which nothing matches the filters paler, and a search lists the matches of the coming
-   days below the day's own; both know what the days serve from the pages `sw.js` saved in the
-   browser (and fetch a day it hasn't saved).
+   language (the saved one, else the browser's) and theme before anything is drawn. `app.js` then
+   applies the other settings (prices, filters, favourites, starred dishes) while placeholder
+   cards show, filters instantly as you type or change settings, and animates opening dishes. The
+   day picker shows days on which nothing matches the filters paler, and a search lists the
+   matches of the coming days below the day's own; both know what the days serve from the pages
+   `sw.js` saved in the browser (and fetch a day it hasn't saved).
+
+   The top bar goes out of the screen and back with the scrolling. The browser moves it on its own
+   (sticky positioning in `app.css`); `topbar.js` only says where it stands when the scrolling
+   turns or stops.
 4. **Photos.** The first request for a photo downloads the original once. It saves a 168 px
    thumbnail and an 828 px wide version in `data/photos/`. Photos of dishes that are no longer
    on any menu are deleted after each refresh. In the background, one photo at a time, each is
    also drawn as ASCII art for the hidden Informatiker mode; on start, those that have no drawing
-   yet. When a FOOD2050 canteen has deleted a photo (404),
-   usually to replace it, its menus are fetched again right away to find the new one, once per
-   deleted photo.
+   yet. When a FOOD2050 canteen has deleted a photo (404), usually to replace it, its menus are
+   fetched again right away to find the new one, once per deleted photo.
+5. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
+   photos in the browser, and opens them from there when the server doesn't answer in time. After
+   an update of the site, the new version comes when the site is opened, or once the visitor
+   returns to it after a while, never while they are using it.
 
 | Directory | What |
 |-----------|------|
@@ -62,45 +69,56 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |
 | `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after six months unused. |
-| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), and its charts (from `/admin/data.json`), which zoom and scroll. `app/` holds the parts of its `admin.js`. |
-| `internal/web/` | The web server: routes, all texts in English and German, the page template, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments. |
+| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), and the data its charts and rows of refreshes are drawn from (`/admin/data.json`). `app/` holds the parts of its `admin.js`. |
+| `internal/web/` | The web server: routes, all texts in English and German, the page templates, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments, the JavaScript also without its indentation, so no string in it may go over several lines (a test checks). |
 | `internal/script/` | Joins the parts of `app.js` and `admin.js`. |
 | `test/browser/` | Browser tests of `app.js` and `sw.js` in Chrome and WebKit, with Playwright, and the test site they run against. |
 | `docs/` | These documents; the demo GIF; `og-image.html`, the source of the image shown when a link to the site is shared; and `launch-image.html`, the source of the images an iPhone shows while the app added to the home screen starts (`npm run launch-images` in `test/browser`). |
 
 ## Routes
 
-`/` is the page (`?day=YYYY-MM-DD&meal=lunch|dinner`).
-`/photos/<key>.jpg` and `/photos/<key>-large3.jpg` serve photos. `/api/days` lists a short hash
-of each offered day's page, which changes whenever its menus (or photos) do; the offline copies
-use it to see with one small request which saved days are current. `/healthz` answers while the
-server runs (Docker's health check uses it), shows the running version and lists sources that haven't refreshed for 6 hours
-as `stale`. It also lists FOOD2050 menu pages that have loaded without any dishes in three
-refreshes in a row as `empty` (`canteen/meal`, e.g. `uzh-obere-mensa/lunch`): such a menu has
-most likely moved to a new address. Waiting for three refreshes (one to three hours) skips the
-few minutes in which FOOD2050 sometimes answers with empty weeks. It is public, so an outside uptime monitor can watch it too, and alert
-when it doesn't contain `"stale": []` (or `"empty": []`).
+| Route | What |
+|-------|------|
+| `GET /` | The page. `?day=YYYY-MM-DD` and `?meal=lunch` or `dinner` choose what it shows; without them, today and the meal that is next. A past day moves on to today. |
+| `GET /?day=tomorrow` | A shortcut of the app on the home screen (`manifest.json`): moves on to the next day with menus. Offline, `sw.js` opens the next saved day. |
+| `GET /?day=...&meal=...&dish=<id>` | A link to a dish. Shared in a message, it shows that dish: its name, canteen, day, price and photo (`&lang=de` in German). |
+| `GET /?day=...&past=1` | A past day of this week, for a canteen's week view. The days ahead it fetches like any page. |
+| `GET /photos/<key>.jpg`, `/photos/<key>-large3.jpg` | A dish's photo, small and large. |
+| `GET /api/days` | A short hash of each offered day's page, which changes whenever its menus or photos do. The offline copies use it to see with one small request which saved days are current. |
+| `POST /api/sync/pull`, `/api/sync/push`, `/api/sync/wait` | Sync chains, see below. A new one needs the puzzle of `GET /api/sync/challenge`. |
+| `POST /api/stats` | Receives the daily usage report (with `STATS=on`), with the solution of the puzzle that `GET /api/stats/challenge` set (see [Security](security.md)). |
+| `GET /healthz` | For health checks, see below. |
+| `/admin` | The operator's page, see below. |
 
-`/admin` is the operator's page, behind a login (see [Admin page](deploying.md#admin-page)): the server's
-load (requests, server errors, page time, memory and CPU over 24 hours or 7 days), the storage
-the data directory takes per day (by what is in it, and the space left on the disk), the refreshes
-of the last 7 days with every menu page's result, photos whose download fails and why, totals per day for
-90 days, the anonymous usage statistics (with the browsers of yesterday, of this week and on average per weekday, and where in the site's script errors happened in browsers), the number of sync chains and how many were opened each day (once there are any), and the latest warnings and errors. *Acknowledge* marks those up to now as seen: *Health* is then green again, unless something fails right now or a new error comes. The page updates itself every minute. Under *Manage*, buttons fetch the menus of one canteen,
-all that failed or everything again at once, and photos whose download failed (one refresh at
-a time, and only so many in a row). With `STATS=on`,
-`POST /api/stats` receives the page's daily usage report, with the solution of the puzzle that
-`GET /api/stats/challenge` set (see [Security](security.md)).
+Any other address gets a page that leads to the menus (`notfound.html`), or one line of text if a
+script asks.
 
-`/?day=tomorrow`, a shortcut of the app on the home screen (`manifest.json`), moves on to the next
-day with menus; offline, `sw.js` opens the next saved day.
+**Sync chains.** `pull` and `push` fetch and change a chain's encrypted settings. A push names the
+version it changes, and gets the current one back when another device was quicker (`409`). `wait`
+tells a device of a change the moment another makes it: it names the version the device has, and is
+answered once there is another, or after 50 seconds with `204`, upon which the device asks again.
+Devices ask only while the page is in view.
 
-A canteen's week view fetches the days of the week ahead like any page, and those of this week
-that have passed with `/?day=...&past=1` (only those; any other past day moves on to today).
+**Health.** `/healthz` answers while the server runs (Docker's health check uses it) and shows the
+running version. `stale` lists the sources that haven't refreshed for 6 hours. `empty` lists the
+FOOD2050 menu pages that loaded without any dishes in three refreshes in a row (`canteen/meal`, e.g.
+`uzh-obere-mensa/lunch`): such a menu has most likely moved to a new address. Waiting for three
+refreshes (one to three hours) skips the few minutes in which FOOD2050 sometimes answers with empty
+weeks. The route is public, so an outside uptime monitor can watch it too, and alert when it doesn't
+contain `"stale": []` (or `"empty": []`).
 
-`POST /api/sync/pull` and `POST /api/sync/push` fetch and change a sync chain's encrypted
-settings; a push names the version it changes, and gets the current one back when another device
-was quicker (`409`). `POST /api/sync/wait` tells a device of a change the moment another makes it:
-it names the version the device has, and is answered once there is another, or after 50 seconds
-with `204`, upon which the device asks again. Devices ask it only while the page is in view. Creating a chain needs the puzzle of `GET /api/sync/challenge`. A link to a
-dish, `/?day=...&meal=...&dish=<id>`, shows that dish when shared in a message (its name, canteen,
-day, price and photo; `&lang=de` in German).
+**Admin page.** `/admin` is behind a login (see [Admin page](deploying.md#admin-page)), updates itself
+every minute and has four parts:
+
+- **Overview**: what needs a look, or that all is fine; the headline numbers with what led up to them;
+  the browsers per day and this week, the latest refreshes, and the requests of the last 24 hours.
+  *Acknowledge* marks the warnings and errors up to now as seen: the red mark goes away, unless
+  something fails right now or a new error comes.
+- **Visitors**: the anonymous usage statistics. Browsers and requests for up to 90 days, the weekdays
+  against their average, the settings and features in use (a click on one shows its history), the
+  number of sync chains, and where in the site's script errors happened.
+- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did, and the
+  photos whose download fails, and why. Buttons fetch the menus of one canteen, all that failed or
+  everything again at once, and those photos: one refresh at a time, and only so many in a row.
+- **Server**: the latest warnings and errors, the load (requests, server errors, page time, memory and
+  CPU, for up to 7 days), the storage the data directory takes, and totals per day.

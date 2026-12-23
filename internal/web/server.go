@@ -3,6 +3,7 @@
 package web
 
 import (
+	"bytes"
 	"embed"
 	"encoding/json"
 	"html"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -94,6 +96,7 @@ func (s *Server) Handler() http.Handler {
 	static, _ := fs.Sub(files, "static")
 	s.version = staticVersion(static)
 	s.launch = launchImages(static)
+	missing := s.notFoundPage()
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.home)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", s.cacheStatic(serveStatic(static))))
@@ -125,7 +128,31 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /admin/", s.Admin)
 		mux.Handle("POST /admin/", s.Admin) // the buttons under Manage
 	}
+	mux.HandleFunc("GET /", missing) // every other address
 	return securityHeaders(mux)
+}
+
+// notFoundPage answers for an address that doesn't exist: with a page that leads to the menus
+// for someone who opened it in a browser, and one line of text for anything else (scripts and
+// scanners). The page is always the same, so it is made once, and says nothing of the address.
+func (s *Server) notFoundPage() http.HandlerFunc {
+	var page bytes.Buffer
+	err := template.Must(template.ParseFS(files, "templates/notfound.html")).Execute(&page, pageData{
+		Lang: pageLang, T: func(key string, args ...any) string { return translate(pageLang, key, args...) }, B: tr, Version: s.version,
+	})
+	if err != nil {
+		panic(err) // TestNotFound keeps it valid
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if !strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write(page.Bytes())
+	}
 }
 
 // home renders the main page for the requested (or best) day.

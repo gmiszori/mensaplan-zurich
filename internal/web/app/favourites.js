@@ -1,6 +1,5 @@
 // ---------- favourites and stars ----------
 
-const searchInput = document.getElementById('search');
 searchInput.addEventListener('input', (e) => {
   state.query = e.target.value;
   apply();

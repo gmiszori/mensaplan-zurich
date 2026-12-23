@@ -228,6 +228,10 @@ func TestDayHashes(t *testing.T) {
 		if got := w.Header().Get("Cache-Control"); got != "no-store" {
 			t.Errorf("Cache-Control = %q, want no-store", got)
 		}
+		// The version the pages link their script with (see versionOf in sw.js).
+		if v := w.Header().Get("X-Mensaplan-Version"); v == "" || !strings.Contains(get("/").Body.String(), "/static/app.js?v="+v+`"`) {
+			t.Errorf("X-Mensaplan-Version = %q, not the one the page uses", v)
+		}
 		var out map[string]string
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(err)
@@ -574,6 +578,35 @@ func TestISODates(t *testing.T) {
 
 // Browsers get the JavaScript and CSS without comments, as the same types as before, and all
 // other files as they are.
+// An address that doesn't exist: a page with a way to the menus in a browser, else plain text.
+func TestNotFound(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	h := (&Server{Zone: zone, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	get := func(path, accept string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", path, nil)
+		r.Header.Set("Accept", accept)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	browser := get("/menu/<script>alert(1)</script>", "text/html,application/xhtml+xml,*/*;q=0.8")
+	body := browser.Body.String()
+	if browser.Code != http.StatusNotFound || browser.Header().Get("Content-Security-Policy") == "" || browser.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("in a browser: status %d, headers %v", browser.Code, browser.Header())
+	}
+	for _, want := range []string{"This page doesn&#39;t exist.", "Diese Seite gibt es nicht.", `<a class="chip primary" href="/">`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "alert(1)") {
+		t.Error("the page repeats the address")
+	}
+	if w := get("/wp-login.php", "*/*"); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "<") {
+		t.Errorf("for a script: status %d, %q", w.Code, w.Body)
+	}
+}
+
 func TestStaticFiles(t *testing.T) {
 	zone, _ := time.LoadLocation("Europe/Zurich")
 	h := (&Server{Zone: zone, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
@@ -603,8 +636,28 @@ func TestStaticFiles(t *testing.T) {
 		}
 	}
 
+	// No list of the files.
+	for _, path := range []string{"/static/", "/static/launch/", "/static/launch"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code == http.StatusOK {
+			t.Errorf("%s: status %d, want no list of files", path, w.Code)
+		}
+	}
+	// The indentation goes, so no string (`...`) may go over several lines.
+	scripts := script.Join(files, "app", appParts)
+	for _, name := range []string{"static/boot.js", "static/sw.js", "static/pow.js"} {
+		data, _ := files.ReadFile(name)
+		scripts = append(scripts, data...)
+	}
+	for line := range strings.Lines(string(withoutComments("a.js", scripts))) {
+		if strings.Count(line, "`")%2 != 0 {
+			t.Errorf("a string over several lines: %s", line)
+		}
+	}
+
 	for _, c := range []struct{ name, in, want string }{
-		{"a.js", "// Top.\nlet a = 1; // stays\n  // Gone.\n\n  b('//x'); /* stays */\n", "let a = 1; // stays\n\n  b('//x'); /* stays */\n"},
+		{"a.js", "// Top.\nlet a = 1; // stays\n  // Gone.\n\n  b('//x'); /* stays */\n", "let a = 1; // stays\n\nb('//x'); /* stays */\n"},
 		{"a.css", "/* Top,\n   two lines. */\na { b: c; /* d */ }\n/* e */ f { g: h; }\n", "a { b: c;  }\n f { g: h; }\n"},
 	} {
 		if got := string(withoutComments(c.name, []byte(c.in))); got != c.want {
@@ -751,6 +804,10 @@ func TestIdleCanteens(t *testing.T) {
 	missing := map[string]string{}
 	for _, c := range p.Idle {
 		missing[c.ID] = c.Missing
+		// Its week (see week.js) shows where it is.
+		if c.Address == "" || c.MapURL == "" {
+			t.Errorf("%s has no address or map: %+v", c.ID, c)
+		}
 	}
 	want := map[string]string{lunch.ID: "dinner", dinner.ID: "lunch", closed.ID: "lunch dinner", only.ID: "lunch", recent.ID: "dinner"}
 	if !maps.Equal(missing, want) {

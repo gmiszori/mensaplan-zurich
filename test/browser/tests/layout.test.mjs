@@ -2,7 +2,7 @@
 // top bar, and the photos on the first screen.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DESKTOP, inEachBrowser, launch, openSite, PHONE, switchTo, waitFor } from './helpers.mjs';
+import { DESKTOP, inEachBrowser, launch, openSite, PHONE, switchTo, waitFor, zurichAt } from './helpers.mjs';
 
 // The columns: how many, how many cards in each, and how tall each is.
 const columns = (page) => page.$$eval('#canteens > .column', (cols) => cols.map((col) => ({
@@ -51,18 +51,315 @@ inEachBrowser((t) => {
     const s = await openSite(t);
     try {
       const offset = () => s.page.evaluate(() => ({
-        offset: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-offset')),
-        bar: document.getElementById('topbar').offsetHeight,
+        offset: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height')),
+        bar: document.getElementById('topbar').getBoundingClientRect().height,
       }));
       let { offset: before, bar } = await offset();
-      assert.equal(before, bar);
+      assert.ok(Math.abs(before - bar) < 0.1, `${before}px, the bar ${bar}px`);
       await switchTo(s.page, s.days[1]);
       ({ offset: before, bar } = await offset());
-      assert.equal(before, bar);
+      assert.ok(Math.abs(before - bar) < 0.1, `${before}px, the bar ${bar}px`);
       // A taller bar (the search bar turned on) is noticed.
       await s.page.evaluate(() => { document.getElementById('topbar').style.paddingBottom = '40px'; });
-      await s.page.waitForFunction(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-offset'))
-        === document.getElementById('topbar').offsetHeight);
+      await s.page.waitForFunction(() => Math.abs(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-height'))
+        - document.getElementById('topbar').getBoundingClientRect().height) < 0.1);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // The bar goes out and in with the page: compared at every step with how far out it has to be,
+  // worked out from the steps alone. With every dish open, the canteens' titles go with it.
+  test('the top bar goes out of the window and back in with the scrolling', async () => {
+    for (const [device, all] of [[PHONE, false], [DESKTOP, false], [PHONE, true], [DESKTOP, true]]) {
+      const s = await openSite(t, { ...device, viewport: { width: device.viewport.width, height: 500 } }, '10:00');
+      try {
+        const { page } = s;
+        await page.evaluate((all) => localStorage.setItem('mp', JSON.stringify({ v: 2, search: true, openAll: all })), all);
+        await page.reload();
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        await page.waitForTimeout(400);
+        // Every photo is there, as those that load on the way make the page longer.
+        await waitFor(page, () => [...document.querySelectorAll('.dish img')].filter((img) => img.offsetParent && img.getAttribute('src'))
+          .every((img) => { img.loading = 'eager'; return img.complete; }));
+        await page.waitForTimeout(400);
+        const { off, steps, first, stuck } = await page.evaluate(async (all) => {
+          const bar = document.getElementById('topbar');
+          const out = () => 0 - bar.getBoundingClientRect().top;
+          const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise(requestAnimationFrame); };
+          const height = bar.getBoundingClientRect().height;
+          const max = document.documentElement.scrollHeight - innerHeight;
+          let want = 0;
+          let y = 0;
+          const off = [];
+          // Each title is at its canteen's top, or right under the bar, but never below its canteen.
+          let stuck = 0;
+          const titles = (when) => {
+            if (!all) return;
+            for (const card of document.querySelectorAll('.canteen:not([hidden])')) {
+              const box = card.getBoundingClientRect();
+              const head = card.querySelector('.canteen-head').getBoundingClientRect();
+              const [top, under] = [box.top + 7, height - want - 1];
+              const right = Math.min(Math.max(top, under), box.bottom - 16 - head.height);
+              if (right > top) stuck++;
+              if (Math.abs(head.top - right) > 1.5) off.push(`${when}: the title of ${card.dataset.name} at ${head.top} instead of ${right}`);
+            }
+          };
+          // Down slowly and fast, back a little, to and fro, with and without a rest, to both ends.
+          const by = [10, 20, 30, 7, -5, -20, 40, 200, -15, -15, 8, -100, 60, 'rest', -30, 'rest', 25, -400, 300, 'rest', -20, 20, 5000, -10, 'rest', -30, -30, 90, -5000, 15, 'rest', 50, -9, -9, -9, 3];
+          for (const step of by) {
+            if (step === 'rest') {
+              await new Promise((resolve) => setTimeout(resolve, 250));
+            } else {
+              const to = Math.min(Math.max(y + step, 0), max);
+              want = Math.min(Math.max(want + to - y, 0), height, to);
+              // Two steps the page hears of as one would be another way.
+              const heard = to === y ? null : new Promise((resolve) => addEventListener('scroll', resolve, { once: true }));
+              y = to;
+              scrollTo(0, y);
+              await heard;
+              await frames(3);
+            }
+            if (Math.abs(out() - want) > 1) off.push(`after ${step} at ${y}: ${out()} instead of ${want}`);
+            titles(`after ${step} at ${y}`);
+          }
+          // Rested, it moves with the page at once, before any script hears of the scrolling.
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          scrollTo(0, 0);
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          scrollTo(0, 30);
+          return { off, steps: by.length, first: out(), stuck };
+        }, all);
+        assert.deepEqual(off, [], `${off.length} of ${steps} steps`);
+        assert.equal(first, 30);
+        if (all) assert.ok(stuck > 20, `only ${stuck} titles under the bar`);
+        // The window gets taller and shorter as Safari's own bars go and come: the bar stays put.
+        await page.evaluate(() => scrollTo(0, 400));
+        await page.waitForTimeout(250);
+        await page.evaluate(() => scrollBy(0, -20));
+        const at = () => page.evaluate(() => Math.round(document.getElementById('topbar').getBoundingClientRect().top));
+        const before = await at();
+        for (const height of [560, 500]) {
+          await page.setViewportSize({ width: device.viewport.width, height });
+          assert.equal(await at(), before, `in a window ${height}px high`);
+        }
+        // Fewer dishes: the bar's place makes the page no longer than what is on it.
+        await page.evaluate(() => scrollTo(0, 1e6));
+        await page.waitForTimeout(300);
+        await page.fill('#search', 'zzzz');
+        await page.waitForTimeout(400);
+        const { page: length, content, top } = await page.evaluate(() => ({
+          page: document.documentElement.scrollHeight, content: Math.max(innerHeight, document.querySelector('.site-footer').getBoundingClientRect().bottom + scrollY),
+          top: document.getElementById('topbar').getBoundingClientRect().top,
+        }));
+        assert.ok(Math.abs(length - content) <= 1, `the page is ${length}px long, its content ${content}px`);
+        assert.equal(top, 0, 'the bar is not in while searching');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  // Safari on iPhones: the bar leaves the layout once each time it is all the way out, which has
+  // the page show behind the clock. Neither the page nor the bar may move by it.
+  test('in Safari on iPhones, the top bar is forgotten once it is out', async () => {
+    const s = await launch(t, { ...PHONE, viewport: { width: 390, height: 300 } });
+    try {
+      const { page } = s;
+      await s.context.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'standalone', { get: () => false, configurable: true });
+        localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+      });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      const seen = await page.evaluate(async () => {
+        const bar = document.getElementById('topbar');
+        let times = 0;
+        new MutationObserver((list) => { times += list.filter((m) => (m.oldValue || '').includes('display: none')).length; })
+          .observe(document.getElementById('bar-track'), { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
+        const seen = [];
+        for (const y of [20, 400, 500, 480, 0, 300]) {
+          scrollTo(0, y);
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          seen.push({ y: scrollY - y, times, out: Math.round(0 - bar.getBoundingClientRect().top), length: document.documentElement.scrollHeight });
+        }
+        return { seen, height: bar.offsetHeight };
+      });
+      assert.deepEqual(seen.seen.map((at) => at.y), [0, 0, 0, 0, 0, 0]);
+      assert.deepEqual(seen.seen.map((at) => at.times), [0, 1, 1, 1, 1, 2]);
+      assert.deepEqual(seen.seen.map((at) => at.out), [20, seen.height, seen.height, seen.height - 20, 0, seen.height]);
+      assert.equal(new Set(seen.seen.map((at) => at.length)).size, 1, 'the page changed its length');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the top bar keeps still while a dish opens', async () => {
+    const s = await openSite(t, undefined, '10:00');
+    try {
+      const { page } = s;
+      await page.evaluate(() => scrollTo(0, 25)); // partly out
+      await page.waitForTimeout(300);
+      const { least, most, scrolled } = await page.evaluate(async () => {
+        const bar = document.getElementById('topbar');
+        const rows = [...document.querySelectorAll('.dish-row.has-photo')].filter((row) => row.offsetParent);
+        const from = scrollY;
+        rows[3].click();
+        let [least, most] = [Infinity, -Infinity];
+        const start = performance.now();
+        while (performance.now() - start < 1200) {
+          await new Promise(requestAnimationFrame);
+          const top = bar.getBoundingClientRect().top;
+          [least, most] = [Math.min(least, top), Math.max(most, top)];
+        }
+        return { least, most, scrolled: scrollY - from };
+      });
+      assert.ok(Math.abs(scrolled) > 50, `the page scrolled ${scrolled}px`);
+      assert.deepEqual([least, most], [-25, -25]);
+      // Then it goes on from there.
+      await page.evaluate(() => scrollBy(0, -10));
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => document.getElementById('topbar').getBoundingClientRect().top), -15);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('on a narrow phone, the settings fit, and small controls can be tapped beside them', async () => {
+    const s = await openSite(t, { ...PHONE, viewport: { width: 320, height: 640 }, locale: 'de-CH' }, '10:00');
+    try {
+      const { page } = s;
+      // What a tap this far from the favourite star's middle hits.
+      const hit = await page.evaluate(() => {
+        const star = document.querySelector('.canteen:not([hidden]) .star');
+        star.scrollIntoView({ block: 'center' });
+        const box = star.getBoundingClientRect();
+        const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+        return [[0, -20], [0, 20], [-20, 0], [16, 0]].map(([dx, dy]) => document.elementFromPoint(x + dx, y + dy)?.closest('button') === star);
+      });
+      assert.deepEqual(hit, [true, true, true, true]);
+      await page.click('.dishes:not([hidden]) > .dish:not([hidden]) summary');
+      await page.click('details[open] [data-star]');
+      assert.equal((await page.locator('#starred-hits').innerText()).trim(), '★ 1 markiertes Gericht auf den Menüs dieses Tages.');
+      await page.click('#open-settings');
+      const { wide, out } = await page.evaluate(() => {
+        const sheet = document.getElementById('settings');
+        const right = document.querySelector('#settings .setting-group > .setting').getBoundingClientRect().right;
+        return {
+          wide: sheet.scrollWidth - sheet.clientWidth,
+          out: [...sheet.querySelectorAll('.switch')].filter((el) => el.checkVisibility() && el.getBoundingClientRect().right > right - 8).map((el) => el.getAttribute('aria-labelledby')),
+        };
+      });
+      assert.ok(wide <= 0, `${wide}px too wide`);
+      assert.deepEqual(out, []);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('on a narrow phone, and with text twice as large, nothing overlaps or is cut off', async () => {
+    for (const large of [false, true]) {
+      const s = await launch(t, { ...PHONE, viewport: { width: large ? 390 : 320, height: 640 }, locale: 'de-CH', bypassCSP: true });
+      try {
+        const { page } = s;
+        await s.context.clock.setFixedTime(zurichAt('15:00'));
+        await s.context.addInitScript(() => localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' })));
+        await page.goto(`${t.site.url}/?day=tomorrow&meal=lunch`);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        if (large) await page.addStyleTag({ content: 'html { font-size: 32px !important; }' });
+        await page.waitForTimeout(500);
+        const seen = await page.evaluate(() => {
+          const box = (el) => el.getBoundingClientRect();
+          // The longest label there is, beside every title.
+          for (const label of document.querySelectorAll('.status')) { label.hidden = false; label.textContent = 'Öffnet Mo. 4. Jan. 11:15'; }
+          const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+          const heads = [...document.querySelectorAll('.canteen:not([hidden]) .canteen-head')];
+          return {
+            wide: document.documentElement.scrollWidth - innerWidth,
+            settings: box(document.getElementById('open-settings')).right <= innerWidth,
+            titles: heads.filter((head) => overlaps(box(head.querySelector('.canteen-name')), box(head.querySelector('.status')))).length,
+            hours: [...document.querySelectorAll('.canteen-meta [data-for-meal]:not([hidden])')].filter((el) => box(el).height > 1.9 * parseFloat(getComputedStyle(el).fontSize)).length,
+            gap: box(document.querySelector('.when-dock')).left - box(document.querySelector('.today-dock')).right,
+          };
+        });
+        assert.ok(seen.wide <= 0, `the page is ${seen.wide}px too wide`);
+        assert.ok(seen.settings, 'the settings button is cut off');
+        assert.equal(seen.titles, 0, 'titles under their opening label');
+        assert.equal(seen.hours, 0, 'hours broken over two lines');
+        if (!large) assert.ok(seen.gap >= 6, `${seen.gap}px between the floating buttons`);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('an address that does not exist leads to the menus, in the visitor\'s language and theme', async () => {
+    const s = await launch(t, { ...PHONE, locale: 'de-CH', colorScheme: 'dark' });
+    try {
+      const { page } = s;
+      const answer = await page.goto(`${t.site.url}/nope`);
+      assert.equal(answer.status(), 404);
+      assert.equal((await page.locator('h1').innerText()).trim(), 'Diese Seite gibt es nicht.');
+      assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(0, 0, 0)');
+      const title = () => page.locator('.brand').boundingBox();
+      const there = await title();
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await page.click('main a');
+      await page.waitForFunction(() => location.pathname === '/' && document.querySelector('.canteen:not([hidden])'));
+      assert.equal(there.x, (await title()).x, 'the title stands where it does on the main page');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('every main button is a pill, and the round buttons of a window are the same size', async () => {
+    const s = await openSite(t, PHONE, '10:00');
+    try {
+      const { page } = s;
+      const flat = await page.$$eval('.chip', (list) => list.filter((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) < 100).map((el) => el.id || el.className));
+      assert.deepEqual(flat, []);
+      await page.click('#open-settings');
+      await page.click('[data-open-page="star"]');
+      const sizes = await page.$$eval('.sheet-page:not([hidden]) .icon-btn', (list) => list.filter((el) => el.checkVisibility()).map((el) => [el.offsetWidth, el.offsetHeight].join()));
+      assert.deepEqual([...new Set(sizes)], ['40,40']);
+      assert.ok(sizes.length >= 2);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('a starred dish with a long name keeps its cross beside it, and an evening without dinner says so', async () => {
+    const s = await openSite(t, { ...PHONE, locale: 'de-CH' }, '10:00');
+    try {
+      const { page } = s;
+      await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2, star: ['A dish with a name much too long to fit on a single line of a phone', 'Short'] })));
+      await page.reload();
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await page.click('#open-settings');
+      await page.click('[data-open-page="star"]');
+      await page.waitForFunction(() => document.querySelectorAll('.star-next').length === 2);
+      const rows = await page.$$eval('[data-setting="star"] .choice', (list) => list.map((row) => {
+        const [name, mark, next] = ['[data-dish-name]', '.remove-mark', '.star-next'].map((q) => row.querySelector(q).getBoundingClientRect());
+        return { beside: mark.left >= name.right - 1, middle: Math.abs((mark.top + mark.bottom) / 2 - (name.top + next.bottom) / 2), gap: next.top - name.bottom };
+      }));
+      for (const row of rows) assert.ok(row.beside && row.middle < 2 && row.gap < 6, JSON.stringify(rows));
+      await page.click('.sheet-page:not([hidden]) .sheet-close');
+      await page.waitForFunction(() => !document.getElementById('settings').open);
+      const text = () => page.locator('#no-results').innerText();
+      // Nothing for dinner at all, as opposed to nothing that matches.
+      await page.evaluate(() => {
+        for (const list of document.querySelectorAll('.dishes[data-meal="dinner"]')) list.replaceChildren(list.querySelector('.over-budget'));
+        document.querySelector('[data-meal-button="dinner"]').click();
+      });
+      assert.equal((await text()).trim(), 'An diesem Tag gibt es in keiner Mensa Abendessen.');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
@@ -87,6 +384,54 @@ inEachBrowser((t) => {
       } finally {
         await s.close();
       }
+    }
+  });
+
+  // iPhones sometimes draw them elsewhere, which no browser here does (see dock.js): that they are
+  // placed anew at rest, and that nothing else notices.
+  test('on an iPhone, the floating buttons are placed anew after scrolling and typing, but not in use', async () => {
+    const s = await launch(t);
+    try {
+      const { page } = s;
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+        localStorage.setItem('mp', JSON.stringify({ v: 2, search: true }));
+      });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        window.placed = 0;
+        new MutationObserver(() => { window.placed += 1; }).observe(document.querySelector('.when-dock'), { attributeFilter: ['style'] });
+      });
+      const box = () => page.locator('#when').boundingBox();
+      const before = await box();
+      // placedAfter does something and says how often the buttons were placed anew after it.
+      const placedAfter = async (act) => {
+        await page.evaluate(() => { window.placed = 0; });
+        await act();
+        await page.waitForTimeout(700);
+        return page.evaluate(() => window.placed);
+      };
+      assert.equal(await placedAfter(() => page.evaluate(() => window.scrollTo(0, 300))), 1);
+      assert.equal(await page.evaluate(() => scrollY), 300, 'the page moved');
+      assert.deepEqual(await box(), before);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(500);
+      assert.equal(await placedAfter(() => page.fill('#search', 'day')), 0, 'while typing');
+      assert.equal(await placedAfter(() => page.evaluate(() => document.activeElement.blur())), 1);
+      // Open, the picker stays open.
+      await page.click('#when');
+      await page.waitForSelector('#when.morphed', { state: 'attached' });
+      assert.equal(await placedAfter(() => page.evaluate(() => window.visualViewport.dispatchEvent(new Event('resize')))), 0, 'with the picker open');
+      assert.equal(await page.isVisible('#when-panel'), true);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.getElementById('when-panel').hidden);
+      assert.equal(await page.evaluate(() => document.querySelector('.when-dock').style.display), '');
+      assert.deepEqual(await box(), before);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
     }
   });
 
@@ -448,6 +793,36 @@ inEachBrowser((t) => {
       const height = await s.page.evaluate(() => window.innerHeight);
       assert.ok(opened.top >= 0 && opened.top < height, `the dish is at ${Math.round(opened.top)}px`);
       assert.equal(await s.page.evaluate(() => location.search.includes('dish=')), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('a dropdown in place of buttons looks like them: their text size and height, and the option chosen', async () => {
+    const s = await launch(t, { ...PHONE, locale: 'de-CH' });
+    try {
+      const { page } = s;
+      await page.addInitScript(() => { if (!localStorage.getItem('mp')) localStorage.setItem('mp', JSON.stringify({ v: 2, price: 'staff' })); });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await page.click('#open-settings');
+      const look = () => page.evaluate(() => {
+        const wrap = document.querySelector('[data-setting="price"] + .select-wrap');
+        const buttons = document.querySelector('.segmented[data-setting="lang"]');
+        const size = (el) => parseFloat(getComputedStyle(el).fontSize);
+        const shown = wrap.querySelector('.select-shown');
+        return {
+          text: shown.textContent, visible: wrap.checkVisibility(), sameSize: size(shown) === size(buttons.querySelector('button')),
+          taller: Math.abs(wrap.offsetHeight - buttons.offsetHeight), value: wrap.querySelector('select').value,
+        };
+      });
+      const before = await look();
+      assert.ok(before.taller <= 1, JSON.stringify(before));
+      assert.deepEqual({ ...before, taller: 0 }, { text: 'Mitarbeitende', visible: true, sameSize: true, taller: 0, value: 'staff' });
+      await page.selectOption('[data-setting="price"] + .select-wrap select', 'student');
+      assert.equal((await look()).text, 'Studierende');
+      assert.equal(await page.getAttribute('[data-setting="price"] [value="student"]', 'aria-pressed'), 'true');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

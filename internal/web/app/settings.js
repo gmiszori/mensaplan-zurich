@@ -149,7 +149,9 @@ function showPage(name, from = null) {
     openedFrom?.focus({ preventScroll: true });
   } else {
     dialog.scrollTop = 0;
-    page.querySelector('.sheet-back').focus({ preventScroll: true });
+    // Opened by a link rather than a tap, the page has nothing to go on from: a button with the
+    // focus would stand out, ringed, for no reason.
+    (from ? page.querySelector('.sheet-back') : dialog).focus({ preventScroll: true });
   }
   if (!reduceMotion.matches) {
     const from = page === mainPage ? -24 : 24;

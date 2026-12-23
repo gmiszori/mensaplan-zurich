@@ -21,17 +21,16 @@ function showPhotos(within = document) {
 }
 
 // setMode turns a mode on, or with '' off, and saves it. The texts change at once (see
-// setText and nerdText), the photos as their drawings arrive. Turning it off loads the page
-// again, the simplest way to have every text back as it was.
+// setText and nerdText), the photos as their drawings arrive.
 function setMode(next) {
-  const was = mode();
   if (MODES.includes(next)) settings.mode = next;
   else delete settings.mode;
   saveSettings();
-  if (was && !mode()) {
-    location.reload();
-    return;
-  }
+  showMode();
+}
+
+// showMode shows the page in the mode set, here or on another device (see applyDoc in sync.js).
+function showMode() {
   if (mode()) root.dataset.mode = mode();
   else delete root.dataset.mode;
   showLanguage();
@@ -41,19 +40,26 @@ function setMode(next) {
   fitControls();
   showPhotos();
   refreshStatus();
+  if (!offlineNotice.hidden) showOffline(); // its time, written in the mode's way
+  document.getElementById('mode-switch').setAttribute('aria-checked', String(Boolean(mode())));
   if (mode() === 'informatiker') nerdText();
+  else plainText();
 }
 
 // In the Informatiker mode, every text on the page has ae, oe and ue for its umlauts, and the
 // names of dishes (.name-text, and [data-dish-name] in the settings) _ for their spaces. The
 // texts are rewritten where they are, and so are those added or changed later, as they come
-// (a new day, the open label every minute).
+// (a new day, the open label every minute). What they were is kept, to have them back without the
+// mode (plainText).
+const nerdWas = new WeakMap(); // text node -> [its text, as rewritten]
 function nerdNode(node) {
   const parent = node.parentElement;
   if (!parent || parent.closest('script, style')) return;
   let text = asciiUmlauts(node.data);
   if (parent.closest('.name-text, [data-dish-name]')) text = text.replace(/\s+/g, '_');
-  if (text !== node.data) node.data = text; // a change seen again below changes nothing
+  if (text === node.data) return; // also a change of this script's own, seen again below
+  nerdWas.set(node, [node.data, text]);
+  node.data = text;
 }
 function nerdTree(el) {
   if (el.nodeType === Node.TEXT_NODE) {
@@ -74,6 +80,16 @@ function nerdText() {
     }
   });
   nerdObserver.observe(document.body, { subtree: true, childList: true, characterData: true });
+}
+function plainText() {
+  if (!nerdObserver) return;
+  nerdObserver.disconnect();
+  nerdObserver = null;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const [was, rewritten] = nerdWas.get(walker.currentNode) ?? [];
+    if (was !== undefined && walker.currentNode.data === rewritten) walker.currentNode.data = was;
+  }
 }
 
 // The way in: three taps (or clicks) in a row on the label of a canteen that is open for
@@ -107,7 +123,4 @@ document.getElementById('cs-yes').addEventListener('click', async () => {
   setMode('informatiker');
 });
 // In the mode, its switch in the settings, on: switching it off leaves the mode.
-document.getElementById('mode-switch').addEventListener('click', (e) => {
-  e.currentTarget.setAttribute('aria-checked', 'false');
-  setMode('');
-});
+document.getElementById('mode-switch').addEventListener('click', () => setMode(''));

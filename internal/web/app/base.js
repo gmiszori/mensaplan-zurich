@@ -31,6 +31,7 @@ const root = document.documentElement;
 const allTexts = JSON.parse(body.dataset.texts || '{}'); // {en: {...}, de: {...}}
 const grid = document.getElementById('canteens');
 const topbar = document.getElementById('topbar');
+const searchInput = document.getElementById('search');
 // The day's canteens, and whether the day is today; both change when another day is picked
 // (see switchDay). Today is decided here rather than by the server, because a page saved for
 // offline use (sw.js) may be shown on a later day.

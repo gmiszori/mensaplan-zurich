@@ -50,6 +50,7 @@ const shown = () => {
   markPending();
   root.classList.remove('loading');
   placeCards(); // if anything changed while hidden
+  pointFavTip();
   showSharedDish();
 };
 const firstScreen = firstPhotos();

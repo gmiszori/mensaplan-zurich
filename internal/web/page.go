@@ -160,6 +160,7 @@ type canteenView struct {
 // Saturday: that is no news.
 type idleView struct {
 	ID, Name, Campus, CampusName, MapURL string
+	Address                              string // for its week (see week.js)
 	Order                                int    // position in the catalog
 	Missing                              string // the meals to list it at: "lunch", "dinner" or "lunch dinner"
 }
@@ -285,7 +286,7 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 		}
 		if len(missing) > 0 {
 			p.Idle = append(p.Idle, idleView{ID: v.ID, Name: v.Name, Campus: v.Campus, CampusName: v.CampusName,
-				MapURL: v.MapURL, Order: i, Missing: strings.Join(missing, " ")})
+				MapURL: v.MapURL, Address: v.Address, Order: i, Missing: strings.Join(missing, " ")})
 		}
 		if len(serves) == 0 {
 			continue

@@ -14,8 +14,10 @@
 //   - if the menus changed, what changed shows where the visitor is (see updateMenus; sw.js
 //     saved them meanwhile): the dishes and canteens that changed fade in anew, the rest stays
 //     as it is, and so does the dish they opened,
-//   - if only the site changed (a deploy), the page stays as it is: loading it again would
-//     flash just as it opened. sw.js saved the new version, which opens on the next start.
+//   - if the site changed (a deploy), the page stays as it is, also when the menus changed with
+//     it: a page never loads again by itself while the visitor is on it. sw.js saved the new
+//     version, which opens on the next start, with the next day picked (see switchDay), or when
+//     the visitor comes back to the page after a while (see updateWaiting).
 // Without an answer it asks again as soon as the connection is back (see the connection). A
 // saved day switched to in place is checked by sw.js before it comes (see checkedPage), so it
 // isn't marked.
@@ -26,6 +28,17 @@ let dayLinks = [...document.querySelectorAll('[data-day-link]')];
 const offlineNotice = document.getElementById('offline');
 let shownAt = Date.now(); // when the menus shown last came from the server (see showOffline)
 let recheck = null; // checkSaved's question, until the server answered it
+
+// Whether there is a newer version of the site than the one shown (see also probe). Coming back after AWAY_LONG
+// is like opening the site: the new version opens then. After a shorter while (a look at a chat,
+// say) the page is as the visitor left it.
+let updateWaiting = false;
+const AWAY_LONG = 5 * 60 * 1000;
+let leftAt = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') leftAt = Date.now();
+  else if (updateWaiting && Date.now() - leftAt >= AWAY_LONG) leavePage(() => location.reload());
+});
 
 function checkSaved() {
   const saved = Number(body.dataset.saved);
@@ -45,11 +58,12 @@ function checkSaved() {
     setConnection('online');
     offlineNotice.hidden = true;
     for (const link of dayLinks) offerDay(link, true);
-    if (!answer.changed) {
+    if (answer.version && answer.version !== versionOf(document)) updateWaiting = true;
+    if (!answer.changed || updateWaiting) {
       saveDays();
       return;
     }
-    if (answer.reload) location.reload(); // the day has passed
+    if (answer.reload) leavePage(() => location.reload()); // the day has passed
     // Unless the visitor went to another day meanwhile.
     else if (body.dataset.date === date && !switching) updateMenus(answer.before);
   });
@@ -60,10 +74,9 @@ function checkSaved() {
 
 // updateMenus shows the newer menus of the day shown that sw.js found (see checkSaved), given
 // the copy shown (before): only what changed, where the visitor is (see mergeMenus). A dish
-// opening or closing finishes first. Without the copy shown, or for newer menus built for
-// other CSS and JavaScript (after a deploy), all the menus fade in anew, as switching days
-// does (which loads the page again for another version), the visitor staying where they were
-// (see rememberPlace).
+// opening or closing finishes first. Without the copy shown, all the menus fade in anew, as
+// switching days does, the visitor staying where they were (see rememberPlace). Menus built for
+// other CSS and JavaScript (a deploy just now) wait, see updateWaiting.
 async function updateMenus(before) {
   while (animating) await new Promise((resolve) => setTimeout(resolve, 50));
   const doc = await fetch(location.href, { headers: { 'X-Mensaplan-Page': '1' } })
@@ -71,7 +84,11 @@ async function updateMenus(before) {
     .then((html) => html && new DOMParser().parseFromString(html, 'text/html'))
     .catch(() => null);
   if (!doc || body.dataset.date !== doc.body.dataset.date || switching) return; // another day meanwhile
-  if (!before || versionOf(doc) !== versionOf(document)) {
+  if (versionOf(doc) !== versionOf(document)) {
+    updateWaiting = true;
+    return;
+  }
+  if (!before) {
     switchDay(location.href, false, () => {}, true);
     return;
   }
@@ -201,6 +218,7 @@ async function mergeMenus(old, doc) {
   for (const list of lists) sortDishes(list);
   if (settings.openAll === true) {
     for (const dish of added) openFully(dish.querySelector('details'));
+    watchHeads();
   }
   // The open dish, if it changed or its canteen did, opens again in its new copy.
   const reopened = openState && !open.isConnected
@@ -220,6 +238,7 @@ async function mergeMenus(old, doc) {
   showLanguage(); // the new elements' attributes
   showDistances();
   refreshStatus();
+  showWeekLinks();
   apply();
   markCalendar();
   showOtherDay();
@@ -343,10 +362,9 @@ function askWorker(message) {
 function showOffline() {
   const saved = Number(body.dataset.saved) || shownAt;
   offlineNotice.hidden = false;
+  const clock = { timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
   setText(document.getElementById('offline-text'), 'offline', mode()
-    ? `${isoDate(saved)}T${new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Europe/Zurich', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-    }).format(saved)}`
+    ? `${isoDate(saved)}T${new Intl.DateTimeFormat('en-GB', clock).format(saved)}`
     : new Intl.DateTimeFormat('de-CH', {
       timeZone: 'Europe/Zurich', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
     }).format(saved).replace(',', ''));

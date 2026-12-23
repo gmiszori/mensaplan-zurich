@@ -2,7 +2,7 @@
 // same through the server, which only sees them encrypted.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inEachBrowser, launch, waitFor } from './helpers.mjs';
+import { inEachBrowser, launch, PHONE, waitFor } from './helpers.mjs';
 
 // Settings for a new profile, saved before the page loads.
 const withSettings = (page, settings) => page.addInitScript((s) => {
@@ -155,6 +155,19 @@ inEachBrowser((t) => {
       await b.page.waitForTimeout(700);
       assert.deepEqual([(await settingsOf(a)).diet, (await settingsOf(b)).diet], ['vegetarian', 'vegetarian']);
 
+      // The Informatiker mode comes and goes on A without loading its page again.
+      await a.page.evaluate(() => { window.samePage = true; });
+      const brand = (text) => a.page.waitForFunction((t) => document.querySelector('.brand').innerText === t, text, { timeout: 3000 });
+      const title = await a.page.locator('.brand').innerText();
+      await b.page.evaluate(() => document.getElementById('settings').close());
+      await b.page.keyboard.press('Escape');
+      for (const [mode, text] of [['informatiker', 'MENSAPLAN_ZUERICH'], ['', title]]) {
+        if (mode) await b.page.evaluate(() => { document.getElementById('cs-question').showModal(); document.getElementById('cs-yes').click(); });
+        else await b.page.evaluate(() => document.getElementById('mode-switch').click());
+        await brand(text);
+      }
+      assert.equal(await a.page.evaluate(() => window.samePage), true, 'the page was loaded again');
+
       // Starred on B, a dish is starred on A, though A already had others from this page view.
       for (const [from, to] of [[b, a], [a, b]]) {
         const star = from.page.locator('.canteen:not([hidden]) .dishes:not([hidden]) > .dish:not([hidden]):not([data-starred])').first();
@@ -228,6 +241,64 @@ inEachBrowser((t) => {
     } finally {
       await a.close();
       await b.close();
+    }
+  });
+
+  test('after a change that could not be sent, the sync page says so, and says synced once it was', async () => {
+    const s = await launch(t, { ...PHONE, serviceWorkers: 'block' }); // WebKit's would answer past the route
+    try {
+      await s.page.goto(`${t.site.url}/`);
+      await ready(s);
+      await openSyncPage(s);
+      await s.page.click('#sync-start');
+      await s.page.waitForSelector('[data-sync-view="on"]:not([hidden])', { timeout: 20000 });
+      const status = () => s.page.locator('#sync-status').innerText();
+      assert.match(await status(), /^Synced \d/);
+      await s.page.route('**/api/sync/**', (r) => r.fulfill({ status: 503, body: 'down' }));
+      await s.page.click('#settings .sheet-page:not([hidden]) .sheet-back');
+      const tried = s.page.waitForResponse('**/api/sync/push');
+      await s.page.click('[data-setting="search"]');
+      await tried;
+      await s.page.click('[data-open-page="sync"]');
+      await s.page.waitForTimeout(300);
+      assert.match(await status(), /^Couldn't sync/, 'when the page is opened again');
+      await s.page.unroute('**/api/sync/**');
+      await s.page.evaluate(() => window.dispatchEvent(new Event('online'))); // rather than wait for the next try
+      await s.page.waitForFunction(() => /^Synced \d/.test(document.getElementById('sync-status').innerText), null, { timeout: 30000 });
+      assert.deepEqual(s.errors.filter((e) => !e.includes('503')), []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the share button hands the sync link, and nothing else, to the share sheet', async () => {
+    for (const canShare of [true, false]) {
+      const s = await launch(t);
+      try {
+        await s.page.addInitScript((can) => {
+          Object.defineProperty(navigator, 'share', { value: can ? async (data) => { window.shared = data; } : undefined, configurable: true });
+        }, canShare);
+        await s.page.goto(`${t.site.url}/`);
+        await ready(s);
+        await openSyncPage(s);
+        await s.page.click('#sync-start');
+        await s.page.waitForSelector('[data-sync-view="on"]:not([hidden])', { timeout: 20000 });
+        assert.equal(await s.page.isVisible('#sync-share'), canShare);
+        assert.equal(await s.page.isVisible('#sync-copy'), true);
+        if (canShare) {
+          assert.match(await s.page.getAttribute('#sync-share', 'aria-label'), /^(Share link|Link teilen)$/);
+          // Right beside "Copy link", as tall.
+          const [copy, share] = [await s.page.locator('#sync-copy').boundingBox(), await s.page.locator('#sync-share').boundingBox()];
+          assert.ok(share.x > copy.x + copy.width && share.x - copy.x - copy.width < 20, JSON.stringify([copy, share]));
+          assert.ok(Math.abs(copy.y - share.y) < 1 && Math.abs(copy.height - share.height) < 1, JSON.stringify([copy, share]));
+          await s.page.click('#sync-share');
+          const { secret } = await chainOf(s);
+          assert.deepEqual(await waitFor(s.page, () => window.shared), { url: new URL(`/#sync=${secret}`, t.site.url).href });
+        }
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 

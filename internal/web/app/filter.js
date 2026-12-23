@@ -193,7 +193,10 @@ function apply() {
   }
 
   document.getElementById('no-results').hidden = shown > 0 || cards.length === 0;
-  notice('starred-hits', 'starredToday', starredHits);
+  // It isn't the filters' doing if no canteen serves the meal that day.
+  const served = cards.some((card) => card.querySelector(`.dishes[data-meal="${state.meal}"] .dish`));
+  setText(document.getElementById('no-results-text'), served ? 'noResults' : state.meal === 'dinner' ? 'noneDinner' : 'noneLunch');
+  notice('starred-hits', starredHits === 1 ? 'starredTodayOne' : 'starredToday', starredHits);
 
   for (const button of document.querySelectorAll('[data-meal-button]')) {
     button.setAttribute('aria-pressed', String(button.dataset.mealButton === state.meal));

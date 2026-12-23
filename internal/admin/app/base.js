@@ -11,6 +11,9 @@
 // charts, or ← and → on a focused chart.
 'use strict';
 
+// Only the part of the page the address names is shown (showParts).
+document.documentElement.classList.add('js');
+
 // The theme set on the site (boot.js does the same there), before the page is drawn.
 try {
   const theme = JSON.parse(localStorage.getItem('mp') || '{}')?.theme;

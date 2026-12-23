@@ -38,9 +38,9 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's
   own pages, and at most 10 a second overall. Counts (how often a week was opened since the last
   report, say) come in ranges; an error is named by its place in `app.js` alone, a part and a
-  line the server checks against its own script, never by its message. Each field, and the 10 minutes the report arrived
-  in, is added to the day's totals on its own, never in combination; nothing else about the
-  request is kept. Totals are kept for 90 days.
+  line the server checks against its own script, never by its message. Each field, and the 10
+  minutes the report arrived in, is added to the day's totals on its own, never in combination;
+  nothing else about the request is kept. Totals are kept for 90 days.
 - **Made-up reports cost work.** Each report brings the solution of a puzzle from
   `GET /api/stats/challenge` (proof of work), which a phone solves in a background worker in
   about a second. Each puzzle counts once, for 10 minutes, and is signed with a key
@@ -59,25 +59,25 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   only once, and resizing at the same time may use at most the memory of three of the largest
   photos (counting the resizer's buffers), so photos arriving
   together can't either. An image that makes a decoder crash fails only that photo.
-- **Admin page behind two locks.** Cloudflare
-  Access asks for the login, and the server checks Access's signed token itself (RS256,
-  audience, issuer and expiry, against the team's published keys), so a request that gets
-  around Cloudflare is still refused. Without Access configured, the page doesn't exist. It is
-  never cached and asks search engines not to index it.
+- **Admin page behind two locks.** Cloudflare Access asks for the login, and the server checks
+  Access's signed token itself (RS256, audience, issuer and expiry, against the team's published
+  keys), so a request that gets around Cloudflare is still refused. Without Access configured, the
+  page doesn't exist. It is never cached and asks search engines not to index it.
 - **Limited admin buttons.** All that `/admin` can fetch is menus and failed photos, only
   from the known sources. The buttons need the same login and work only from the page itself, so
   another website can't press them. One refresh runs at a time, and after everything was fetched
   three times in a row, the next is possible about every 3 minutes, so even a stolen login can't
   flood the sources. The only other button marks warnings and errors as seen. Requests without a
   login are logged at most once a minute.
-- **No accounts, no personal data.** Nothing on the server can be changed from outside:
-  refreshes run on the timer, when started on the admin page, or once when a photo on the menus
-  turns out to be deleted at its source. Responses from the sources are size-limited, and so is
-  the work that FOOD2050's page data, whose parts refer to each other, can cause. The logs leave
-  out visitors' addresses and all request headers, so nothing personal is stored. The same goes
-  for the saved warnings and errors (`data/logs/`) and for `data/monitor.json`:
-  requests are counted by kind of route, status and duration only. Sync chains (`data/sync/`)
-  are encrypted with keys only the visitor's devices have.
+- **No accounts, no personal data.** Nothing on the server can be changed from outside: refreshes
+  run on the timer, when started on the admin page, or once when a photo on the menus turns out to
+  be deleted at its source. Addresses that don't exist get the same small page (or line of text)
+  each, which doesn't repeat the address, and no folder lists its files. Responses from the sources
+  are size-limited, and so is the work that FOOD2050's page data, whose parts refer to each other,
+  can cause. The logs leave out visitors' addresses and all request headers, so nothing personal is
+  stored. The same goes for the saved warnings and errors (`data/logs/`) and for
+  `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync chains
+  (`data/sync/`) are encrypted with keys only the visitor's devices have.
 - **Locked-down containers.** The image holds only the program (distroless, about 20 MB). Both
   containers run as unprivileged users on a read-only filesystem with a memory limit, without
   Linux capabilities (Caddy keeps only the one to listen on ports 80 and 443), and can't gain

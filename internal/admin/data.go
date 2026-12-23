@@ -23,6 +23,8 @@ type chartData struct {
 	Storage  storageData `json:"storage"`
 	Weekdays []weekday   `json:"weekdays"` // Monday to Sunday
 	Week     []weekDay   `json:"week"`     // Monday to Sunday
+	// Refreshes are the kept refreshes of the menus.
+	Refreshes refreshData `json:"refreshes"`
 }
 
 // weekdayWeeks is how many weeks back the averages per weekday go.
@@ -113,7 +115,7 @@ type minuteData struct {
 func (p *Page) data() chartData {
 	snap := p.Monitor.Snapshot()
 	now := snap.Now.In(p.Zone)
-	d := chartData{Now: now.Unix()}
+	d := chartData{Now: now.Unix(), Refreshes: p.refreshes(snap)}
 
 	const n = monitor.MinuteSlots
 	m := &d.Minutes
@@ -148,10 +150,12 @@ func (p *Page) data() chartData {
 	first := now.AddDate(0, 0, -(monitor.KeepDays - 1))
 	f := &d.Features
 	f.Start, f.Values, f.Counts = first.Format(time.DateOnly), map[string][]string{}, map[string][]*int{}
-	for _, field := range usageFields {
-		f.Values[field.name] = stats.Fields[field.name]
-		for _, value := range stats.Fields[field.name] {
-			f.Counts[field.name+"="+value] = make([]*int, monitor.KeepDays)
+	for _, group := range usageFields {
+		for _, field := range group.fields {
+			f.Values[field.name] = stats.Fields[field.name]
+			for _, value := range stats.Fields[field.name] {
+				f.Counts[field.name+"="+value] = make([]*int, monitor.KeepDays)
+			}
 		}
 	}
 	f.Reports = make([]*int, monitor.KeepDays)

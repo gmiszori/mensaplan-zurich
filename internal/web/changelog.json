@@ -1,5 +1,21 @@
 [
   {
+    "version": "2.0.2",
+    "date": "2026-12-23",
+    "features": [
+      { "en": "Share a sync chain's link straight from the settings, with the button beside \"Copy link\".", "de": "Teile den Link einer Sync-Kette direkt aus den Einstellungen, mit dem Knopf neben «Link kopieren»." }
+    ],
+    "fixes": [
+      { "en": "After an update, the site opens with the new version more often, and no longer loads again while you use it.", "de": "Nach einem Update öffnet sich die Seite öfter gleich mit der neuen Version und lädt nicht mehr neu, während du sie benutzt." },
+      { "en": "The names under \"No lunch\" and \"No dinner\" open the canteen's week, like all the others, instead of a map.", "de": "Die Namen unter «Kein Mittagessen» und «Kein Abendessen» öffnen wie alle anderen die Woche der Mensa statt einer Karte." },
+      { "en": "The top bar moves more smoothly with the scrolling.", "de": "Die obere Leiste bewegt sich flüssiger mit dem Scrollen." },
+      { "en": "The star, a canteen's name and other small links are easier to tap, and every setting fits on narrow phones.", "de": "Der Stern, der Name einer Mensa und andere kleine Links sind leichter zu treffen, und auf schmalen Handys haben alle Einstellungen Platz." },
+      { "en": "An evening without dinner says so, instead of blaming your filters.", "de": "An einem Abend ohne Abendessen steht das jetzt da, statt dass es an deinen Filtern läge." },
+      { "en": "Sync chains: the settings say when your last change could not be sent yet, instead of \"Synced\".", "de": "Sync-Ketten: Die Einstellungen sagen, wenn deine letzte Änderung noch nicht gesendet werden konnte, statt «Synchronisiert»." },
+      { "en": "An address that doesn't exist shows a page with a way to the menus.", "de": "Eine Adresse, die es nicht gibt, zeigt eine Seite mit einem Weg zu den Menüs." }
+    ]
+  },
+  {
     "version": "2.0.1",
     "date": "2026-12-23",
     "features": [

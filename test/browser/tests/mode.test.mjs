@@ -116,8 +116,26 @@ inEachBrowser((t) => {
 
       // Its own switch, in the settings, turns it off.
       assert.equal(await s.page.locator('#set-mode').innerText(), 'informatiker');
-      await Promise.all([s.page.waitForEvent('load'), s.page.click('#mode-switch')]);
+      // Without loading the page again; every text is as on a page that never was in the mode.
+      const texts = () => s.page.evaluate(() => {
+        const out = [];
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) if (walker.currentNode.data.trim()) out.push(walker.currentNode.data);
+        return out;
+      });
+      await s.page.evaluate(() => { window.samePage = true; });
+      await s.page.click('#mode-switch');
+      await s.page.waitForFunction(() => !document.documentElement.dataset.mode);
+      assert.equal(await s.page.evaluate(() => window.samePage && document.getElementById('settings').open), true, 'the page was loaded again');
+      const after = await texts();
+      const photos = await firstThumbs(s.page);
+      await s.page.reload();
       await s.page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await s.page.click('#open-settings');
+      const fresh = await texts();
+      assert.deepEqual(after.filter((text) => !fresh.includes(text)), []);
+      assert.deepEqual(fresh.filter((text) => !after.includes(text)), []);
+      assert.ok(photos.every((img) => !img.src.includes('ascii')), JSON.stringify(photos));
       assert.equal(await s.page.evaluate(() => document.documentElement.dataset.mode), undefined);
       assert.equal(await s.page.evaluate(() => JSON.parse(localStorage.getItem('mp')).mode), undefined);
       assert.equal(await s.page.locator('.brand').innerText(), 'Mensaplan Zürich');
