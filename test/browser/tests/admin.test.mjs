@@ -342,6 +342,8 @@ inEachBrowser((t) => {
         const main = () => s.page.$eval('main', (el) => el.getBoundingClientRect().width);
         const width = await main();
         if (device === HUGE) assert.equal(width, 1640 + 2 * await s.page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('main')).paddingLeft)));
+        // The top bar and the footer take the whole window.
+        assert.deepEqual(await s.page.$$eval('.site-header, .page-meta', (els) => els.map((el) => el.getBoundingClientRect().width)), [device.viewport.width, device.viewport.width]);
         // Here also a long line of words, like the list of failing canteens when all of them fail.
         await s.page.$eval('#live-status .notice-line', (el) => { el.append(' Mensa'.repeat(800)); });
         for (const part of PARTS) {

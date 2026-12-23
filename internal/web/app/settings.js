@@ -74,41 +74,51 @@ function swipeCloses(sheet) {
   let startY = null;
   let startTime = 0;
   let pulled = 0;
+  // Closed otherwise while a finger is on it: it isn't moved any more, or it would open there.
+  const isClosing = () => closingSheets.has(sheet) || !sheet.open;
+  const springBack = () => {
+    sheet.style.transform = '';
+    if (pulled > 0 && !reduceMotion.matches) {
+      sheet.animate([{ transform: `translateY(${pulled}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+    }
+    pulled = 0;
+  };
   sheet.addEventListener('touchstart', (e) => {
+    if (startY !== null && !isClosing()) springBack(); // a second finger ends the pull
     startY = null;
-    if (sheetIsCentred.matches || e.touches.length !== 1 || sheet.scrollTop > 0) return;
+    if (sheetIsCentred.matches || e.touches.length !== 1 || sheet.scrollTop > 0 || isClosing()) return;
     if (e.target.closest('input, select, textarea')) return;
     startY = e.touches[0].clientY;
     startTime = e.timeStamp;
     pulled = 0;
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {
-    if (startY === null) return;
+    if (startY === null || isClosing()) return;
     const dy = e.touches[0].clientY - startY;
     if (pulled === 0 && dy < 0) {
+      springBack(); // pulled down and up again
       startY = null;
       return;
     }
     // A tap's jitter is not a pull: the first PULL_START pixels pass as a tap.
     if (pulled === 0 && dy < PULL_START) return;
-    e.preventDefault(); // instead of the sheet's own bounce
+    // The sheet moves, not its content. Safari may have started to scroll that during the first
+    // pixels, and then doesn't stop: it stays at its top (the bounce there is off, see app.css).
+    if (e.cancelable) e.preventDefault();
     pulled = Math.max(0, dy);
+    if (sheet.scrollTop !== 0) sheet.scrollTop = 0;
     sheet.style.transform = `translateY(${pulled}px)`;
   }, { passive: false });
   const end = (e) => {
     if (startY === null) return;
     startY = null;
-    if (pulled === 0) return;
+    if (isClosing()) return;
     const fast = pulled / Math.max(1, e.timeStamp - startTime) > 0.5; // px per ms
     if (pulled > 120 || (pulled > 40 && fast)) {
       closeSheet(sheet, pulled);
     } else {
-      sheet.style.transform = '';
-      if (!reduceMotion.matches) {
-        sheet.animate([{ transform: `translateY(${pulled}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
-      }
+      springBack();
     }
-    pulled = 0;
   };
   sheet.addEventListener('touchend', end);
   sheet.addEventListener('touchcancel', end);
@@ -137,7 +147,7 @@ function showPage(name, from = null) {
   if (page !== mainPage) {
     mainScroll = dialog.scrollTop;
     openedFrom = from;
-    dialog.style.minHeight = `${dialog.offsetHeight}px`;
+    dialog.style.minHeight = `min(${dialog.offsetHeight}px, var(--most))`; // less once the phone is turned
   }
   leaving.hidden = true;
   page.hidden = false;

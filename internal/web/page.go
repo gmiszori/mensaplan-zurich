@@ -45,8 +45,7 @@ type pageData struct {
 	Allergens []option
 	Canteens  []canteenView
 	Idle      []idleView    // the canteens without the lunch or dinner they usually have that weekday, listed after the others
-	Footer    template.HTML // where the menus come from
-	Updated   template.HTML // when they were last refreshed
+	Updated   template.HTML // when the menus were last refreshed
 	JSTexts   string        // every interface text in both languages and every mode, as JSON, for app.js
 	Stats     bool          // the page sends anonymous usage reports, see Server.Stats
 	Sync      bool          // the page offers sync chains, see Server.Sync
@@ -331,7 +330,6 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 		updated = latest.In(s.Zone).Format("02.01.2006 15:04")
 		unix = strconv.FormatInt(latest.Unix(), 10)
 	}
-	p.Footer = tr("footer")
 	if updated == "" {
 		p.Updated = trEach("updated", func(lang string) []any { return []any{texts[lang]["never"], unix} })
 	} else {

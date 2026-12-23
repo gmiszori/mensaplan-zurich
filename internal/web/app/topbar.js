@@ -35,14 +35,17 @@ let barHeld = false; // the bar keeps still instead of scrolling with the page
 // browser lay out the page just for that.
 let barHeight = topbar.getBoundingClientRect().height; // exact: whole pixels would move the page a little
 
-// Safari on iPhones shows the page behind the clock as well, above the window's top (since iOS 26,
-// held upright). The bar goes out past that, or its title would stay there. 68px is the most
-// there is, on the iPhone Air; the page can't ask.
+// Since iOS 26, iPhones show the page behind the clock as well, above the window's top: in Safari
+// and in the app on the home screen, held upright (iPads in the app, either way). The bar goes
+// out past that, or its title would stay there. 68px is the most there is, on the iPhone Air;
+// the page can't ask. Nor does the app name its version, so what came with iOS 26 tells it
+// (animations that follow the scrolling). Only iPhones and iPads know navigator.standalone.
 const CLOCK = 68;
-const safari = navigator.userAgent.match(/iPhone.* Version\/(\d+)/);
-const behindClock = navigator.standalone === false && Number(safari?.[1]) >= 26;
+const isIPhone = /iPhone/.test(navigator.userAgent);
+const behindClock = (navigator.standalone === true || (navigator.standalone === false && isIPhone && / Version\//.test(navigator.userAgent)))
+  && CSS.supports('animation-timeline', 'scroll()');
 const upright = matchMedia('(orientation: portrait)');
-const furthestOut = () => barHeight + (behindClock && upright.matches ? CLOCK : 0);
+const furthestOut = () => barHeight + (behindClock && (upright.matches || !isIPhone) ? CLOCK : 0);
 
 // setShift pushes the bar up by px, and has it go on from there with the page.
 function setShift(px) {
@@ -62,6 +65,7 @@ function holdBar(px = shift) {
 }
 
 function drawBar() {
+  if (barAway && shift < barHeight) setAway(false); // it comes in
   placeHeads();
   const out = barHeld ? Math.round(shift) : furthestOut(); // the furthest out it goes
   root.style.setProperty('--bar-height', `${barHeight}px`);
@@ -116,10 +120,32 @@ function watchHeads() {
 
 // keepBar has the bar stay where it is after the page scrolled by itself, to keep something in
 // its place on the screen while what is above it changed (a starred dish, say): the scrolling
-// isn't the visitor's. Only at the top of the page does the bar come in all the same.
+// isn't the visitor's, nor is what is still reported of it a moment later.
+// At the very top of the page the bar can't be out. So a bar that is keeps the page from going
+// up there: a canteen starred far down, now the first, then stands at the window's top. That is
+// the bar's height from the page's top, not enough for it to be past the clock as well (see
+// CLOCK): it is hidden there (barAway) until the visitor scrolls up.
+const KEEP = 150;
+let keptOut = 0;
+let keptTimer = 0;
+let barAway = false;
 function keepBar() {
+  keptOut = barAway ? furthestOut() : shift;
+  const least = Math.ceil(Math.min(keptOut, barHeight));
+  if (window.scrollY < least) window.scrollTo({ top: least, behavior: 'instant' });
+  clearTimeout(keptTimer);
+  keptTimer = setTimeout(() => { keptTimer = 0; }, KEEP);
+  stayPut();
+}
+function stayPut() {
   lastY = clampedY();
-  if (!barHeld) setShift(Math.min(shift, lastY));
+  if (barHeld) return;
+  setShift(Math.min(keptOut, lastY));
+  setAway(shift >= barHeight && shift < keptOut);
+}
+function setAway(away) {
+  barAway = away;
+  root.toggleAttribute('data-bar-away', away);
 }
 
 // releaseBar has the bar go on with the page from where both are now, once a dish has opened:
@@ -139,6 +165,11 @@ window.addEventListener('scroll', () => {
     holdBar(0);
     return;
   }
+  if (keptTimer) {
+    stayPut();
+    return;
+  }
+  if (barAway && (dy < 0 || shift + dy >= furthestOut())) setAway(false);
   // Never further out than the page has scrolled, so it is all the way in at the top.
   const next = Math.min(between(0, shift + dy, furthestOut()), y);
   const there = between(0, y - barPlace, furthestOut()); // how far out the browser has it
