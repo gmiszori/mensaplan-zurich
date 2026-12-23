@@ -201,17 +201,24 @@ inEachBrowser((t) => {
     }
   });
 
-  // There, the bar goes out past the clock as well, which stands above the window's top.
-  test('in Safari on iPhones, the top bar goes out past the clock and comes back in', async () => {
-    const userAgent = (version) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Mobile/15E148 Safari/604.1`;
-    for (const [version, standalone, clock] of [['27.3', false, 68], ['27.3', true, 0], ['18.6', false, 0]]) {
-      const s = await launch(t, { ...PHONE, viewport: { width: 390, height: 500 }, userAgent: userAgent(version) });
+  // There, the bar goes out past the clock as well, which stands above the window's top: in Safari
+  // and in the app on the home screen, which doesn't call itself Safari. Not before iOS 26, nor
+  // held sideways, nor in other browsers, which have a bar of their own there.
+  test('on iPhones, the top bar goes out past the clock and comes back in', async () => {
+    const agent = (rest) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`;
+    const [safari, app, chrome] = [agent('Version/27.3 Mobile/15E148 Safari/604.1'), agent('Mobile/15E148'), agent('CriOS/143.0.0.0 Mobile/15E148 Safari/604.1')];
+    for (const [what, userAgent, standalone, clock, old, width] of [
+      ['Safari', safari, false, 68], ['the app', app, true, 68], ['Safari before iOS 26', safari, false, 0, true],
+      ['the app before iOS 26', app, true, 0, true], ['the app held sideways', app, true, 0, false, 700], ['Chrome', chrome, false, 0]]) {
+      const s = await launch(t, { ...PHONE, viewport: { width: width ?? 390, height: 500 }, userAgent });
       try {
         const { page } = s;
-        await s.context.addInitScript((standalone) => {
+        await s.context.addInitScript(({ standalone, old }) => {
           Object.defineProperty(Navigator.prototype, 'standalone', { get: () => standalone, configurable: true });
+          const supports = CSS.supports.bind(CSS);
+          CSS.supports = (...what) => (what[0] === 'animation-timeline' ? !old : supports(...what));
           localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
-        }, standalone);
+        }, { standalone, old });
         await page.goto(`${t.site.url}/`);
         await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
         const { out, height } = await page.evaluate(async () => {
@@ -225,7 +232,7 @@ inEachBrowser((t) => {
           return { out, height: bar.offsetHeight };
         });
         const furthest = height + clock;
-        assert.deepEqual(out, [20, furthest, furthest, furthest - 20, 0, 0, furthest], `Safari ${version}, ${standalone ? 'app' : 'tab'}`);
+        assert.deepEqual(out, [20, furthest, furthest, furthest - 20, 0, 0, furthest], what);
         assert.deepEqual(s.errors, []);
       } finally {
         await s.close();
@@ -290,6 +297,66 @@ inEachBrowser((t) => {
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
+    }
+  });
+
+  // A canteen starred far down the page becomes the first one. At the very top of the page the
+  // bar would have to come in, so the page stays just below it.
+  test('a bar that is out stays out when a canteen is starred, until the visitor scrolls up', async () => {
+    for (const app of [false, true]) {
+      const s = await launch(t, { ...PHONE, viewport: { width: 390, height: 600 }, ...(app && { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148' }) });
+      try {
+        const { page } = s;
+        await s.context.addInitScript((app) => {
+          if (app) Object.defineProperty(Navigator.prototype, 'standalone', { get: () => true, configurable: true });
+          localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+        }, app);
+        await page.goto(`${t.site.url}/`);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        const seen = await page.evaluate(async () => {
+          const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          const bar = document.getElementById('topbar');
+          const height = bar.offsetHeight;
+          // How much of the bar shows: below the window's top, or behind the clock above it.
+          const shows = () => {
+            const { bottom } = bar.getBoundingClientRect();
+            return Math.round(Math.max(bottom, getComputedStyle(bar).opacity === '0' ? 0 : bottom + (navigator.standalone ? 68 : 0)));
+          };
+          const during = async (act) => {
+            let most = -Infinity;
+            act();
+            for (const start = performance.now(); performance.now() - start < 700;) {
+              await new Promise(requestAnimationFrame);
+              most = Math.max(most, shows());
+            }
+            return most;
+          };
+          scrollTo(0, 600);
+          await wait(300);
+          const star = [...document.querySelectorAll('.canteen:not([hidden]) [data-favourite]')].find((el) => el.getBoundingClientRect().top > 100);
+          const starred = await during(() => star.click());
+          const first = document.querySelector('.canteen:not([hidden])').contains(star);
+          const top = star.getBoundingClientRect().top;
+          const y = scrollY;
+          const unstarred = await during(() => star.click());
+          const far = scrollY;
+          await during(() => star.click());
+          scrollBy(0, -20);
+          await wait(400);
+          const up = [Math.round(bar.getBoundingClientRect().bottom), getComputedStyle(bar).opacity];
+          scrollTo(0, 0);
+          await wait(300);
+          return { height, starred, first, top, y, unstarred, far, up, end: Math.round(bar.getBoundingClientRect().top) };
+        });
+        const what = `${app ? 'app' : 'phone'}: ${JSON.stringify(seen)}`;
+        assert.ok(seen.starred <= 0 && seen.unstarred <= 0, `the bar shows, ${what}`);
+        assert.ok(seen.first && seen.top >= 0 && seen.top < 60, `the canteen is not at the top, ${what}`);
+        assert.ok(Math.abs(seen.y - seen.height) <= 1 && seen.far > 200, `the page is elsewhere, ${what}`);
+        assert.deepEqual([seen.up, seen.end], [[20, '1'], 0], what);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 

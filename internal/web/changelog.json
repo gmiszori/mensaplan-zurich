@@ -1,5 +1,14 @@
 [
   {
+    "version": "2.0.4",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      { "en": "In the app on iPhones, the top bar goes all the way out again, instead of stopping behind the clock.", "de": "In der App auf dem iPhone verschwindet die obere Leiste wieder ganz, statt hinter der Uhr stehen zu bleiben." },
+      { "en": "The top bar no longer jumps back in when you star a canteen further down.", "de": "Die obere Leiste springt nicht mehr zurück ins Bild, wenn du weiter unten eine Mensa markierst." }
+    ]
+  },
+  {
     "version": "2.0.3",
     "date": "2026-12-23",
     "features": [],
