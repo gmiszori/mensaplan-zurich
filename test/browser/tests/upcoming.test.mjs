@@ -119,7 +119,9 @@ inEachBrowser((t) => {
       await page.click('#settings [data-open-page="star"]');
       await page.waitForFunction(() => document.querySelectorAll('#settings [data-setting="star"] .star-next').length === 3);
       const lines = await page.$$eval('#settings [data-setting="star"] button', (rows) => rows.map((r) => r.querySelector('.star-next').innerText));
-      const date = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${s.days[2]}T12:00:00Z`));
+      // Written by the browser, as not every version puts a comma after the weekday.
+      const short = (day) => page.evaluate((d) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${d}T12:00:00Z`)), day);
+      const date = await short(s.days[2]);
       assert.deepEqual(lines, [`Next: Today · ${name}`, `Next: ${date} · ${name}`, 'Not on the menus of the coming days']);
 
       // After lunch (until 14:00 on the test site), today's lunch is over: next is tomorrow's.
@@ -132,7 +134,7 @@ inEachBrowser((t) => {
       await page.click('#settings [data-open-page="star"]');
       await page.waitForFunction(() => document.querySelectorAll('#settings [data-setting="star"] .star-next').length === 3);
       const after = await page.$$eval('#settings [data-setting="star"] button', (rows) => rows.map((r) => r.querySelector('.star-next').innerText));
-      const tomorrow = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(`${s.days[1]}T12:00:00Z`));
+      const tomorrow = await short(s.days[1]);
       assert.deepEqual(after, ['Not on the menus of the coming days', `Next: ${tomorrow} · ${name}`, `Next: Today · ${name}`]);
       assert.deepEqual(s.errors, []);
     } finally {

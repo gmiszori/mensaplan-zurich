@@ -19,6 +19,7 @@
   <!-- The manifest alone opens the app full screen, but iOS is reported to show the launch
        images below only for a page that declares itself a web app with this older tag. -->
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes"><!-- its new name, which Chrome asks for -->
   <!-- What the app shows while it starts, instead of a blank screen (see launchImages). -->
   {{- range .Launch}}
   <link rel="apple-touch-startup-image" href="/static/{{.Path}}?v={{$.Version}}" media="{{.Media}}">
@@ -72,7 +73,9 @@
 
 <!-- The top bar follows the page out of the screen while scrolling down and back in while
      scrolling up (see app.js). The search row shows only when the visitor turned it on in the
-     settings (boot.js sets html[data-search] before anything is drawn). -->
+     settings (boot.js sets html[data-search] before anything is drawn). The two boxes around
+     it let the browser move it (see topbar.js). -->
+<div class="bar-track" id="bar-track"><div class="bar-run">
 <header class="topbar" id="topbar">
   <div class="container site-header">
     <h1 class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></h1>
@@ -89,6 +92,7 @@
     </label>
   </div>
 </header>
+</div></div>
 
 <!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
      bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
@@ -184,7 +188,8 @@
   <div class="canteens" id="canteens">
     {{range .Canteens}}
     <section class="canteen" data-order="{{.Order}}" data-id="{{.ID}}" data-campus="{{.Campus}}" data-hours="{{.Hours}}"{{if .Next}} data-next="{{.Next}}"{{end}} data-name="{{.Name}}" data-lat="{{.Lat}}" data-lng="{{.Lng}}" data-address="{{.Address}}" data-map="{{.MapURL}}">
-      <div class="canteen-head">
+      {{- /* The boxes around the title let it stick under the top bar (see placeHeads in topbar.js). */}}
+      <div class="head-track"><div class="head-run"><div class="canteen-head">
         <button class="star" type="button" data-favourite aria-pressed="false" aria-label="{{call $.T "favourite"}}: {{.Name}}" data-i18n="aria-label:favourite" data-i18n-suffix=": {{.Name}}"><svg><use href="#i-star"/></svg></button>
         <div class="canteen-title">
           <h2><button class="canteen-name" type="button" data-week aria-haspopup="dialog">{{.Name}}</button></h2>
@@ -194,7 +199,7 @@
           </div>
         </div>
         {{if .Hours}}<span class="status" data-status hidden></span>{{end}}
-      </div>
+      </div></div></div>
       {{range .Meals}}
       <ul class="dishes" data-meal="{{.Kind}}">
         {{range .Dishes}}
@@ -259,7 +264,7 @@
     <circle class="rim" cx="40" cy="28" r="12.5"/>
     <path class="cutlery" d="M7 10v8M10 10v8M13 10v8M7 18a3 3 0 0 0 6 0M10 21v25"/>
     <path class="cutlery" d="M70 46V10c3 1 4.5 7 4 15h-4"/>
-  </svg>{{call .B "noResults"}}</p>
+  </svg><span id="no-results-text">{{call .B "noResults"}}</span></p>
 
   <!-- While searching, the matches of the coming days, after the day's own (see upcoming.js). -->
   <section class="upcoming" id="upcoming" aria-labelledby="upcoming-title" hidden>
@@ -270,12 +275,12 @@
 
   <!-- The canteens on the visitor's campuses that serve nothing at the meal shown, but
        usually do on that weekday, after all the others (see showNotServing in app.js). Each name
-       opens the canteen on a map. -->
+       opens the canteen's week, as those above do (see week.js). -->
   <section class="not-serving" id="not-serving" aria-labelledby="not-serving-title" hidden>
     <h2 id="not-serving-title"><span data-for-meal="lunch">{{call .B "noLunch"}}</span><span data-for-meal="dinner">{{call .B "noDinner"}}</span></h2>
     <ul>
       {{- range .Idle}}
-      <li data-id="{{.ID}}" data-campus="{{.Campus}}" data-missing="{{.Missing}}" data-order="{{.Order}}"><a href="{{.MapURL}}" target="_blank" rel="noopener" title="{{call $.T "map"}}" data-i18n="title:map"><span class="fav-mark" aria-hidden="true">★ </span>{{.Name}}</a> <span class="campus">{{.CampusName}}</span></li>
+      <li data-id="{{.ID}}" data-campus="{{.Campus}}" data-missing="{{.Missing}}" data-order="{{.Order}}" data-name="{{.Name}}" data-address="{{.Address}}" data-map="{{.MapURL}}"><button class="canteen-name" type="button" data-week aria-haspopup="dialog"><span class="fav-mark" aria-hidden="true">★ </span>{{.Name}}</button> <span class="campus">{{.CampusName}}</span></li>
       {{- end}}
     </ul>
   </section>
@@ -556,10 +561,14 @@
       </div>
       <div data-sync-view="on" hidden>
         <p>{{call .B "syncOn"}} <span class="sync-status" id="sync-status"></span></p>
-        <h4>{{call .B "syncAdd"}}</h4>
+        <h3>{{call .B "syncAdd"}}</h3>
         <p>{{call .B "syncAddHelp"}}</p>
         <div class="sync-qr" id="sync-qr"></div>
-        <button class="chip" type="button" id="sync-copy">{{call .B "syncCopy"}}</button>
+        <!-- Share only where the browser has a share sheet (see sync.js). -->
+        <div class="sync-buttons">
+          <button class="chip" type="button" id="sync-copy">{{call .B "syncCopy"}}</button>
+          <button class="chip sync-share" type="button" id="sync-share" aria-label="{{call .T "syncShare"}}" data-i18n="aria-label:syncShare" hidden><svg aria-hidden="true"><use href="#i-share"/></svg></button>
+        </div>
         <p class="sync-warning">{{call .B "syncWarning"}}</p>
         <button class="link" type="button" id="sync-leave">{{call .B "syncLeave"}}</button>
       </div>

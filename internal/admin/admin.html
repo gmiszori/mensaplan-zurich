@@ -23,261 +23,88 @@
 
 <header class="topbar">
   <div class="site-header">
-    <a class="brand" href="/admin">Mensaplan Zürich <span class="brand-tag">Admin</span></a>
+    <a class="brand" href="/admin">Mensaplan <span class="brand-tag">Admin</span></a>
+    <!-- One part of the page shows at a time (parts.js); without JavaScript, all of them. -->
+    <nav class="tabs" aria-label="Parts of this page">
+      <a href="#overview">Overview{{if .Problems}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
+      <a href="#visitors">Visitors</a>
+      <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
+      <a href="#server">Server</a>
+    </nav>
     <div class="header-actions">
+      <time id="clock" data-now="{{.ClockMS}}" title="The server's time">{{.Clock}}</time>
       <a class="icon-btn" href="/" aria-label="Open the site" title="Open the site"><svg><use href="#i-site"/></svg></a>
     </div>
   </div>
 </header>
 
-<div class="container layout">
-  <nav class="side" aria-label="On this page">
-    <a class="side-part" href="#health">Health{{if .Problems}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
-    <a href="#h-status">Status</a>
-    <a href="#h-logs">Warnings and errors</a>
-    <a href="#h-refresh">Menu refreshes</a>
-    <a href="#h-photos">Photos</a>
-    <a href="#h-load">Server load</a>
-    <a href="#h-storage">Storage</a>
-    <a href="#h-days">Last 14 days</a>
-    <a class="side-part" href="#usage">Usage</a>
-    <a href="#h-now">Last 24 hours and yesterday</a>
-    <a href="#h-traffic">Browsers and requests</a>
-    <a href="#h-weekdays">Weekdays</a>
-    <a href="#h-usage">Features and first visits</a>
-    <a href="#h-errors">Errors in browsers</a>
-    <a class="side-part" href="#manage">Manage</a>
-    <a href="#h-fetch">Fetch menus</a>
-    <a href="#h-retry">Fetch photos</a>
-  </nav>
-<main class="admin">
+<main class="container admin">
+<!-- Shown when the page can't update itself any more (admin.js). -->
+<p class="live-note" role="status"></p>
 
-<div class="part" id="health" aria-labelledby="part-health" role="region">
-<div class="part-title">
-  <h1 id="part-health">Health{{if .Problems}} <span class="status closed">something needs a look</span>{{else}} <span class="status open">all fine</span>{{end}}</h1>
-  <div class="clock"><span class="label">Server time</span> <time id="clock" data-now="{{.ClockMS}}">{{.Clock}}</time></div>
-</div>
-<div class="part-intro">
-  <p>Is the site working: menu refreshes, photos, errors and the server's load.</p>
-  <!-- Shown when the page can't update itself any more (admin.js). -->
-  <p class="live-note" role="status"></p>
-</div>
-
-<section class="block" aria-labelledby="h-status">
-  <h2 id="h-status">Status</h2>
+<div class="part" id="overview" role="region" aria-labelledby="part-overview">
+  <h1 class="sr-only" id="part-overview">Overview</h1>
   <div id="live-status">
-  <ul class="sources">
-    {{- range .Sources}}
-    <li><span class="status {{if .Stale}}closed{{else}}open{{end}}">{{.Name}}</span> <span class="muted">{{if .Stale}}stale: {{end}}last refresh {{.Updated}}</span></li>
-    {{- end}}
-    {{- with .Portions}}{{if .Status}}
-    <li><span class="status {{.Status}}">Portion weights</span> <span class="muted">{{.Text}}</span></li>
-    {{- end}}{{end}}
-  </ul>
-  {{if .Empty}}<p class="notice-line"><span class="status warn">Empty for 3 refreshes in a row</span> <span class="muted">check their URLs: {{range $i, $e := .Empty}}{{if $i}}, {{end}}{{$e}}{{end}}</span></p>{{end}}
-  {{if .Failing}}<p class="notice-line"><span class="status closed">Failing</span> <span class="muted">{{range $i, $t := .Failing}}{{if $i}}, {{end}}{{$t.Name}}{{end}}: <a href="#h-fetch">fetch again</a></span></p>{{end}}
-  {{if .Unseen.Text}}<p class="notice-line ack" data-until="{{.Unseen.Until}}"><span class="status {{.Unseen.Status}}">Not acknowledged</span> <span class="muted">{{.Unseen.Text}}</span> <button class="btn" type="button" data-do="ack">Acknowledge</button></p>{{end}}
-  <div class="tiles">
-    {{- range .Tiles}}
-    <div class="tile">
-      <div class="label">{{if .Status}}<span class="dot {{.Status}}" aria-hidden="true"></span>{{end}}{{.Label}}</div>
-      <div class="tile-value">{{.Value}}</div>
-      <div class="tile-note">{{.Note}}</div>
-    </div>
-    {{- end}}
-  </div>
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-logs">
-  <h2 id="h-logs">Latest warnings and errors</h2>
-  <div id="live-logs">
-  {{if .Logs}}
-  <div class="scroll">
-  <table class="data">
-    <caption>Since the last start, newest first. Alike ones of the same time share a line: click it for each of them. (Those of the last 30 days are saved in <code>data/logs</code>.)</caption>
-    <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th></tr></thead>
-    <tbody>
-    {{- range .Logs}}
-      <tr{{if .Acked}} class="acked"{{end}}><td class="num">{{.Time}}</td><td><span class="status {{.Status}}">{{.Level}}</span>{{if .Acked}}<span class="sr-only"> (acknowledged)</span>{{end}}</td><td class="wrap">{{if .Entries}}<details class="log-group" data-id="{{.ID}}"><summary>{{.Message}} <strong>{{len .Entries}}×</strong>{{if .Summary}} <span class="muted">{{.Summary}}</span>{{end}}</summary><ul class="mono muted">{{range .Entries}}<li>{{.Time}} {{.Attrs}}</li>{{end}}</ul></details>{{else}}{{.Message}}{{if .Attrs}} <span class="mono muted">{{.Attrs}}</span>{{end}}{{end}}</td></tr>
-    {{- end}}
-    </tbody>
-  </table>
-  </div>
-  {{else}}<p class="empty"><span class="status open">None since the last start</span></p>{{end}}
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-refresh">
-  <h2 id="h-refresh">Menu refreshes</h2>
-  <!-- The arrows replace this with another page of refreshes (admin.js). -->
-  <div id="refreshes">
-  {{if .Runs.Rows}}
-  <div class="scroll">
-  <table class="data runs">
-    <caption>Latest refreshes, newest first. Click one to see each menu page: <span class="status open">ok</span> <span class="status warn">no dishes</span> <span class="status closed">failed</span></caption>
-    <thead><tr><th scope="col">Started</th><th scope="col" class="num">Took</th><th scope="col">ETH</th><th scope="col" class="num">Pages ok</th><th scope="col" class="num">empty</th><th scope="col" class="num">failed</th><th scope="col" class="num">Details read</th><th scope="col" class="num">cached</th><th scope="col" class="num">failed</th></tr></thead>
-    <tbody>
-    {{- range .Runs.Rows}}
-      <tr class="run" data-id="{{.ID}}"><td><button type="button" aria-expanded="false"><span class="dot {{.Status}}" aria-hidden="true"></span>{{.Start}}</button>{{if .Manual}} <span class="label">manual</span>{{end}}{{if .Photo}} <span class="label" title="Started by itself: a canteen deleted a photo">photo</span>{{end}}</td><td class="num">{{.Took}}</td><td class="wrap cut">{{.ETH}}{{if .Food2050}}; FOOD2050: {{.Food2050}}{{end}}</td><td class="num">{{.OK}}</td><td class="num">{{.Empty}}</td><td class="num">{{.Failed}}</td><td class="num">{{.Fetched}}</td><td class="num">{{.Cached}}</td><td class="num">{{.DFailed}}</td></tr>
-      <tr class="run-pages" hidden><td colspan="9"><div class="run-box">
-        {{- if .Error}}
-        <p class="run-error">{{.Error}}</p>
+    <div class="attention{{if .Problems}} bad{{end}}">
+      <p class="attention-title"><span class="status {{if .Problems}}closed{{else if .Unseen.Text}}warn{{else}}open{{end}}">{{if .Problems}}Needs a look{{else if .Unseen.Text}}New warnings{{else}}All fine{{end}}</span></p>
+      <div class="attention-lines">
+        {{- range .Sources}}{{if .Stale}}
+        <p class="notice-line"><strong>{{.Name}} is stale</strong>: last refresh {{.Updated}}</p>
+        {{- end}}{{end}}
+        {{- if .Failing}}
+        <p class="notice-line"><strong>Failing</strong> {{range $i, $t := .Failing}}{{if $i}}, {{end}}{{$t.Name}}{{end}}: <a href="#h-fetch">fetch again</a></p>
         {{- end}}
-        <div class="strip" role="group" aria-label="Menu pages in the refresh of {{.Start}}">
-          {{- range $i, $c := .Cells}}<button type="button" class="cell {{.Class}}" tabindex="{{if $i}}-1{{else}}0{{end}}" data-name="{{.Name}}" data-status="{{.Status}}" data-text="{{.Text}}" aria-label="{{.Name}}: {{.Text}}">{{.Symbol}}</button>{{end -}}
-        </div>
-        <p class="strip-readout"></p>
-      </div></td></tr>
-    {{- end}}
-    </tbody>
-  </table>
-  </div>
-  {{if gt .Runs.Pages 1}}
-  <nav class="pager" aria-label="Pages of refreshes" data-page="{{.Runs.Page}}">
-    {{if .Runs.Newer}}<a class="icon-btn" data-to="newer" href="/admin?refreshes={{.Runs.Newer}}#h-refresh" aria-label="Newer refreshes" title="Newer"><svg><use href="#i-chevron-left"/></svg></a>{{else}}<span class="icon-btn off" aria-hidden="true"><svg><use href="#i-chevron-left"/></svg></span>{{end}}
-    <span aria-live="polite">Page {{.Runs.Page}} of {{.Runs.Pages}}</span>
-    {{if .Runs.Older}}<a class="icon-btn" data-to="older" href="/admin?refreshes={{.Runs.Older}}#h-refresh" aria-label="Older refreshes" title="Older"><svg><use href="#i-chevron-right"/></svg></a>{{else}}<span class="icon-btn off" aria-hidden="true"><svg><use href="#i-chevron-right"/></svg></span>{{end}}
-  </nav>
-  {{end}}
-  {{else}}<p class="empty">No refresh recorded yet.</p>{{end}}
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-photos">
-  <h2 id="h-photos">Photos</h2>
-  <div id="live-photos">
-  <p class="muted">{{.Photos.Files}} files in the cache ({{.Photos.Size}}) at the last refresh, two per photo.</p>
-  {{if .Photos.Failures}}
-  <div class="scroll">
-  <table class="data">
-    <caption>Photos on the menus whose last download failed (tried again after 5 minutes, when asked for)</caption>
-    <thead><tr><th scope="col">Key</th><th scope="col">When</th><th scope="col">Reason</th></tr></thead>
-    <tbody>
-    {{- range .Photos.Failures}}
-      <tr><td class="mono">{{.Key}}</td><td class="num">{{.When}}</td><td class="wrap">{{.Err}}</td></tr>
-    {{- end}}
-    </tbody>
-  </table>
-  </div>
-  {{else}}<p class="empty"><span class="status open">No failing photos</span></p>{{end}}
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-load">
-  <h2 id="h-load">Server load</h2>
-  <div class="timeline" data-timeline="minutes" data-initial="1440" data-overview="requests">
-    <div class="tl-controls">
-      <div class="segmented" role="group" aria-label="Time range">
-        <button type="button" data-span="60">1 h</button>
-        <button type="button" data-span="360">6 h</button>
-        <button type="button" data-span="1440">24 h</button>
-        <button type="button" data-span="10080">7 d</button>
+        {{- if .Empty}}
+        <p class="notice-line"><strong>Empty for 3 refreshes in a row</strong>, check their URLs: {{range $i, $e := .Empty}}{{if $i}}, {{end}}{{$e}}{{end}}</p>
+        {{- end}}
+        {{- with .Photos.Failures}}
+        <p class="notice-line"><strong>{{len .}} failing {{if eq (len .) 1}}photo{{else}}photos{{end}}</strong> on the menus: <a href="#h-photos">look</a></p>
+        {{- end}}
+        {{- if .Unseen.Text}}
+        <p class="notice-line ack" data-until="{{.Unseen.Until}}"><span><strong>Not acknowledged</strong> {{.Unseen.Text}}</span> <span class="ack-do"><a class="btn" href="#h-logs">Show</a> <button class="btn" type="button" data-do="ack">Acknowledge</button></span></p>
+        {{- end}}
+        {{- if not (or .Problems .Unseen.Text)}}
+        <p class="notice-line muted">Menus, photos and the server: nothing failing.</p>
+        {{- end}}
       </div>
-      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
-      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
-      <p class="tl-info" aria-live="polite"></p>
     </div>
-    <div class="overview" title="Drag to scroll through the last 7 days"></div>
-    <div class="charts">
-      <figure class="chart" data-chart="requests">
-        <figcaption><span class="chart-title">Requests</span> <span class="chart-note">without health checks and this page</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Requests chart"></div>
-      </figure>
-      <figure class="chart" data-chart="errors">
-        <figcaption><span class="chart-title">Server errors</span> <span class="chart-note">5xx responses</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Server errors chart"></div>
-      </figure>
-      <figure class="chart" data-chart="page">
-        <figcaption><span class="chart-title">Page time</span> <span class="chart-note">95th percentile</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Page time chart"></div>
-      </figure>
-      <figure class="chart" data-chart="memory">
-        <figcaption><span class="chart-title">Memory</span> <span class="chart-note">the container's, highest</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Memory chart"></div>
-      </figure>
-      <figure class="chart" data-chart="cpu">
-        <figcaption><span class="chart-title">CPU</span> <span class="chart-note">average, 100% = one core</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="CPU chart"></div>
-      </figure>
-      {{- if .Puzzle}}
-      <figure class="chart" data-chart="puzzle">
-        <figcaption><span class="chart-title">Usage report puzzle</span> <span class="chart-note">work per report, 1× = usual; each bit doubles it, at most 4×</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Usage report puzzle chart"></div>
-      </figure>
+    <div class="tiles">
+      {{- range .Tiles}}
+      <div class="tile">
+        <div class="label">{{if .Status}}<span class="dot {{.Status}}" aria-hidden="true"></span>{{end}}{{.Label}}</div>
+        <div class="tile-value">{{.Value}}{{with .Change}}{{if .Text}} <span class="change {{.Class}}">{{.Text}}</span>{{end}}{{end}}</div>
+        <div class="spark" data-spark="{{.Spark}}" aria-hidden="true"></div>
+        <div class="tile-note">{{.Note}}</div>
+      </div>
       {{- end}}
     </div>
-    <p class="tl-help">Drag a chart sideways to scroll. Pinch, <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + scroll or double-click to zoom (<kbd>Shift</kbd> + double-click zooms out). Keys: <kbd>←</kbd> <kbd>→</kbd> <kbd>+</kbd> <kbd>−</kbd>. The charts update every minute.</p>
-    <noscript><p class="empty">The charts need JavaScript.</p></noscript>
   </div>
-</section>
-
-<section class="block" aria-labelledby="h-storage">
-  <h2 id="h-storage">Storage</h2>
-  <p class="muted">The data directory, the latest size of each day: photos, menus, the archive of past menus, and the rest (logs, sync chains, these statistics). Measured every 10 minutes.</p>
-  <div class="timeline" data-timeline="days" data-source="storage" data-initial="30">
-    <div class="tl-controls">
-      <div class="segmented" role="group" aria-label="Time range">
-        <button type="button" data-span="30">30 d</button>
-        <button type="button" data-span="90">90 d</button>
-      </div>
-      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
-      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
-      <p class="tl-info" aria-live="polite"></p>
-    </div>
-    <div class="charts one">
-      <figure class="chart" data-chart="storage">
-        <figcaption><span class="chart-title">Storage</span> <span class="chart-note">the data directory</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Storage chart"></div>
-      </figure>
-    </div>
+  <div class="pair wide-first">
+    <section class="panel" aria-labelledby="h-days30">
+      <h2 id="h-days30">Browsers per day <small>last 30 days</small></h2>
+      <figure class="chart" id="days30"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers per day chart"></div></figure>
+    </section>
+    <section class="panel" aria-labelledby="h-this-week">
+      <h2 id="h-this-week">This week <small>and the average of 4 weeks</small></h2>
+      <figure class="chart" id="this-week"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers this week chart"></div></figure>
+    </section>
   </div>
-</section>
-
-<section class="block" aria-labelledby="h-days">
-  <h2 id="h-days">The last 14 days</h2>
-  <div id="live-days">
-  {{if .Days}}
-  <div class="scroll">
-  <table class="data">
-    <caption>Totals per day, newest first</caption>
-    <thead><tr><th scope="col">Day</th><th scope="col" class="num">Requests</th><th scope="col" class="num">5xx</th><th scope="col" class="num">Refreshes</th><th scope="col" class="num">with failures</th><th scope="col" class="num">Photos saved</th><th scope="col" class="num">404</th><th scope="col" class="num">failed</th><th scope="col" class="num">logos</th><th scope="col" class="num">Usage reports</th><th scope="col" class="num">Sync chains opened</th></tr></thead>
-    <tbody>
-    {{- range .Days}}
-      <tr><td>{{.Date}}</td><td class="num">{{.Requests}}</td><td class="num">{{.Errors}}</td><td class="num">{{.Refreshes}}</td><td class="num">{{.RefreshFailures}}</td><td class="num">{{.PhotoDownloads}}</td><td class="num">{{.PhotoGone}}</td><td class="num">{{.PhotoFailures}}</td><td class="num">{{.PhotoLogos}}</td><td class="num">{{.Reports}}</td><td class="num">{{.SyncOpened}}</td></tr>
-    {{- end}}
-    </tbody>
-  </table>
+  <div class="pair">
+    <section class="panel" aria-labelledby="h-latest">
+      <h2 id="h-latest">Menu refreshes <small>tall: something failed or was empty</small><a class="more" href="#h-refresh">All</a></h2>
+      <div id="latest-refreshes" class="run-days"></div>
+    </section>
+    <section class="panel" aria-labelledby="h-requests24">
+      <h2 id="h-requests24">Requests <small>last 24 hours</small><a class="more" href="#h-load">More</a></h2>
+      <figure class="chart" id="requests24"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Requests in the last 24 hours chart"></div></figure>
+    </section>
   </div>
-  {{end}}
-  </div>
-</section>
 </div>
 
-<div class="part" id="usage" aria-labelledby="part-usage" role="region">
-<div class="part-title"><h1 id="part-usage">Usage</h1></div>
-<div class="part-intro">
-  <p>How the site is used, from the anonymous daily reports and the request counts.</p>
-</div>
-
-<section class="block" aria-labelledby="h-now">
-  <h2 id="h-now">Last 24 hours and yesterday</h2>
-  <div id="live-now" class="tiles">
-    <div class="tile">
-      <div class="label">Browsers · last 24 h</div>
-      <div class="tile-value">{{.Usage.Day}}{{with .Usage.DayChange}}{{if .Text}} <span class="change {{.Class}}">{{.Text}}</span>{{end}}{{end}}</div>
-      <div class="tile-note">that sent their daily report{{if .Usage.DayChange.Text}}; change against the 24 h before{{end}}</div>
-    </div>
-    <div class="tile">
-      <div class="label">Browsers · yesterday</div>
-      <div class="tile-value">{{.Usage.Yesterday}}{{with .Usage.YesterdayChange}}{{if .Text}} <span class="change {{.Class}}">{{.Text}}</span>{{end}}{{end}}</div>
-      <div class="tile-note">{{.Usage.Date}}, 00:00–24:00{{if .Usage.YesterdayChange.Text}}; change against the day before{{end}}</div>
-    </div>
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-traffic">
-  <h2 id="h-traffic">Browsers and requests</h2>
+<div class="part" id="visitors" role="region" aria-labelledby="part-visitors">
+  <h1 class="sr-only" id="part-visitors">Visitors</h1>
+  <section class="panel" aria-labelledby="h-traffic">
+    <h2 id="h-traffic">Browsers and requests</h2>
   <div class="timeline" data-timeline="usage" data-initial="1008" data-overview="requests">
     <div class="tl-controls">
       <div class="segmented" role="group" aria-label="Time range">
@@ -293,7 +120,7 @@
     <div class="overview" title="Drag to scroll through the last 90 days"></div>
     <div class="charts">
       <figure class="chart" data-chart="browsers">
-        <figcaption><span class="chart-title">Browsers</span> <span class="chart-note">by their first visit of the day: at least this many used the site</span><span class="readout"></span></figcaption>
+        <figcaption><span class="chart-title">Browsers</span> <span class="chart-note">at least, by their first visit of the day</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Browsers chart"></div>
       </figure>
       <figure class="chart" data-chart="usageRequests">
@@ -303,32 +130,64 @@
     </div>
     <p class="tl-help">Down to 10 minutes for the last 7 days; before that, whole days only.</p>
   </div>
-</section>
-
-<section class="block" aria-labelledby="h-weekdays">
-  <h2 id="h-weekdays">Weekdays</h2>
-  <div class="charts">
-  <figure class="chart weekdays" id="weekday-average">
-    <figcaption><span class="chart-title">Browsers by weekday</span> <span class="chart-note">average of the last 4 weeks, without today</span><span class="readout"></span></figcaption>
-    <div class="plot" tabindex="0" aria-label="Browsers by weekday chart"></div>
-    <ul class="legend" aria-live="polite"></ul>
-  </figure>
-  <figure class="chart weekdays" id="this-week">
-    <figcaption><span class="chart-title">This week</span> <span class="chart-note">browsers per day, up to yesterday</span><span class="readout"></span></figcaption>
-    <div class="plot" tabindex="0" aria-label="Browsers this week chart"></div>
-    <ul class="legend">
-      <li><svg class="swatch" width="10" height="10" aria-hidden="true"><rect class="bar" width="10" height="10" rx="2"/></svg>This week</li>
-      <li><svg class="swatch" width="10" height="10" aria-hidden="true"><rect class="bar old" width="10" height="10" rx="2"/></svg>Last week, for the days that aren't over yet</li>
-    </ul>
-  </figure>
+  </section>
+  <div class="pair">
+    <section class="panel" aria-labelledby="h-weekdays">
+      <h2 id="h-weekdays">Weekdays <small>this week, and the average of the last 4 weeks</small></h2>
+      <figure class="chart" id="weekdays"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers by weekday chart"></div><ul class="legend" aria-live="polite"></ul></figure>
+      <p class="tl-help">Point at a weekday for the days behind its average. Only full days count: not the day the statistics began.</p>
+    </section>
+    <section class="panel" aria-labelledby="h-first">
+      <h2 id="h-first">First visit of the day <small>when browsers sent their daily report, the last 7 days together</small></h2>
+      <div class="timeline" data-timeline="clock" data-initial="144">
+        <p class="tl-info" hidden></p>
+        <div class="charts one">
+          <figure class="chart" data-chart="firstOpen">
+            <figcaption><span class="chart-title sr-only">First visit of the day</span><span class="readout"></span></figcaption>
+            <div class="plot" tabindex="0" aria-label="First visit of the day chart"></div>
+          </figure>
+        </div>
+      </div>
+    </section>
   </div>
-  <p class="tl-help">Point at a weekday for its days. Only full days count: not the day the statistics began.</p>
-</section>
-
-{{if .Sync}}
-<section class="block" aria-labelledby="h-sync">
-  <h2 id="h-sync">Sync chains</h2>
-  <p class="muted">Devices that keep their settings the same. The server sees only encrypted settings: no devices, no visitors. A chain unused for six months is deleted.</p>
+  <section class="panel" aria-labelledby="h-usage">
+    <h2 id="h-usage">Features</h2>
+    <div class="features">
+      <div id="live-shares">
+        <p class="features-note muted">The share of yesterday's browsers ({{.Usage.Date}}: {{.Usage.Yesterday}} {{if eq .Usage.Yesterday 1}}report{{else}}reports{{end}}), and its change against the day before in percentage points. From anonymous reports, one per browser and day, unless turned off in the settings. Click one for its history.</p>
+        {{- range $i, $g := .Usage.Groups}}
+        <div class="feature-group g{{$i}}">
+          <h3 class="label">{{$g.Title}}</h3>
+          {{- range $g.Features}}
+          <button class="feature kind-{{.Kind}}" type="button" data-field="{{.Name}}" data-label="{{.Label}}" aria-pressed="false" title="{{.Title}}"><span class="feature-name">{{.Label}}</span>{{.Bar}}{{if eq .Kind "choice"}}<span class="feature-values">{{range .Values}}<span>{{.Value}} <b>{{.Percent}}</b></span> {{end}}</span>{{else}}<span class="feature-share">{{.Percent}}</span><span class="feature-change{{if .Flat}} flat{{end}}">{{.Change}}</span>{{end}}</button>
+          {{- end}}
+        </div>
+        {{- end}}
+      </div>
+  <div class="timeline shares-chart" data-timeline="days" data-source="features" data-initial="90">
+    <div class="tl-controls">
+      <div class="segmented" role="group" aria-label="Time range">
+        <button type="button" data-span="30">30 d</button>
+        <button type="button" data-span="90">90 d</button>
+      </div>
+      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
+      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
+      <p class="tl-info" aria-live="polite"></p>
+    </div>
+    <div class="charts one">
+      <figure class="chart" data-chart="feature">
+        <figcaption><span class="chart-title">Reports</span> <span class="chart-note">the share of each value, per day</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Shares per day of the chosen feature"></div>
+        <ul class="legend" aria-live="polite"></ul>
+      </figure>
+    </div>
+  </div>
+    </div>
+  </section>
+  <div class="pair">
+    {{- if .Sync}}
+    <section class="panel" aria-labelledby="h-sync">
+      <h2 id="h-sync">Sync chains <small>devices that share their settings; the server can't read them</small></h2>
   <div class="timeline" data-timeline="days" data-source="sync" data-initial="30">
     <div class="tl-controls">
       <div class="segmented" role="group" aria-label="Time range">
@@ -350,67 +209,16 @@
       </figure>
     </div>
   </div>
-</section>
-{{end}}
-
-<section class="block" aria-labelledby="h-usage">
-  <h2 id="h-usage">Features and first visits</h2>
-  <p class="muted">Anonymous reports: one per browser and day, on its first visit, unless turned off in the settings (STATS=on). They say only which features are on. Each field, and the 10 minutes a report arrived in, is counted on its own.</p>
-  <div class="timeline" data-timeline="clock" data-initial="144">
-    <div class="tl-controls">
-      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
-      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
-      <p class="tl-info" aria-live="polite"></p>
-    </div>
-    <div class="charts one">
-      <figure class="chart" data-chart="firstOpen">
-        <figcaption><span class="chart-title">First visit of the day</span> <span class="chart-note">browsers by the time their daily report arrived, the last 7 days together</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="First visit of the day chart"></div>
-      </figure>
-    </div>
-  </div>
-  <div class="shares-layout">
-  <div class="scroll" id="live-shares">
-  <table class="data shares">
-    <caption>Yesterday, {{.Usage.Date}}, 00:00–24:00: {{.Usage.Yesterday}} {{if eq .Usage.Yesterday 1}}report{{else}}reports{{end}}, one per browser</caption>
-    <thead><tr><th scope="col">Feature</th><th scope="col">Value</th><th scope="col" class="num">Share</th><th scope="col"><span class="sr-only">Bar</span></th><th scope="col" class="num">Reports</th>{{if (index .Usage.Shares 0).Change}}<th scope="col" class="num" title="The share's change against the day before, in percentage points">Change</th>{{end}}</tr></thead>
-    <tbody>
-    {{- range .Usage.Shares}}
-      <tr{{if .Field}} class="first"{{end}} data-key="{{.Key}}" data-field="{{.Name}}" data-label="{{.Label}}" tabindex="0" title="Show {{.Label}} per day"><td>{{.Field}}</td><td>{{.Value}}</td><td class="num">{{.Percent}}</td><td>{{.Meter}}</td><td class="num">{{.Count}}</td>{{if .Change}}<td class="num change{{if .Flat}} flat{{end}}">{{.Change}}</td>{{end}}</tr>
+    </section>
     {{- end}}
-    </tbody>
-  </table>
-  </div>
-  <div class="timeline shares-chart" data-timeline="days" data-source="features" data-initial="90">
-    <div class="tl-controls">
-      <div class="segmented" role="group" aria-label="Time range">
-        <button type="button" data-span="30">30 d</button>
-        <button type="button" data-span="90">90 d</button>
-      </div>
-      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
-      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
-      <p class="tl-info" aria-live="polite"></p>
-    </div>
-    <div class="charts one">
-      <figure class="chart" data-chart="feature">
-        <figcaption><span class="chart-title">Reports</span> <span class="chart-note">the share of each value, per day</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Shares per day of the chosen feature"></div>
-        <ul class="legend" aria-live="polite"></ul>
-      </figure>
-    </div>
-    <p class="tl-help">Click a row of the table to show its feature; point at a day for its numbers.</p>
-  </div>
-  </div>
-</section>
-
-<section class="block" aria-labelledby="h-errors">
-  <h2 id="h-errors">Errors in browsers</h2>
-  <p class="muted">From the usage reports: where in <code>app.js</code> a browser's last script error of the day happened, as the part and the line in it. Never the error's message. The code is that of the running version; "other" is a place of another version.</p>
+    <section class="panel" aria-labelledby="h-errors">
+      <h2 id="h-errors">Errors in browsers <small>the last {{.Usage.ErrorDays}} days</small></h2>
+      <p class="muted">Where in <code>app.js</code> a browser's last script error of the day happened: the part and the line in it, never the message. The code is the running version's; "other" is a place of another version.</p>
   <div id="live-errors">
   {{if .Usage.Errors}}
   <div class="scroll">
   <table class="data">
-    <caption>The last {{.Usage.ErrorDays}} days, most browsers yesterday first</caption>
+    <caption class="sr-only">The last {{.Usage.ErrorDays}} days, most browsers yesterday first</caption>
     <thead><tr><th scope="col">Place</th><th scope="col">Code</th><th scope="col" class="num">Yesterday</th><th scope="col" class="num">{{.Usage.ErrorDays}} days</th></tr></thead>
     <tbody>
     {{- range .Usage.Errors}}
@@ -421,61 +229,191 @@
   </div>
   {{else}}<p class="empty"><span class="status open">None in the last {{.Usage.ErrorDays}} days</span></p>{{end}}
   </div>
-</section>
-</div>
-
-<div class="part" id="manage" aria-labelledby="part-manage" role="region">
-<div class="part-title"><h1 id="part-manage">Manage</h1></div>
-<div class="part-intro">
-  <p>Fetch menus and photos again now, instead of at the next refresh. One refresh runs at a time.</p>
-</div>
-<p class="manage-status" role="status"></p>
-
-<section class="block" aria-labelledby="h-fetch">
-  <h2 id="h-fetch">Fetch menus</h2>
-  <div id="live-fetch">
-  {{if .CanFetch}}
-  <div class="actions">
-    <button class="btn" type="button" data-do="refresh" data-target="failed"{{if not .Failing}} data-off disabled{{end}}>Fetch all failed{{if .Failing}} ({{len .Failing}}){{end}}</button>
-    <button class="btn" type="button" data-do="refresh" data-target="all">Fetch everything</button>
+    </section>
   </div>
+</div>
+
+<div class="part" id="menus" role="region" aria-labelledby="part-menus">
+  <h1 class="sr-only" id="part-menus">Menus</h1>
+  <p class="manage-status" role="status"></p>
+  <section class="panel" aria-labelledby="h-fetch">
+    <h2 id="h-fetch">Sources <small>newest refresh on the right; a canteen's lunch and dinner are fetched together</small></h2>
+    <div id="live-fetch">
+      <ul class="sources">
+        {{- range .Sources}}
+        <li><span class="status {{if .Stale}}closed{{else}}open{{end}}">{{.Name}}</span> <span class="muted">{{if .Stale}}stale: {{end}}last refresh {{.Updated}}</span></li>
+        {{- end}}
+        {{- with .Portions}}{{if .Status}}
+        <li><span class="status {{.Status}}">Portion weights</span> <span class="muted">{{.Text}}</span></li>
+        {{- end}}{{end}}
+      </ul>
+      {{- if .CanFetch}}
+      <div class="actions">
+        <button class="btn" type="button" data-do="refresh" data-target="failed" data-name="all failed"{{if not .Failing}} data-off disabled{{end}}>Fetch all failed{{if .Failing}} ({{len .Failing}}){{end}}</button>
+        <button class="btn" type="button" data-do="refresh" data-target="all" data-name="everything">Fetch everything</button>
+      </div>
+      {{- end}}
+      <ul class="targets">
+        {{- range .Targets}}
+        <li class="target{{if eq .Status "open"}} ok{{end}}" data-id="{{.ID}}" data-row="{{.ID}}"{{if .Failed}} data-failed{{end}}>
+          <span class="target-name">{{.Name}}</span>
+          <span class="cells" data-history="{{.ID}}" aria-hidden="true"></span>
+          <span class="target-result">{{if .Long}}<details class="long" data-id="{{.ID}}"><summary><span class="result status {{.Status}}">{{.Text}}</span></summary></details>{{else}}<span class="result{{if .Status}} status {{.Status}}{{end}}">{{.Text}}</span>{{end}}{{if .When}} <span class="muted when">{{.When}}</span>{{end}} <span class="recent muted"></span></span>
+          {{- if $.CanFetch}}
+          <button class="btn" type="button" data-do="refresh" data-target="{{.ID}}" data-name="{{.Name}}" aria-label="Fetch {{.Name}} again">Fetch</button>
+          {{- end}}
+        </li>
+        {{- end}}
+      </ul>
+      {{- if not .CanFetch}}<p class="empty">This server doesn't refresh menus.</p>{{end}}
+    </div>
+  </section>
+  <div class="pair">
+    <section class="panel" aria-labelledby="h-refresh">
+      <h2 id="h-refresh">Refreshes <small>the last 7 days, click one for its details</small></h2>
+      <div id="refresh-days" class="run-days"></div>
+      <ul class="legend"><li><i class="cell good"></i>ok</li><li><i class="cell warning"></i>no dishes, or no weights</li><li><i class="cell critical"></i>failed</li></ul>
+      <div class="refresh-detail">
+        <div class="refresh-steps">
+          <button class="icon-btn" type="button" data-step="-1" aria-label="Earlier refresh" title="Earlier" disabled><svg><use href="#i-chevron-left"/></svg></button>
+          <button class="icon-btn" type="button" data-step="1" aria-label="Later refresh" title="Later" disabled><svg><use href="#i-chevron-right"/></svg></button>
+        </div>
+        <div id="refresh-detail" aria-live="polite"></div>
+      </div>
+      <noscript><p class="empty">The refreshes need JavaScript.</p></noscript>
+    </section>
+    <section class="panel" aria-labelledby="h-photos">
+      <h2 id="h-photos">Photos</h2>
+      <div id="live-photos">
+      <p class="muted">{{.Photos.Files}} files in the cache ({{.Photos.Size}}) at the last refresh, two per photo.</p>
+      {{if .Photos.Failures}}
+      <div class="actions"><button class="btn" type="button" data-do="photos" data-target="all" data-name="all failed">Fetch all failed ({{len .Photos.Failures}})</button></div>
+      <div class="scroll">
+      <table class="data manage">
+        <caption>Photos on the menus whose last download failed (tried again after 5 minutes, when asked for)</caption>
+        <thead><tr><th scope="col">Key</th><th scope="col">Reason</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+        <tbody>
+        {{- range .Photos.Failures}}
+          <tr data-id="{{.Key}}" data-photo="{{.Key}}"><td class="mono">{{.Key}}</td><td class="wrap"><details class="long" data-id="{{.Key}}"><summary>{{.Err}}</summary></details> <span class="muted when">{{.When}}</span></td><td class="num"><button class="btn" type="button" data-do="photos" data-target="{{.Key}}" data-name="{{.Key}}" aria-label="Fetch photo {{.Key}} again">Fetch</button></td></tr>
+        {{- end}}
+        </tbody>
+      </table>
+      </div>
+      {{else}}<p class="empty"><span class="status open">No failing photos</span></p>{{end}}
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="part" id="server" role="region" aria-labelledby="part-server">
+  <h1 class="sr-only" id="part-server">Server</h1>
+  <section class="panel" aria-labelledby="h-logs">
+    <h2 id="h-logs">Warnings and errors <small>since the last start, newest first; those of the last 30 days are in <code>data/logs</code></small></h2>
+  <div id="live-logs">
+  {{if .Logs}}
   <div class="scroll">
-  <table class="data manage">
-    <caption>The latest result of each source. A canteen's lunch and dinner are fetched together. Click a long error to read all of it.</caption>
-    <thead><tr><th scope="col">Source</th><th scope="col">Latest result</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+  <table class="data">
+    <caption class="sr-only">Warnings and errors, newest first</caption>
+    <thead><tr><th scope="col">Time</th><th scope="col">Level</th><th scope="col">Message</th></tr></thead>
     <tbody>
-    {{- range .Targets}}
-      <tr data-id="{{.ID}}" data-row="{{.ID}}"{{if .Failed}} data-failed{{end}}><td>{{.Name}}</td><td class="wrap">{{if .Long}}<details class="long" data-id="{{.ID}}"><summary><span class="result status {{.Status}}">{{.Text}}</span></summary></details>{{else}}<span class="result{{if .Status}} status {{.Status}}{{end}}">{{.Text}}</span>{{end}}{{if .When}} <span class="muted when">{{.When}}</span>{{end}}</td><td class="num"><button class="btn" type="button" data-do="refresh" data-target="{{.ID}}" aria-label="Fetch {{.Name}} again">Fetch again</button></td></tr>
+    {{- range .Logs}}
+      <tr{{if .Acked}} class="acked"{{end}}><td class="num">{{.Time}}</td><td><span class="status {{.Status}}">{{.Level}}</span>{{if .Acked}}<span class="sr-only"> (acknowledged)</span>{{end}}</td><td class="wrap">{{if .Entries}}<details class="log-group" data-id="{{.ID}}"><summary>{{.Message}} <strong>{{len .Entries}}×</strong>{{if .Summary}} <span class="muted">{{.Summary}}</span>{{end}}</summary><ul class="mono muted">{{range .Entries}}<li>{{.Time}} {{.Attrs}}</li>{{end}}</ul></details>{{else}}{{.Message}}{{if .Attrs}} <span class="mono muted">{{.Attrs}}</span>{{end}}{{end}}</td></tr>
     {{- end}}
     </tbody>
   </table>
   </div>
-  {{else}}<p class="empty">Not available: this server doesn't refresh menus.</p>{{end}}
+  {{else}}<p class="empty"><span class="status open">None since the last start</span></p>{{end}}
   </div>
-</section>
-
-<section class="block" aria-labelledby="h-retry">
-  <h2 id="h-retry">Fetch photos</h2>
-  <div id="live-retry">
-  {{if .Photos.Failures}}
-  <div class="actions"><button class="btn" type="button" data-do="photos" data-target="all">Fetch all failed ({{len .Photos.Failures}})</button></div>
+  </section>
+  <section class="panel load" aria-labelledby="h-load">
+    <h2 id="h-load">Load</h2>
+  <div class="timeline" data-timeline="minutes" data-initial="1440" data-overview="requests">
+    <div class="tl-controls">
+      <div class="segmented" role="group" aria-label="Time range">
+        <button type="button" data-span="60">1 h</button>
+        <button type="button" data-span="360">6 h</button>
+        <button type="button" data-span="1440">24 h</button>
+        <button type="button" data-span="10080">7 d</button>
+      </div>
+      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
+      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
+      <p class="tl-info" aria-live="polite"></p>
+    </div>
+    <div class="overview" title="Drag to scroll through the last 7 days"></div>
+    <div class="charts">
+      <figure class="chart" data-chart="requests">
+        <figcaption><span class="chart-title">Requests</span> <span class="chart-note">without health checks and this page</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Requests chart"></div>
+      </figure>
+      <figure class="chart" data-chart="errors">
+        <figcaption><span class="chart-title">Server errors</span> <span class="chart-note">5xx</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Server errors chart"></div>
+      </figure>
+      <figure class="chart" data-chart="page">
+        <figcaption><span class="chart-title">Page time</span> <span class="chart-note">95th percentile</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Page time chart"></div>
+      </figure>
+      <figure class="chart" data-chart="memory">
+        <figcaption><span class="chart-title">Memory</span> <span class="chart-note">highest</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Memory chart"></div>
+      </figure>
+      <figure class="chart" data-chart="cpu">
+        <figcaption><span class="chart-title">CPU</span> <span class="chart-note">average, of one core</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="CPU chart"></div>
+      </figure>
+      {{- if .Puzzle}}
+      <figure class="chart" data-chart="puzzle">
+        <figcaption><span class="chart-title">Usage report puzzle</span> <span class="chart-note">work, 1× = usual</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Usage report puzzle chart"></div>
+      </figure>
+      {{- end}}
+    </div>
+    <p class="tl-help">Drag a chart sideways to scroll. Pinch, <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + scroll or double-click to zoom (<kbd>Shift</kbd> + double-click zooms out). Keys: <kbd>←</kbd> <kbd>→</kbd> <kbd>+</kbd> <kbd>−</kbd>. The charts update every minute.</p>
+    <noscript><p class="empty">The charts need JavaScript.</p></noscript>
+  </div>
+  </section>
+  <div class="pair">
+    <section class="panel" aria-labelledby="h-storage">
+      <h2 id="h-storage">Storage <small>the data directory, measured every 10 minutes</small></h2>
+  <div class="timeline" data-timeline="days" data-source="storage" data-initial="30">
+    <div class="tl-controls">
+      <div class="segmented" role="group" aria-label="Time range">
+        <button type="button" data-span="30">30 d</button>
+        <button type="button" data-span="90">90 d</button>
+      </div>
+      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
+      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
+      <p class="tl-info" aria-live="polite"></p>
+    </div>
+    <div class="charts one">
+      <figure class="chart" data-chart="storage">
+        <figcaption><span class="chart-title sr-only">Storage</span><span class="readout"></span></figcaption>
+        <div class="plot" tabindex="0" aria-label="Storage chart"></div>
+      </figure>
+    </div>
+  </div>
+    </section>
+    <section class="panel" aria-labelledby="h-days">
+      <h2 id="h-days">Per day <small>the last 14 days</small></h2>
+  <div id="live-days">
+  {{if .Days}}
   <div class="scroll">
-  <table class="data manage">
-    <caption>Photos on the menus whose last download failed</caption>
-    <thead><tr><th scope="col">Key</th><th scope="col">Reason</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
+  <table class="data">
+    <caption class="sr-only">Totals per day, newest first</caption>
+    <thead><tr><th scope="col">Day</th><th scope="col" class="num">Requests</th><th scope="col" class="num">5xx</th><th scope="col" class="num">Refreshes</th><th scope="col" class="num" title="Refreshes in which something failed">failing</th><th scope="col" class="num" title="Photos saved">Photos</th><th scope="col" class="num" title="Photos the canteen has deleted">404</th><th scope="col" class="num" title="Other photos that failed">failed</th><th scope="col" class="num" title="Photos that were logos">logos</th><th scope="col" class="num" title="Usage reports, one per browser">Browsers</th><th scope="col" class="num" title="Sync chains opened">Chains</th></tr></thead>
     <tbody>
-    {{- range .Photos.Failures}}
-      <tr data-id="{{.Key}}" data-photo="{{.Key}}"><td class="mono">{{.Key}}</td><td class="wrap"><details class="long" data-id="{{.Key}}"><summary>{{.Err}}</summary></details> <span class="muted when">{{.When}}</span></td><td class="num"><button class="btn" type="button" data-do="photos" data-target="{{.Key}}" aria-label="Fetch photo {{.Key}} again">Fetch again</button></td></tr>
+    {{- range .Days}}
+      <tr><td>{{.Date}}</td><td class="num">{{.Requests}}</td><td class="num">{{.Errors}}</td><td class="num">{{.Refreshes}}</td><td class="num">{{.RefreshFailures}}</td><td class="num">{{.PhotoDownloads}}</td><td class="num">{{.PhotoGone}}</td><td class="num">{{.PhotoFailures}}</td><td class="num">{{.PhotoLogos}}</td><td class="num">{{.Reports}}</td><td class="num">{{.SyncOpened}}</td></tr>
     {{- end}}
     </tbody>
   </table>
   </div>
-  {{else}}<p class="empty"><span class="status open">No failing photos</span></p>{{end}}
+  {{end}}
   </div>
-</section>
+    </section>
+  </div>
 </div>
 <footer class="page-meta">Version {{.Release}} · up {{.Uptime}} · as of {{.Now}}</footer>
 </main>
-</div>
 </body>
 </html>

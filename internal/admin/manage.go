@@ -12,10 +12,10 @@ import (
 	"mensaplan/internal/monitor"
 )
 
-// This file is what the page's buttons do. Most are in its third part, Manage: buttons that
-// fetch menus and photos again now instead of at the next refresh. They POST to /admin/refresh and /admin/photos, which start
-// the work and answer at once; admin.js then asks /admin/manage.json until it is done. The one
-// under Status acknowledges the warnings and errors (/admin/ack).
+// This file is what the page's buttons do. Most are under Menus: they fetch menus and photos
+// again now instead of at the next refresh. They POST to /admin/refresh and /admin/photos, which
+// start the work and answer at once; admin.js then asks /admin/manage.json until it is done. The
+// one at the top of the overview acknowledges the warnings and errors (/admin/ack).
 
 // Fetcher starts refreshes of the menus (refresh.Refresher).
 type Fetcher interface {

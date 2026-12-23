@@ -1,7 +1,7 @@
 // ---------- a canteen's week ----------
 //
-// A canteen's name opens a sheet with what it serves each day of
-// the week, one line per dish: its diet, name and price, the starred ones marked. Dishes the
+// A canteen's name, also of one listed as not serving (see showNotServing), opens a sheet with
+// what it serves each day of the week, one line per dish: its diet, name and price, the starred ones marked. Dishes the
 // filters hide (diet, allergens, budget) are left out and counted. Arrows go to the weeks
 // before and after, as far as there are menus from today on; tapping a dish goes to its day
 // with it open. This week's days that have passed show too, greyed, and can't be tapped.
@@ -40,7 +40,7 @@ function weekDaysPassed() {
 const hasWeek = () => weekDaysAhead().length > 1 || weekDaysPassed().length > 0;
 function showWeekLinks() {
   const more = hasWeek();
-  for (const el of grid.querySelectorAll('.canteen-name')) el.disabled = !more;
+  for (const el of document.querySelectorAll('.canteen-name')) el.disabled = !more;
 }
 
 function weekPage(day) {
@@ -63,6 +63,7 @@ function weekPage(day) {
   return page;
 }
 
+// openWeek opens the week of a canteen: its card, or its line in the list of those not serving.
 function openWeek(card) {
   countUse('weeks');
   weekCanteen = card.dataset.id;
@@ -177,10 +178,11 @@ async function goToDish(day, meal, canteen, dish) {
   showSharedDish();
 }
 
-grid.addEventListener('click', (e) => {
+// One listener for the cards and the list of those not serving, as switching days replaces both.
+document.querySelector('main').addEventListener('click', (e) => {
   const opener = e.target.closest('[data-week]');
   if (!opener || !hasWeek()) return;
-  openWeek(opener.closest('.canteen'));
+  openWeek(opener.closest('.canteen, #not-serving li'));
 });
 weekSheet.addEventListener('click', (e) => {
   const step = e.target.closest('[data-week-step]');

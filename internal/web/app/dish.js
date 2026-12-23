@@ -68,6 +68,7 @@ const PULSE_AFTER = 150; // a photo that is quicker than this doesn't pulse firs
 async function toggleDish(details) {
   if (animating) return;
   animating = true; // also while waiting for the photo: a second tap waits for the first
+  holdBar();
   const opening = details.open ? null : details;
   const closing = details.open ? details : grid.querySelector('details[open]');
   let photoReady = false;
@@ -112,6 +113,7 @@ async function toggleDish(details) {
       d.style.clipPath = '';
     }
     animating = false;
+    releaseBar(); // the top bar scrolls with the page again
     if (opening) afterDishOpened(opening); // the favourites' tip may show (see tips.js)
     // A photo that took longer than the wait above grows in when it arrives.
     if (opening && !photoReady) loadPhoto(opening, 0).then((ok) => { if (ok) growLate(opening); });
@@ -222,12 +224,14 @@ function growLate(details) {
   if (animating || !from || reduceMotion.matches) return;
   const after = details.offsetHeight;
   animating = true;
+  holdBar();
   details.style.clipPath = 'inset(0 -20px)';
   growPhoto(details, from);
   details.animate([{ height: `${before}px` }, { height: `${after}px` }], { duration: DURATION, easing: 'cubic-bezier(0.65, 0, 0.35, 1)' })
     .finished.catch(() => {}).finally(() => {
       details.style.clipPath = '';
       animating = false;
+      releaseBar();
     });
 }
 
@@ -270,6 +274,8 @@ function openAll(on) {
     details.open = false;
     setExpanded(details, false);
   }
+  watchHeads(); // the titles stick under the top bar, or no longer do
+  placeHeads();
 }
 
 function openFully(details) {

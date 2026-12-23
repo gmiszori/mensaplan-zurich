@@ -1,11 +1,11 @@
 // The parts of the page that show what the server knows; the rest never changes, or is drawn from
-// the charts' data. The headings stay: markSections knows them.
-const MANAGE = ['#live-fetch', '#live-retry'];
-const LIVE = ['.side a[href="#health"]', '#part-health', '#live-status', '#live-logs', '#refreshes', '#live-photos', '#live-days', '#live-now', '#live-shares', '#live-errors', '.page-meta', ...MANAGE];
+// the charts' data.
+const MANAGE = ['#live-fetch', '#live-photos'];
+const LIVE = ['.tabs a[href="#overview"]', '.tabs a[href="#menus"]', '#live-status', '#live-logs', '#live-days', '#live-shares', '#live-errors', '.page-meta', ...MANAGE];
 const written = new Map(); // by part: its HTML as the server wrote it, without what was opened or marked since
 const answered = new Map(); // by part: the number of the latest update shown in it
 let updates = 0;
-let managing = false; // a fetch under Manage is on: its buttons say so
+let managing = false; // a fetch under Menus is on: its buttons say so
 
 // swap replaces a part of the page with the one of a page just fetched, and tells the part with
 // a "swapped" event. What was open, scrolled and focused in it stays so.
@@ -32,13 +32,11 @@ function swap(selector, page) {
   if (focused) [...part.querySelectorAll(focused.tagName)].find((el) => key(el) === key(focused))?.focus({ preventScroll: true });
 }
 
-// update fetches the page again and shows what changed. done is set once a fetch under Manage is
+// update fetches the page again and shows what changed. done is set once a fetch under Menus is
 // over: its parts are then replaced in any case, as their buttons still say it is on.
 async function update(done = false) {
   const number = ++updates;
-  const shownPage = () => document.querySelector('#refreshes .pager')?.dataset.page || '1';
-  const refreshes = shownPage();
-  const response = await fetch(`/admin?refreshes=${refreshes}`, { cache: 'no-store', credentials: 'same-origin' });
+  const response = await fetch('/admin', { cache: 'no-store', credentials: 'same-origin' });
   if (!response.ok) throw new Error(response.status);
   const arrived = Date.now();
   const page = new DOMParser().parseFromString(await response.text(), 'text/html');
@@ -46,7 +44,6 @@ async function update(done = false) {
   setClock(page, arrived);
   for (const selector of LIVE) {
     if (answered.get(selector) > number) continue; // a later update was faster
-    if (selector === '#refreshes' && shownPage() !== refreshes) continue; // turned meanwhile
     const manage = MANAGE.includes(selector);
     if (manage && managing && !done) continue;
     answered.set(selector, number);

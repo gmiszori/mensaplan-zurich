@@ -90,8 +90,8 @@ For the [admin page](docs/deploying.md#admin-page), start it with `ADMIN_DEV=1 g
 
 ### Browser tests
 
-The browser tests check the page's JavaScript (switching days, the offline copies, the layout)
-in headless Chrome and in WebKit, Safari's engine, against a test site with made-up menus
+The browser tests check the page's JavaScript (switching days, the offline copies, the layout) in
+headless Chrome and in WebKit, Safari's engine, against a test site with made-up menus
 (`test/browser/site`). They need Node.js, Chrome or another Chromium browser, and Playwright's
 WebKit build:
 
@@ -102,7 +102,8 @@ npm run install-webkit   # once (on Linux, add --with-deps for the libraries it 
 npm test   # CHROME_PATH=/path/to/chrome npm test, if Chrome isn't at /usr/bin/google-chrome
 ```
 
-`BROWSERS=chromium npm test` or `BROWSERS=webkit npm test` runs them in one browser only.
+`BROWSERS=chromium npm test` or `BROWSERS=webkit npm test` runs them in one browser only. For a single
+file, run `node --test tests/week.test.mjs`, with `CHROME_PATH` set as above.
 
 ## Adding or fixing a canteen
 

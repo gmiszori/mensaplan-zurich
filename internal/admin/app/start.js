@@ -3,13 +3,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const loaded = performance.getEntriesByType('navigation')[0]?.responseStart;
   setClock(document, loaded ? performance.timeOrigin + loaded : Date.now());
   runClock();
-  markSections();
-  showRefreshes();
-  const watch = manage();
+  showParts();
+  const drawRefreshes = showRefreshes();
   const timelines = [...document.querySelectorAll('[data-timeline]')].map((el) => new Timeline(el));
   pickFeature(timelines.find((t) => t.root.dataset.source === 'features'));
-  const average = new WeekdayChart(document.getElementById('weekday-average'), WEEKDAY_CHARTS.average);
-  const week = new WeekdayChart(document.getElementById('this-week'), WEEKDAY_CHARTS.week);
+  const drawOverview = showOverview();
   const note = document.querySelector('.live-note');
   acknowledge(note);
 
@@ -21,11 +19,10 @@ document.addEventListener('DOMContentLoaded', () => {
       t.raw = data[t.root.dataset.source || t.root.dataset.timeline];
       t.setData(t.pick ? t.pick(t.raw) : t.raw);
     }
-    // One scale for both, with room for the number above the highest bar.
-    const top = niceMax([...data.weekdays.map((d) => d.average), ...data.week.map((d) => d.reports)].map((v) => v * 1.1), 5);
-    average.setData(data.weekdays, top);
-    week.setData(data.week, top);
+    drawOverview(data);
+    drawRefreshes(data);
   }
+  const watch = manage(loadCharts);
 
   // load updates everything. Where that fails, e.g. as the Cloudflare Access login ran out, the
   // page says so at its top and beside the charts.

@@ -23,11 +23,13 @@
 //	POST /__test/mode?hang=1             answers nothing, as iPhones in flight mode do: their
 //	                                     requests wait instead of failing. Photos already on
 //	                                     their way come only in part.
+//	POST /__test/mode?pagedelay=ms       answers the pages after that long, but /api/days at once
 //	POST /__test/mode?photodelay=ms      answers the large photos after that long
 //	POST /__test/mode?thumbdelay=ms      answers the small photos after that long
 //	POST /__test/mode?deployed=1         as after a deploy: the pages link another version of
 //	                                     the static files, and their hashes change, those in
-//	                                     /api/days too (their menus' hashes stay)
+//	                                     /api/days too (their menus' hashes stay), which names
+//	                                     that version
 //	POST /__test/mode?release=1          pages name their release (see Release)
 //	POST /__test/mode                    back to normal
 //	GET  /__test/log                     the page and /api/days requests since the last call
@@ -190,7 +192,7 @@ func logProblems(log *slog.Logger, cat *catalog.Catalog) {
 	}
 }
 
-// fetcher stands in for the menus' refresher, for the buttons under Manage: a refresh takes half
+// fetcher stands in for the menus' refresher, for the buttons under Menus: a refresh takes half
 // a second and always goes well. It changes no menus.
 type fetcher struct {
 	mon     *monitor.Monitor
@@ -352,6 +354,7 @@ type controls struct {
 
 	mu         sync.Mutex
 	delay      time.Duration
+	pageDelay  time.Duration
 	photoDelay time.Duration
 	thumbDelay time.Duration
 	down, hang bool
@@ -380,10 +383,12 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/__test/mode":
 		q := r.URL.Query()
 		ms, _ := strconv.Atoi(q.Get("delay"))
+		pageMS, _ := strconv.Atoi(q.Get("pagedelay"))
 		photoMS, _ := strconv.Atoi(q.Get("photodelay"))
 		thumbMS, _ := strconv.Atoi(q.Get("thumbdelay"))
 		c.mu.Lock()
 		c.delay, c.photoDelay = time.Duration(ms)*time.Millisecond, time.Duration(photoMS)*time.Millisecond
+		c.pageDelay = time.Duration(pageMS) * time.Millisecond
 		c.thumbDelay = time.Duration(thumbMS) * time.Millisecond
 		if q.Has("hang") && !c.hang {
 			c.hangSince = time.Now()
@@ -418,6 +423,9 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	c.mu.Lock()
 	delay, down := c.delay, c.down
+	if r.URL.Path == "/" {
+		delay += c.pageDelay
+	}
 	if r.URL.Path == "/api/days" || r.URL.Path == "/" && r.URL.RawQuery != "" {
 		entry := r.URL.RequestURI()
 		if r.Header.Get("X-Mensaplan-Page") == "1" {
@@ -474,7 +482,7 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	case r.URL.Path == "/api/days" && deployed:
-		rewrite(w, r, c.site, func(body []byte) []byte { return dayHash.ReplaceAll(body, []byte("${1}0")) })
+		rewrite(w, r, c.site, func(body []byte) []byte { return dayHash.ReplaceAll(body, []byte("${1}0")) }, "X-Mensaplan-Version")
 		return
 	}
 	c.site.ServeHTTP(w, r)
@@ -499,8 +507,9 @@ var (
 	dayHash       = regexp.MustCompile(`("\d{4}-\d{2}-\d{2}": *"[0-9a-f]+)`)
 )
 
-// rewrite serves what the site answers, with its body changed by change.
-func rewrite(w http.ResponseWriter, r *http.Request, site http.Handler, change func([]byte) []byte) {
+// rewrite serves what the site answers, with its body changed by change, and a 0 added to the
+// headers named.
+func rewrite(w http.ResponseWriter, r *http.Request, site http.Handler, change func([]byte) []byte, headers ...string) {
 	page := httptest.NewRecorder()
 	site.ServeHTTP(page, r)
 	body := page.Body.Bytes()
@@ -509,6 +518,9 @@ func rewrite(w http.ResponseWriter, r *http.Request, site http.Handler, change f
 	}
 	for name, values := range page.Header() {
 		w.Header()[name] = values
+	}
+	for _, name := range headers {
+		w.Header().Set(name, w.Header().Get(name)+"0")
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(page.Code)

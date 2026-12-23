@@ -130,7 +130,7 @@ html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 body {
   background: var(--bg); color: var(--text); font-family: var(--font-sans);
   font-size: 0.98rem; line-height: 1.5;
-  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; position: relative;
 }
 body > main { width: 100%; }
 button, input, select { font: inherit; color: inherit; }
@@ -146,10 +146,21 @@ button { cursor: pointer; }
 @media (min-width: 1900px) { :root { --columns: 4; } }
 
 /* ---------- Top bar: title, settings, and the search when turned on ---------- */
-/* It stays at the top, and app.js moves it out of the screen and back with the scrolling. Its
+/* It goes out of the screen and back with the scrolling (see topbar.js). Its
    background is frosted glass: the menus show through, blurred, so the title stays readable
    over them. Browsers without the blur get the page's colour. */
 .topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); }
+/* Until topbar.js has measured the bar, the boxes around it aren't there, and the bar is part of
+   the page's flow. Then .bar-track lies over the whole page, .bar-run in it from the bar's place
+   on the page to the end, and both the run and the bar in it are sticky (see topbar.js). */
+.bar-track, .bar-run { display: contents; }
+.bar-track[data-placed] {
+  display: block; position: absolute; inset: 0; z-index: 5; overflow: clip; contain: size layout;
+  pointer-events: none; overflow-anchor: none;
+}
+.bar-track[data-placed] .bar-run { display: block; position: sticky; top: 0; height: calc(100% - var(--bar-place, 0px)); }
+.bar-track[data-placed] .topbar { top: calc(-1 * var(--bar-out)); pointer-events: auto; }
+body:has(> .bar-track[data-placed]) { padding-top: var(--bar-height); } /* the bar's room */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .topbar {
     background: color-mix(in srgb, var(--bg) 72%, transparent);
@@ -157,9 +168,9 @@ button { cursor: pointer; }
   }
 }
 .site-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px var(--gutter); }
-.brand-title { margin: 0; font: inherit; flex-shrink: 0; }
-.brand { flex-shrink: 0; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.03em; text-decoration: none; color: var(--text); white-space: nowrap; }
-.header-actions { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand-title { margin: 0; font: inherit; min-width: 0; }
+.brand { flex-shrink: 0; font-weight: 700; font-size: 1.35rem; letter-spacing: -0.03em; text-decoration: none; color: var(--text); }
+.header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .icon-btn {
   flex-shrink: 0; width: 40px; height: 40px; border-radius: var(--radius-pill); border: 1px solid var(--border);
   background: transparent; display: grid; place-items: center; transition: var(--transition);
@@ -207,6 +218,7 @@ html[data-other-day] .today-dock { opacity: 1; visibility: visible; transform: n
   white-space: nowrap; transition: var(--transition);
 }
 .when-button:hover, .when-button[aria-expanded='true'] { border-color: var(--text); }
+@media (max-width: 359px) { .when-button { gap: 6px; padding: 0 10px; } } /* two of them side by side */
 .when-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 /* The picker's panel looks like the settings: the meal as a segmented control on a track, then
    the month and its weeks on a soft grey block, each day a small square. The chosen day is
@@ -275,17 +287,24 @@ html[data-other-day] .today-dock { opacity: 1; visibility: visible; transform: n
   .canteens { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 48px; padding-top: 4px; }
   .canteens > .column { display: grid; align-content: start; min-width: 0; }
 }
-.canteen-head { display: flex; align-items: flex-start; gap: 8px; }
+.canteen-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; } /* the status goes below a title it doesn't fit beside */
 /* With every dish open (the "Expanded dishes" setting), a canteen's title stays at the top of
    its column while its dishes scroll by, until the next canteen takes its place. It sits under
-   the top bar while that is shown (--bar-offset, set by app.js) and follows it as it moves. Its
+   the top bar while that is shown and moves with it (see placeHeads in topbar.js). Its
    frosted background reaches to the photos' edges, so no dish peeks out beside it. It tucks 1px
    under the bar (and is 1px taller for it), so no hairline shows between the two frosted areas
    where Safari draws their edges. */
-html[data-open-all] .canteen { padding-top: 8px; }
+.head-track, .head-run { display: contents; }
+html[data-open-all] .canteen { position: relative; padding-top: calc(7px + var(--head-height, 0px)); }
+html[data-open-all] .head-track { display: block; position: absolute; inset: 7px 0 16px; pointer-events: none; }
+html[data-open-all] .head-run {
+  display: block; position: sticky; top: calc(var(--bar-height, 0px) - 1px); z-index: 2;
+  height: calc(100% - var(--head-floor, 0px)); min-height: min-content;
+}
+html[data-bar-held][data-open-all] .head-run { top: calc(var(--bar-height) - var(--bar-out) - 1px); }
 html[data-open-all] .canteen-head {
-  position: sticky; top: calc(var(--bar-offset, 0px) - 1px); z-index: 2;
-  margin: -1px calc(-1 * var(--bleed)) 0; padding: 9px var(--bleed) 8px; background: var(--bg);
+  position: sticky; top: -1px; pointer-events: auto;
+  margin: 0 calc(-1 * var(--bleed)); padding: 9px var(--bleed) 8px; background: var(--bg);
 }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html[data-open-all] .canteen-head {
@@ -293,13 +312,15 @@ html[data-open-all] .canteen-head {
     -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px);
   }
 }
-.canteen-title { flex: 1; min-width: 0; }
+.canteen-title { flex: 1; min-width: min-content; }
+/* The hours stay on one line. (By CSS alone: sw.js reads them from the page's HTML.) */
+.canteen-meta [data-for-meal]:not([hidden]) { display: inline-block; margin-left: 0.25em; white-space: nowrap; }
 .canteen h2 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; }
 .canteen-meta { font-size: 0.8rem; color: var(--text-sub); margin-top: 2px; }
 .canteen-meta a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .canteen-meta a:hover { color: var(--text); }
 .canteen .dishes { margin-top: 8px; }
-.status { font-size: 0.78rem; font-weight: 600; color: var(--text-sub); white-space: nowrap; padding-top: 3px; }
+.status { margin-left: auto; font-size: 0.78rem; font-weight: 600; color: var(--text-sub); white-space: nowrap; padding-top: 3px; }
 .status.open { color: var(--text); }
 .status::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .status.open::before { background: var(--green-mark); }
@@ -308,6 +329,17 @@ html[data-open-all] .canteen-head {
 
 .star { border: 0; background: transparent; color: var(--text-sub); padding: 2px; border-radius: var(--radius-pill); line-height: 0; transition: var(--transition); }
 .star:hover { color: var(--text); }
+/* Small controls can be tapped a little beside them, too: the star in 44 x 44 pixels. */
+.star, .canteen-name, .canteen-meta a, .week-place a, .setting-link, .privacy, .endorse a, .dish-detail .actions .link { position: relative; }
+:is(.star, .canteen-name, .canteen-meta a, .week-place a, .setting-link, .privacy, .endorse a, .dish-detail .actions .link)::after { content: ''; position: absolute; }
+.star::after { inset: -11px -8px -11px -14px; }
+.canteen-name::after { inset: -10px 0 -1px; }
+.canteen-meta a::after { inset: -1px -8px -16px; }
+.not-serving .canteen-name::after { inset: -3px -6px; }
+.week-place a::after { inset: -10px 0; }
+.setting-link::after, .privacy::after, .endorse a::after { inset: -12px -6px; }
+.dish-detail .actions .link::after { inset: -8px 0; }
+.dish-detail .actions.compact [data-star]::after { inset: -8px 0 -8px -28px; }
 .star[aria-pressed='true'] { color: var(--text); }
 .star[aria-pressed='true'] svg { fill: currentColor; }
 
@@ -444,16 +476,23 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 .empty-plate .plate { fill: #fff; stroke: var(--text-sub); stroke-width: 1.5; }
 .empty-plate .rim { fill: none; stroke: var(--text-sub); stroke-width: 1; opacity: 0.35; }
 .empty-plate .cutlery { fill: none; stroke: var(--text-sub); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The page of an address that doesn't exist (notfound.html). */
+.not-found { padding-top: 18vh; }
+.not-found h1 { margin: 0 0 18px; font-size: 1.05rem; font-weight: 600; color: var(--text); }
+.not-found .chip { display: inline-block; padding: 9px 18px; text-decoration: none; }
 /* Sync chains, a page of the settings (see sync.js). */
 .sync { display: flex; flex-direction: column; gap: 12px; padding: 4px 0 16px; }
 .sync p { margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.45; }
-.sync h4 { margin: 8px 0 0; }
+.sync h3 { margin: 8px 0 0; font: inherit; font-weight: 700; }
 .sync [data-sync-view] { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .sync [data-sync-view][hidden] { display: none; }
 .sync-paste { display: flex; gap: 8px; width: 100%; }
 .sync-input { flex: 1; min-width: 0; padding: 9px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--pill-bg); color: var(--text); font: inherit; font-size: 0.9rem; outline: none; }
 .sync-input:focus { border-color: var(--text); }
 .sync-buttons { display: flex; gap: 8px; }
+/* The share icon alone, in a button as tall as the one beside it. */
+.sync-share { display: grid; place-items: center; padding: 0 12px; }
+.sync-share svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .sync-qr svg { display: block; width: 200px; height: 200px; border-radius: 8px; }
 .sync-status { color: var(--text-sub); }
 .sync .sync-error { color: var(--text); font-weight: 600; }
@@ -464,8 +503,7 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 .not-serving h2 { font-size: 0.85rem; font-weight: 600; color: var(--text-sub); margin: 0 0 8px; }
 .not-serving ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; }
 .not-serving li { font-size: 0.9rem; color: var(--text-muted); }
-.not-serving a { color: inherit; text-decoration: none; }
-.not-serving a:hover { text-decoration: underline; }
+.not-serving .canteen-name:not(:disabled):hover { text-decoration: underline; }
 .not-serving .campus { font-size: 0.75rem; color: var(--text-sub); }
 .not-serving .fav-mark { display: none; color: var(--text-muted); }
 .not-serving li.fav .fav-mark { display: inline; }
@@ -487,7 +525,6 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 /* ---------- A canteen's week (see week.js) ---------- */
 .week-bar { display: flex; align-items: center; gap: 8px; margin: -4px 0 10px; }
 .week-range { flex: 1; margin: 0; text-align: center; font-size: 0.9rem; font-weight: 600; }
-.week-bar .icon-btn { width: 36px; height: 36px; }
 .week-bar .icon-btn:disabled { opacity: 0.3; }
 .week-meal { margin-bottom: 6px; }
 .week-day { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0 10px; padding: 10px 0; border-top: 1px solid var(--line); }
@@ -652,17 +689,15 @@ dialog.sheet:focus { outline: none; }
 /* The sheet's top row: the title and the close button, as tall as the button and as far from
    the top as from the side. It scrolls away with the sheet. The close button shows on every
    screen: on tablets the sheet sits in the middle, where a swipe down doesn't close it. */
-.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; margin: 16px 0 12px; }
+.sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin: 16px 0 12px; }
 .sheet-title { flex: 1; min-width: 0; font-size: 1.35rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.2; }
-.sheet-close { width: 36px; height: 36px; }
-.sheet-close svg { width: 18px; height: 18px; }
 .sheet-back svg { width: 20px; height: 20px; }
 .sheet-back { margin-right: 4px; }
 /* Without "Use as an app", the first section starts as close to the top row. */
 #settings .app-card[hidden] + .setting-group { padding-top: 4px; }
 /* The sections are blocks of rows, like iOS Settings: a soft grey block with rounded corners
    (as round as the dish photos) and hairlines between its rows. The controls inside are only
-   slightly rounded. "Use as an app" is a block of its own above them. */
+   slightly rounded, the buttons are pills. "Use as an app" is a block of its own above them. */
 .app-card, .setting-group > .setting { background: var(--pill-bg); padding: 12px 14px; }
 .app-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 4px 0 0; border-radius: var(--radius-sm); }
 .app-card h4 { font-size: 0.95rem; font-weight: 700; }
@@ -683,6 +718,8 @@ dialog.sheet:focus { outline: none; }
    and only then may the heading wrap. */
 .setting-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; }
 .setting-head h4 { white-space: nowrap; }
+.setting-head:has(> .switch, > .setting-end) h4 { white-space: normal; min-width: 0; } /* rather than push the switch out */
+.setting-end { flex-shrink: 0; }
 /* A link beside a switch (the privacy policy, beside the statistics switch). */
 .setting-end { display: flex; align-items: center; gap: 14px; }
 .setting-link { font-size: 0.82rem; color: var(--text-sub); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
@@ -698,8 +735,8 @@ dialog.sheet:focus { outline: none; }
 .sheet .segmented button[aria-pressed='true'], .when-panel .segmented button[aria-pressed='true'] {
   background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
 }
-/* The install button, the "Use as an app" block's one action. */
-.sheet .chip.primary { border-radius: 6px; border-color: transparent; background: var(--text); color: var(--bg); }
+/* The main button of a window, a tip or a block: the one filled in. */
+.chip.primary { border-color: transparent; background: var(--text); color: var(--bg); }
 /* A row that opens a page with a list of choices: its title, what is chosen, and an arrow. */
 .nav-row {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 54px; border: 0; border-top: 1px solid var(--line);
@@ -731,8 +768,9 @@ dialog.sheet:focus { outline: none; }
 }
 .remove-mark { color: var(--text-sub); font-size: 0.85rem; }
 /* Under a starred dish, when it is next on the menu (see showStarredNext). */
-[data-setting='star'] .choice { flex-wrap: wrap; row-gap: 2px; }
-.star-next { order: 3; flex-basis: 100%; font-size: 0.8rem; color: var(--text-sub); }
+[data-setting='star'] .choice { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; }
+[data-setting='star'] .remove-mark { grid-area: 1 / 2 / span 2; }
+.star-next { grid-column: 1; font-size: 0.8rem; color: var(--text-sub); }
 /* On or off: a switch. */
 .switch {
   position: relative; flex-shrink: 0; width: 44px; height: 26px; border: 0; border-radius: var(--radius-pill);
@@ -745,20 +783,26 @@ dialog.sheet:focus { outline: none; }
 .switch[aria-checked='true'] { background: var(--text); }
 .switch[aria-checked='true']::after { transform: translateX(18px); background: var(--bg); }
 /* The dropdown in place of buttons that don't fit. */
-.select-wrap { position: relative; flex-shrink: 0; }
-.select-wrap select {
-  appearance: none; -webkit-appearance: none; padding: 6px 30px 6px 12px; border-radius: 8px;
-  border: 0; background: var(--raised); color: var(--text); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+/* What shows is .select-shown, with the text of the buttons it stands in for (.segmented). The
+   dropdown lies on top, invisible. */
+.select-wrap { position: relative; flex-shrink: 0; border-radius: 8px; }
+.select-shown {
+  display: block; padding: 7px 30px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--text);
+  font-size: 0.8rem; font-weight: 600; white-space: nowrap;
   box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.08);
 }
-.select-wrap select:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.select-wrap select {
+  appearance: none; -webkit-appearance: none; position: absolute; inset: 0; width: 100%; height: 100%;
+  border: 0; opacity: 0; font: inherit; cursor: pointer;
+}
+.select-wrap:has(select:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
 /* The arrow, drawn with two borders: the stylesheet may not load images from data: URLs. */
 .select-wrap::after {
   content: ''; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; pointer-events: none;
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-70%) rotate(45deg);
 }
 .budget { display: flex; align-items: center; gap: 14px; }
-.budget input { flex: 1; min-width: 0; accent-color: var(--text); }
+.budget input { flex: 1; min-width: 0; height: 32px; margin: -8px 0; accent-color: var(--text); }
 .budget output { font-size: 0.85rem; font-variant-numeric: tabular-nums; min-width: 6.5em; text-align: right; }
 .check { display: flex; align-items: center; gap: 10px; font-size: 0.9rem; cursor: pointer; justify-self: start; }
 .check input { width: 18px; height: 18px; margin: 0; accent-color: var(--text); }
@@ -794,7 +838,7 @@ dialog#news { max-width: 480px; padding-bottom: calc(18px + env(safe-area-inset-
 .news-list li::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* Two buttons of the same size and shape across the window, the note centred under them. */
 .news-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 22px; }
-.news-buttons .chip { justify-content: center; padding: 11px 18px; border-radius: 6px; font-size: 0.9rem; text-align: center; }
+.news-buttons .chip { justify-content: center; padding: 11px 18px; font-size: 0.9rem; text-align: center; }
 .news-note { margin: 14px 0 0; font-size: 0.8rem; color: var(--text-sub); text-align: center; }
 .changes { display: grid; gap: 22px; padding: 4px 0 16px; }
 .change h3 { font-size: 1rem; font-weight: 700; margin: 0; }

@@ -1,8 +1,9 @@
-// manage makes the buttons under Manage work: a click starts the fetch on the server, and once
+// manage makes the buttons under Menus work: a click starts the fetch on the server, and once
 // nothing is running any more, the parts of the page that show its results are replaced. It
 // returns a function that looks whether a refresh is running, however it started.
-function manage() {
-  const root = document.getElementById('manage');
+// loadCharts loads the charts' data again, for the rows of refreshes.
+function manage(loadCharts) {
+  const root = document.getElementById('menus');
   const status = root.querySelector('.manage-status');
   let asked = null; // the button clicked last: { what, target, name }
   let watching = false;
@@ -13,8 +14,8 @@ function manage() {
   // outcome says how what was asked for went, from the page's new contents.
   const outcome = (asked) => {
     if (!asked) return '';
-    const left = root.querySelectorAll(asked.what === 'photos' ? 'tr[data-photo]' : 'tr[data-failed]');
-    const row = [...root.querySelectorAll('tr[data-row]')].find((r) => asked.what === 'refresh' && r.dataset.row === asked.target);
+    const left = root.querySelectorAll(asked.what === 'photos' ? '[data-photo]' : '[data-failed]');
+    const row = [...root.querySelectorAll('[data-row]')].find((r) => asked.what === 'refresh' && r.dataset.row === asked.target);
     if (row) return `${asked.name}: ${row.querySelector('.result').textContent}`;
     return left.length ? `Done: ${left.length} still failing` : 'Done: nothing is failing';
   };
@@ -37,7 +38,7 @@ function manage() {
       }
       const done = asked;
       if (!waited && !done) return;
-      await update(true);
+      await Promise.all([update(true), loadCharts()]);
       status.textContent = outcome(done);
       if (done && document.activeElement === document.body) {
         [...root.querySelectorAll('button[data-do]')].find((b) => b.dataset.do === done.what && b.dataset.target === done.target)?.focus({ preventScroll: true });
@@ -56,9 +57,7 @@ function manage() {
   root.addEventListener('click', async (e) => {
     const button = e.target.closest('button[data-do]');
     if (!button || button.disabled) return;
-    const { do: what, target } = button.dataset;
-    const row = button.closest('tr');
-    const name = row ? row.cells[0].textContent : target === 'all' && what === 'refresh' ? 'everything' : 'all failed';
+    const { do: what, target, name } = button.dataset;
     const text = button.textContent;
     managing = true;
     setBusy({ [what]: true });
@@ -84,8 +83,8 @@ function manage() {
   return watch;
 }
 
-// acknowledge makes the button under Status work: the warnings and errors up to when the page was
-// made count as seen, so Health turns green unless something fails right now. note is the line at
+// acknowledge makes the button at the top of the overview work: the warnings and errors up to when
+// the page was made count as seen, so all is fine again unless something fails right now. note is the line at
 // the top that says when something went wrong.
 function acknowledge(note) {
   document.getElementById('live-status').addEventListener('click', async (e) => {

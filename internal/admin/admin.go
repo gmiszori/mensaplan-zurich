@@ -17,7 +17,6 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -38,8 +37,9 @@ var adminJS = script.Join(files, "app", []string{
 	"charts",   // what each chart shows
 	"kinds",    // the kinds of timeline: minutes, days, a day's clock
 	"timeline", // a timeline and its charts, drawn and zoomed
-	"weekdays", // the charts by weekday
-	"tables",   // the sidebar, the usage table, the refreshes
+	"bars",     // the charts of the overview and by weekday, the tiles' small ones
+	"parts",    // the parts of the page, one shown at a time; the features
+	"history",  // the refreshes, as rows of blocks
 	"live",     // the page keeps itself up to date
 	"manage",   // the buttons
 	"start",    // sets the page up
@@ -63,7 +63,7 @@ type Page struct {
 	// Access checks the Cloudflare Access token. Nil means no check: only for local
 	// development (ADMIN_DEV=1, see main.go).
 	Access  *Access
-	Fetcher Fetcher // optional: without it, Manage has no buttons for the menus
+	Fetcher Fetcher // optional: without it, there are no buttons for the menus
 	// CodeLine, if set, is the code at a place in the site's script (web.CodeLine), shown
 	// beside the errors the usage reports tell of.
 	CodeLine func(place string) string
@@ -94,8 +94,7 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/admin":
-		refreshes, _ := strconv.Atoi(r.URL.Query().Get("refreshes"))
-		v := p.view(refreshes)
+		v := p.view()
 		var b strings.Builder
 		if err := page.Execute(&b, v); err != nil {
 			p.Log.Error("rendering the admin page failed", "err", err)
@@ -119,7 +118,7 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type view struct {
-	Problems      bool // something in the health part needs a look: it gets a red dot
+	Problems      bool // something needs a look: the overview gets a red dot
 	Unseen        unseen
 	Now           string
 	Clock         string // the time of day, with seconds
@@ -132,12 +131,11 @@ type view struct {
 	Portions      portionsView
 	Empty         []string // FOOD2050 pages listed as empty by /healthz
 	Days          []dayRow
-	Runs          runsView
 	Photos        photoView
 	Usage         usageView
 	Logs          []logRow
 	CanFetch      bool     // there is a Fetcher
-	Targets       []target // what Manage can fetch
+	Targets       []target // what the buttons under Menus can fetch
 	Failing       []target // those whose latest fetch failed
 	Puzzle        bool     // the usage reports' puzzle was sampled in the kept minutes: its chart
 	Sync          bool     // there were sync chains on a kept day: their chart
@@ -153,7 +151,9 @@ type unseen struct {
 
 type tile struct {
 	Label, Value, Note string
+	Change             change // beside the value, if there is something to compare with
 	Status             string // "", "good", "warning" or "critical"
+	Spark              string // what its small chart shows (see SPARKS in bars.js)
 }
 
 type source struct {
@@ -174,36 +174,6 @@ type dayRow struct {
 	SyncOpened                                                    int // sync chains opened, each once
 }
 
-// runsPerPage is how many refreshes the table shows at a time.
-const runsPerPage = 20
-
-// runsView is one page of the table of refreshes, newest first.
-type runsView struct {
-	Rows         []runRow
-	Page, Pages  int // from 1
-	Newer, Older int // the pages before and after this one; 0 if there is none
-}
-
-type runRow struct {
-	ID                         string
-	Start, Took, ETH, Food2050 string
-	OK, Empty, Failed          int
-	Fetched, Cached, DFailed   int
-	Status                     string
-	Error                      string // ETH's and FOOD2050's errors in full: the table cuts them
-	Manual                     bool   // started under Manage
-	Photo                      bool   // started for a deleted photo
-	Cells                      []cell // ETH, its portions' weights, then each menu page: shown when the row is clicked
-}
-
-// cell is how ETH, its portions' weights or one menu page did in a refresh.
-type cell struct {
-	Name          string
-	Class, Symbol string
-	Status        string // the class of the status dot beside Text, "" for none
-	Text          string // "ok", "no dishes in any week", "failed: ..."
-}
-
 type photoView struct {
 	Files, Size string
 	Failures    []photoRow
@@ -213,8 +183,8 @@ type photoRow struct {
 	Key, URL, Err, When string
 }
 
-// view collects what the page shows. refreshes is the page of the table of refreshes, from 1.
-func (p *Page) view(refreshes int) view {
+// view collects what the page shows.
+func (p *Page) view() view {
 	snap := p.Monitor.Snapshot()
 	now := snap.Now.In(p.Zone)
 	v := view{
@@ -229,11 +199,10 @@ func (p *Page) view(refreshes int) view {
 	v.Portions = p.portions(snap, now)
 	v.CanFetch, v.Targets = p.Fetcher != nil, p.targets(snap, now)
 	v.Failing = failing(v.Targets)
-	v.Tiles = p.tiles(snap, now, len(v.Failing))
 	v.Days = p.days(snap, now)
-	v.Runs = p.runs(snap, refreshes)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
+	v.Tiles = p.tiles(snap, now, len(v.Failing), v.Usage)
 	v.Puzzle = slices.ContainsFunc(snap.Minutes, func(m monitor.Minute) bool { return m.Puzzle > 0 })
 	for _, d := range snap.Days {
 		v.Sync = v.Sync || d.SyncChains > 0 || d.SyncOpened > 0
@@ -267,7 +236,7 @@ func (p *Page) view(refreshes int) view {
 	if v.Problems {
 		v.Unseen.Status = "closed"
 	}
-	// The tiles mark server errors not acknowledged yet, a failed refresh and failing photos.
+	// The tiles mark server errors not acknowledged yet and a failed refresh.
 	for _, t := range v.Tiles {
 		if t.Status == "warning" || t.Status == "critical" {
 			v.Problems = true
@@ -276,7 +245,7 @@ func (p *Page) view(refreshes int) view {
 	for _, s := range v.Sources {
 		v.Problems = v.Problems || s.Stale
 	}
-	v.Problems = v.Problems || len(v.Empty) > 0
+	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0
 	return v
 }
 
@@ -323,11 +292,11 @@ func found(p monitor.Portions) string {
 	return fmt.Sprintf("%d of %d ETH dishes", p.Found, p.Dishes)
 }
 
-// tiles are the headline numbers, all over the last 24 hours. failing is how many targets
-// failed when they were last fetched.
-func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int) []tile {
-	since := now.Add(-24 * time.Hour).Unix()
-	var requests, pages, errors int
+// tiles are the headline numbers. failing is how many targets failed when they were last
+// fetched.
+func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageView) []tile {
+	since, before := now.Add(-24*time.Hour).Unix(), now.Add(-48*time.Hour).Unix()
+	var requests, requestsBefore, pages, errors int
 	var pageTime monitor.Histogram
 	var last *monitor.Minute
 	for i, m := range snap.Minutes {
@@ -335,6 +304,9 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int) []tile {
 			last = &snap.Minutes[i]
 		}
 		if m.At < since {
+			if m.At >= before {
+				requestsBefore += visitors(m)
+			}
 			continue
 		}
 		requests += visitors(m)
@@ -344,25 +316,31 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int) []tile {
 			pageTime[j] += m.PageTime[j]
 		}
 	}
-	tiles := []tile{
-		{Label: "Requests", Value: count(requests), Note: "last 24 h, without health checks and this page"},
-		{Label: "Page loads", Value: count(pages), Note: "that reached the server (not Cloudflare's copy or offline)"},
+	against := func(c change, what, without string) string {
+		if c.Text == "" {
+			return without
+		}
+		return "against " + what
 	}
-	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good"}
+	tiles := []tile{
+		{Label: "Browsers · 24 h", Value: count(u.Day), Change: u.DayChange, Note: against(u.DayChange, "the 24 h before", "that sent their daily report"), Spark: "browsers"},
+		{Label: "Yesterday", Value: count(u.Yesterday), Change: u.YesterdayChange, Note: against(u.YesterdayChange, "the "+now.AddDate(0, 0, -1).Format("Monday")+" before", "browsers, "+u.Date), Spark: "weekday"},
+		{Label: "Requests · 24 h", Value: count(requests), Change: changed(requests, requestsBefore), Note: count(pages) + " of them page loads", Spark: "requests"},
+	}
+	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good", Spark: "errors"}
 	switch {
 	case errors > 0 && snap.LastError.After(snap.Acked):
 		errTile.Status = "critical"
 	case errors > 0:
 		errTile.Note += ", acknowledged"
 	}
-	tiles = append(tiles, errTile)
 	p95 := "–"
 	if v, ok := percentile(pageTime, 0.95); ok {
 		p95 = "≤ " + ms(v)
 	}
-	tiles = append(tiles, tile{Label: "Page time p95", Value: p95, Note: "last 24 h"})
+	tiles = append(tiles, errTile, tile{Label: "Page time p95", Value: p95, Note: "last 24 h", Spark: "page"})
 	if last != nil {
-		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines)})
+		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines), Spark: "memory"})
 	}
 	// The last refresh of everything. What failed in it and has been fetched since isn't
 	// failing any more.
@@ -370,19 +348,14 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int) []tile {
 		if len(r.Only) > 0 {
 			continue
 		}
-		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good"}
+		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good", Spark: "refreshes"}
 		if failing > 0 {
 			t.Status, t.Note = "critical", fmt.Sprintf("%d failing; took %s", failing, duration(r.Took))
 		}
 		tiles = append(tiles, t)
 		break
 	}
-	photos := len(p.Photos.Status().Failures)
-	t := tile{Label: "Failing photos", Value: count(photos), Note: "on the menus now", Status: "good"}
-	if photos > 0 {
-		t.Status = "warning"
-	}
-	return append(tiles, t)
+	return tiles
 }
 
 // days builds the table of the last two weeks, newest first.
@@ -397,103 +370,6 @@ func (p *Page) days(snap monitor.Snapshot, now time.Time) []dayRow {
 		}
 	}
 	return rows
-}
-
-// runs lists one page of the kept refreshes, newest first. A page past either end gives the
-// nearest one there is.
-func (p *Page) runs(snap monitor.Snapshot, page int) runsView {
-	n := len(snap.Runs)
-	v := runsView{Pages: max((n+runsPerPage-1)/runsPerPage, 1)}
-	v.Page = min(max(page, 1), v.Pages)
-	v.Newer = v.Page - 1
-	if v.Page < v.Pages {
-		v.Older = v.Page + 1
-	}
-	newest := n - 1 - (v.Page-1)*runsPerPage
-	for i := newest; i >= 0 && i > newest-runsPerPage; i-- {
-		r := snap.Runs[i]
-		row := runRow{ID: strconv.FormatInt(r.Start.UnixNano(), 10), Start: r.Start.In(p.Zone).Format("Mon 02.01. 15:04"), Took: duration(r.Took), ETH: "ok", Food2050: r.Food2050,
-			Fetched: r.DetailsFetched, Cached: r.DetailsCached, DFailed: r.DetailsFailed, Status: "good", Manual: r.Manual, Photo: r.Photo, Cells: p.cells(r)}
-		if r.ETH != "" {
-			row.ETH = r.ETH
-		} else if !r.Includes(monitor.TargetETH) {
-			row.ETH = "–"
-		}
-		var errs []string
-		if r.ETH != "" {
-			errs = append(errs, "ETH: "+r.ETH)
-		}
-		if r.Portions != nil && r.Portions.Err != "" {
-			errs = append(errs, "Portion weights: "+r.Portions.Err)
-		}
-		if r.Food2050 != "" {
-			errs = append(errs, "FOOD2050: "+r.Food2050)
-		}
-		row.Error = strings.Join(errs, "; ")
-		for _, pg := range r.Pages {
-			switch pg.Result {
-			case monitor.PageOK:
-				row.OK++
-			case monitor.PageEmpty:
-				row.Empty++
-			case monitor.PageFailed:
-				row.Failed++
-			}
-		}
-		if r.Failed() {
-			row.Status = "critical"
-		}
-		v.Rows = append(v.Rows, row)
-	}
-	return v
-}
-
-// cells are the results of one refresh: ETH's, that of its portions' weights if it read them, then
-// each menu page's in the catalog's order.
-func (p *Page) cells(r monitor.Run) []cell {
-	ok := cell{Class: "good", Status: "open", Text: "ok"}
-	none := cell{Class: "none", Text: "not in this refresh"}
-	failed := func(err string) cell {
-		return cell{Class: "critical", Symbol: "✕", Status: "closed", Text: "failed: " + err}
-	}
-	eth := ok
-	if r.ETH != "" {
-		eth = failed(r.ETH)
-	} else if !r.Includes(monitor.TargetETH) {
-		eth = none
-	}
-	eth.Name = "ETH (all canteens)"
-	cells := []cell{eth}
-	if r.Portions != nil {
-		weights := ok
-		weights.Text = found(*r.Portions)
-		if r.Portions.Err != "" {
-			weights = cell{Class: "warning", Symbol: "–", Status: "warn", Text: "failed: " + r.Portions.Err}
-		}
-		weights.Name = "ETH portion weights"
-		cells = append(cells, weights)
-	}
-	for _, c := range p.Catalog.Canteens {
-		for _, page := range c.Food2050 {
-			cl := none
-			for _, pg := range r.Pages {
-				if pg.Canteen != c.ID || pg.Meal != page.Meal {
-					continue
-				}
-				switch pg.Result {
-				case monitor.PageOK:
-					cl = ok
-				case monitor.PageEmpty:
-					cl = cell{Class: "warning", Symbol: "–", Status: "warn", Text: "no dishes in any week"}
-				case monitor.PageFailed:
-					cl = failed(pg.Err)
-				}
-			}
-			cl.Name = c.Name + " · " + page.Meal
-			cells = append(cells, cl)
-		}
-	}
-	return cells
 }
 
 func (p *Page) photos(now time.Time) photoView {

@@ -2,7 +2,7 @@
 // offline; a dish tapped opens on its day.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inEachBrowser, openSite, waitFor } from './helpers.mjs';
+import { inEachBrowser, openSite, switchTo, waitFor } from './helpers.mjs';
 
 const loaded = (page) => page.waitForFunction(() => document.getElementById('week').open && !document.querySelector('#week .week-dishes.loading'));
 const weekLines = (page) => page.$$eval('#week .week-day', (days) => days.map((d) => ({
@@ -89,6 +89,37 @@ inEachBrowser((t) => {
       await waitFor(page, (day) => document.body.dataset.date === day && document.querySelector('details[open]'), last.day);
       assert.equal(await page.locator('details[open] .name-text').first().innerText(), last.dishes[1]);
       await page.waitForFunction(() => !document.getElementById('week').open); // after its animation
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // The fifth canteen serves only on the last day, so today it is listed under "No lunch".
+  test('the name of a canteen that serves nothing opens its week too, not a map', async () => {
+    const s = await openSite(t, undefined, '10:00'); // lunch shown
+    try {
+      const { page } = s;
+      const line = page.locator('#not-serving li:not([hidden])').first();
+      const [name, address] = [await line.getAttribute('data-name'), await line.getAttribute('data-address')];
+      assert.equal(await page.locator('#not-serving a').count(), 0, 'a link out of the site');
+      await line.locator('.canteen-name').click();
+      await loaded(page);
+      assert.equal(await page.textContent('#week-title'), name);
+      assert.equal(await page.textContent('#week-address'), address);
+      assert.match(await page.getAttribute('#week-address', 'href'), /^https:\/\/www\.google\.com\/maps\/search\//);
+      const today = (await weekLines(page)).find((l) => l.day === s.days[0]);
+      assert.deepEqual(today.dishes, []);
+      assert.equal(today.note, 'No lunch');
+      assert.equal(s.context.pages().length, 1, 'another page opened');
+      await page.click('#close-week');
+      await page.waitForFunction(() => !document.getElementById('week').open);
+
+      // Also after a switch, which replaces the list.
+      await switchTo(page, s.days[1]);
+      await page.locator('#not-serving li:not([hidden]) .canteen-name').first().click();
+      await loaded(page);
+      assert.equal(await page.textContent('#week-title'), name);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

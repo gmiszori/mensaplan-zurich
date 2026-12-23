@@ -4,6 +4,9 @@
 // twin, shown instead where heading and buttons don't fit next to each other (in a narrow
 // window, or in the longer German texts). Choosing in the dropdown presses the matching
 // button, so both always agree.
+//
+// The dropdown itself is invisible, on top of the text it shows: its own text has to be 16px on
+// phones (see app.css), larger than the buttons' it stands in for.
 
 const visibleText = (el) => shownText(el, language());
 const selects = [...dialog.querySelectorAll('.setting-head > .segmented[data-setting]')].map((group) => {
@@ -11,9 +14,10 @@ const selects = [...dialog.querySelectorAll('.setting-head > .segmented[data-set
   for (const button of group.querySelectorAll('button')) select.append(new Option('', button.value));
   select.addEventListener('change', () => group.querySelector(`button[value="${CSS.escape(select.value)}"]`)?.click());
   const wrap = Object.assign(document.createElement('span'), { className: 'select-wrap' });
-  wrap.append(select);
+  const shown = Object.assign(document.createElement('span'), { className: 'select-shown', ariaHidden: 'true' });
+  wrap.append(shown, select);
   group.after(wrap);
-  return { group, select, head: group.closest('.setting-head') };
+  return { group, select, shown, head: group.closest('.setting-head') };
 });
 
 // The dropdowns' texts, in the page's language (an <option> can't hold both).
@@ -22,12 +26,14 @@ function labelSelects() {
     select.setAttribute('aria-label', visibleText(head.querySelector('h4')));
     [...group.querySelectorAll('button')].forEach((button, i) => { select.options[i].textContent = visibleText(button); });
   }
+  syncSelects();
 }
 
 function syncSelects() {
-  for (const { group, select } of selects) {
+  for (const { group, select, shown } of selects) {
     const pressed = group.querySelector('button[aria-pressed="true"]');
     if (pressed) select.value = pressed.value;
+    shown.textContent = select.selectedOptions[0]?.textContent ?? '';
   }
 }
 

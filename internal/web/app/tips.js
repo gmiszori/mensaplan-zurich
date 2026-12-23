@@ -136,13 +136,20 @@ let favTipOnDish = false;
 // done (once, dismissed or not).
 function addFavTip(card) {
   const tip = document.getElementById('tip-fav').content.firstElementChild.cloneNode(true);
-  card.querySelector('.canteen-head').after(tip);
-  const star = card.querySelector('[data-favourite]').getBoundingClientRect();
-  tip.style.setProperty('--arrow-x', `${star.left + star.width / 2 - tip.getBoundingClientRect().left}px`);
+  card.querySelector('.head-track').after(tip);
+  pointFavTip();
   tips.done.push('fav');
   saveTips();
   tip.querySelector('[data-tip-close]').addEventListener('click', () => dismissTip('fav', tip));
   return tip;
+}
+
+// pointFavTip puts the arrow under the star. While the menus are still hidden, neither has a
+// place: it is called again once they show (see start.js).
+function pointFavTip() {
+  const tip = document.querySelector('.tip-fav');
+  const star = tip?.closest('.canteen').querySelector('[data-favourite]').getBoundingClientRect();
+  if (star?.width > 0) tip.style.setProperty('--arrow-x', `${star.left + star.width / 2 - tip.getBoundingClientRect().left}px`);
 }
 
 // afterDishOpened is called by toggleDish once a dish has opened.

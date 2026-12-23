@@ -216,8 +216,9 @@ async function showStarredNext() {
     });
     const line = row.querySelector('.star-next') || Object.assign(document.createElement('span'), { className: 'star-next' });
     if (next) {
-      line.replaceChildren(...spansInLanguages((lang) => `${textIn(lang, 'starNext')} ${next.day === zurichDate()
-        ? textIn(lang, 'today') : weekDate(lang, next.day, { weekday: 'short', day: 'numeric', month: 'short' })} · ${next.canteen.name}`));
+      const day = (lang) => (next.day === zurichDate() ? textIn(lang, 'today')
+        : weekDate(lang, next.day, { weekday: 'short', day: 'numeric', month: 'short' }));
+      line.replaceChildren(...spansInLanguages((lang) => `${textIn(lang, 'starNext')} ${day(lang)} · ${next.canteen.name}`));
     } else if (menus.some(Boolean)) {
       setText(line, 'starNotNext');
     } else {

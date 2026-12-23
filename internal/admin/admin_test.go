@@ -9,9 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -174,43 +174,41 @@ func TestPage(t *testing.T) {
 
 	p := &Page{Monitor: mon, Photos: &photos.Handler{Dir: dir, Lookup: store.PhotoURL}, Store: store, Catalog: cat,
 		Zone: zone, Release: "1.2.3", StaticVersion: "abc123", StaleAfter: 6 * time.Hour, Log: slog.New(slog.DiscardHandler)}
-	// One page: health first, then usage. Health is marked: the sources are stale and the
-	// last refresh failed.
-	for _, path := range []string{"/admin"} {
-		w := httptest.NewRecorder()
-		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
-		body := w.Body.String()
-		if w.Code != http.StatusOK {
-			t.Fatalf("%s: status %d", path, w.Code)
+	// Something needs a look: the sources are stale and the last refresh failed.
+	w := httptest.NewRecorder()
+	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin", nil))
+	body := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d", w.Code)
+	}
+	for _, want := range []string{"Version 1.2.3", "/static/app.css?v=abc123", "503 &lt;Service Unavailable&gt;",
+		"<strong>ETH is stale</strong>: last refresh never", "<strong>Failing</strong> Mensa Irchel: ", `data-chart="cpu"`, ": 0 reports), and", "<span>vegan <b>0%</b></span>", `data-chart="browsers"`,
+		`href="#overview">Overview<span class="dot critical"`, `href="#menus">Menus<span class="dot critical"`, "Needs a look"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page lacks %q", want)
 		}
-		for _, want := range []string{"Version 1.2.3", "/static/app.css?v=abc123", "Mensa Irchel · lunch", "503 &lt;Service Unavailable&gt;",
-			"stale: last refresh", `data-chart="cpu"`, "00:00–24:00: 0 reports", "<td>vegan</td><td class=\"num\">0%</td>", `data-chart="browsers"`,
-			`href="#health">Health<span class="dot critical"`, "something needs a look"} {
-			if !strings.Contains(body, want) {
-				t.Errorf("%s: page lacks %q", path, want)
-			}
+	}
+	for _, unwanted := range []string{`data-chart="puzzle"`, `data-chart="syncChains"`} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("%s, without any data for it", unwanted)
 		}
-		if strings.Contains(body, `data-chart="puzzle"`) {
-			t.Errorf("%s: a chart of the usage reports' puzzle, without usage reports", path)
+	}
+	// Every link to a part or section leads somewhere on the page, and every heading a panel
+	// names is there.
+	for _, m := range regexp.MustCompile(`(?:href="#|aria-labelledby=")([a-z0-9-]+)"`).FindAllStringSubmatch(body, -1) {
+		if n := strings.Count(body, ` id="`+m[1]+`"`); n != 1 {
+			t.Errorf("a link or label to #%s, which is there %d times", m[1], n)
 		}
-		if strings.Contains(body, `data-chart="syncChains"`) {
-			t.Errorf("%s: a chart of sync chains, without any", path)
-		}
-		if h, u := strings.Index(body, `id="part-health"`), strings.Index(body, `id="part-usage"`); h < 0 || u < h {
-			t.Errorf("%s: health at %d, usage at %d", path, h, u)
-		}
-		// Every link in the sidebar leads somewhere on the page.
-		for _, m := range regexp.MustCompile(`<a (?:class="side-part" )?href="#([a-z-]+)"`).FindAllStringSubmatch(body, -1) {
-			if !strings.Contains(body, `id="`+m[1]+`"`) {
-				t.Errorf("%s: the sidebar links to #%s, which isn't there", path, m[1])
-			}
-		}
-		if strings.Contains(body, "<Service") {
-			t.Errorf("%s: an error text is not escaped", path)
-		}
-		if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
-			t.Errorf("%s: headers %v", path, w.Header())
-		}
+	}
+	// The site's content security policy allows no styles or scripts in the page.
+	if regexp.MustCompile(`<[^>]+ (?:style|on[a-z]+)=`).MatchString(body) {
+		t.Error("the page has a style or script in an attribute")
+	}
+	if strings.Contains(body, "<Service") {
+		t.Error("an error text is not escaped")
+	}
+	if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
+		t.Errorf("headers %v", w.Header())
 	}
 	for path, kind := range map[string]string{"/admin/admin.css": "text/css", "/admin/admin.js": "text/javascript", "/admin/data.json": "application/json"} {
 		w := httptest.NewRecorder()
@@ -222,7 +220,7 @@ func TestPage(t *testing.T) {
 
 	// The charts' data: a value for every kept minute and day, null where nothing was
 	// measured, and the minute just measured at the end.
-	w := httptest.NewRecorder()
+	w = httptest.NewRecorder()
 	p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/admin/data.json", nil))
 	var data chartData
 	if err := json.Unmarshal(w.Body.Bytes(), &data); err != nil {
@@ -240,25 +238,25 @@ func TestPage(t *testing.T) {
 	if last := len(u.Browsers) - 1; u.Browsers[last] == nil || *u.Browsers[last] != 1 || u.Requests[last] == nil || *u.Requests[last] != 1 {
 		t.Errorf("usage now: %v browsers, %v requests", u.Browsers[last], u.Requests[last])
 	}
-	// Each row of the usage table has its reports per day, ending with today's report.
+	// Each feature has its reports per day, ending with today's report.
 	f := data.Features
 	if len(f.Reports) != monitor.KeepDays || f.Reports[monitor.KeepDays-1] == nil || *f.Reports[monitor.KeepDays-1] != 1 {
 		t.Errorf("features: %d days, today %v", len(f.Reports), f.Reports[len(f.Reports)-1])
 	}
 	page := httptest.NewRecorder()
 	p.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/admin", nil))
-	rows := regexp.MustCompile(`data-key="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1)
 	shown := map[string]bool{}
-	for _, m := range rows {
-		field, _, _ := strings.Cut(html.UnescapeString(m[1]), "=")
-		shown[field] = true
-		if c := f.Counts[html.UnescapeString(m[1])]; len(c) != monitor.KeepDays || c[monitor.KeepDays-1] == nil {
-			t.Errorf("no reports per day for the row %s", m[1])
-		}
+	for _, m := range regexp.MustCompile(`data-field="([^"]+)"`).FindAllStringSubmatch(page.Body.String(), -1) {
+		shown[m[1]] = true
 	}
-	for field := range stats.Fields {
+	for field, values := range stats.Fields {
 		if !shown[field] {
-			t.Errorf("the usage table has no row for %q: add it to usageFields", field)
+			t.Errorf("the features have no row for %q: add it to usageFields", field)
+		}
+		for _, value := range values {
+			if c := f.Counts[field+"="+value]; len(c) != monitor.KeepDays || c[monitor.KeepDays-1] == nil {
+				t.Errorf("no reports per day for %s=%s", field, value)
+			}
 		}
 	}
 	at := time.Now().In(zone)
@@ -294,54 +292,45 @@ func TestPage(t *testing.T) {
 	}
 }
 
-func TestRuns(t *testing.T) {
+// The charts' data has a result for every part of every refresh: ETH, its portions' weights, and
+// the FOOD2050 menu pages in the catalog's order.
+func TestRefreshes(t *testing.T) {
 	start := time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC)
 	p := &Page{Zone: time.UTC, Catalog: &catalog.Catalog{Canteens: []catalog.Canteen{
 		{ID: "a", Name: "A", Food2050: []catalog.Food2050Page{{Meal: "lunch"}, {Meal: "dinner"}}},
 		{ID: "eth", Name: "An ETH canteen"},
 		{ID: "b", Name: "B", Food2050: []catalog.Food2050Page{{Meal: "lunch"}}},
 	}}}
-	var snap monitor.Snapshot
-	if v := p.runs(snap, 1); len(v.Rows) != 0 || v.Page != 1 || v.Pages != 1 || v.Newer != 0 || v.Older != 0 {
-		t.Errorf("without refreshes: %+v", v)
+	d := p.refreshes(monitor.Snapshot{})
+	want := []refreshPart{{"ETH (all canteens)", "eth"}, {"ETH portion weights", "eth"}, {"A · lunch", "a"}, {"A · dinner", "a"}, {"B · lunch", "b"}}
+	if !slices.Equal(d.Parts, want) {
+		t.Errorf("parts: %+v", d.Parts)
 	}
-	for i := range 2*runsPerPage + 1 {
-		snap.Runs = append(snap.Runs, monitor.Run{Start: start.Add(time.Duration(i) * time.Minute)})
+	if text, _ := json.Marshal(d); !strings.Contains(string(text), `"runs":[]`) {
+		t.Errorf("without refreshes: %s", text)
 	}
-	for _, c := range []struct {
-		ask, page, newer, older, rows int
-		first                         string
+	page := func(canteen, meal, result, err string) monitor.Page {
+		return monitor.Page{Canteen: canteen, Meal: meal, Result: result, Err: err}
+	}
+	for name, c := range map[string]struct {
+		run     monitor.Run
+		results string
+		texts   map[int]string
+		failed  bool
 	}{
-		{0, 1, 0, 2, 20, "Mon 14.12. 00:40"},
-		{1, 1, 0, 2, 20, "Mon 14.12. 00:40"},
-		{2, 2, 1, 3, 20, "Mon 14.12. 00:20"},
-		{3, 3, 2, 0, 1, "Mon 14.12. 00:00"},
-		{99, 3, 2, 0, 1, "Mon 14.12. 00:00"},
-		{-1, 1, 0, 2, 20, "Mon 14.12. 00:40"},
+		"all well": {monitor.Run{Portions: &monitor.Portions{Dishes: 242, Found: 230}, Pages: []monitor.Page{page("b", "lunch", monitor.PageOK, ""), page("a", "lunch", monitor.PageOK, ""), page("a", "dinner", monitor.PageOK, "")}},
+			"+++++", map[int]string{1: "230 of 242 ETH dishes"}, false},
+		"failures": {monitor.Run{ETH: "timeout", Portions: &monitor.Portions{Dishes: 242, Err: "no session"}, Pages: []monitor.Page{page("b", "lunch", monitor.PageEmpty, ""), page("a", "lunch", monitor.PageFailed, "503")}},
+			"x-x.-", map[int]string{0: "timeout", 1: "failed: no session", 2: "503", 4: "no dishes in any week"}, true},
+		"one canteen, and one that is gone": {monitor.Run{Manual: true, Only: []string{"a"}, Pages: []monitor.Page{page("a", "lunch", monitor.PageOK, ""), page("a", "dinner", monitor.PageOK, ""), page("gone", "lunch", monitor.PageOK, "")}},
+			"..++.", map[int]string{}, false},
+		"FOOD2050 down": {monitor.Run{Food2050: "no token"}, "+....", map[int]string{}, true},
 	} {
-		v := p.runs(snap, c.ask)
-		if v.Page != c.page || v.Pages != 3 || v.Newer != c.newer || v.Older != c.older || len(v.Rows) != c.rows || v.Rows[0].Start != c.first {
-			t.Errorf("page %d: page %d of %d, newer %d, older %d, %d rows from %s", c.ask, v.Page, v.Pages, v.Newer, v.Older, len(v.Rows), v.Rows[0].Start)
+		c.run.Start, c.run.Took = start, 90*time.Second
+		got := p.refreshes(monitor.Snapshot{Runs: []monitor.Run{c.run}}).Runs[0]
+		if got.Results != c.results || !maps.Equal(got.Texts, c.texts) || got.Failed != c.failed || got.At != start.Unix() || got.Took != "1 min" || got.Manual != c.run.Manual || got.Error != c.run.Food2050 {
+			t.Errorf("%s: %+v", name, got)
 		}
-	}
-	// Exactly full pages: no empty one after them.
-	snap.Runs = snap.Runs[:2*runsPerPage]
-	if v := p.runs(snap, 2); v.Pages != 2 || v.Older != 0 || len(v.Rows) != runsPerPage {
-		t.Errorf("two full pages: %d pages, older %d, %d rows", v.Pages, v.Older, len(v.Rows))
-	}
-
-	var got []string
-	for _, c := range p.cells(monitor.Run{ETH: "timeout", Portions: &monitor.Portions{Dishes: 242, Err: "no session"}, Pages: []monitor.Page{
-		{Canteen: "b", Meal: "lunch", Result: monitor.PageEmpty}, {Canteen: "a", Meal: "lunch", Result: monitor.PageOK},
-	}}) {
-		got = append(got, c.Name+" = "+c.Text)
-	}
-	want := "ETH (all canteens) = failed: timeout, ETH portion weights = failed: no session, A · lunch = ok, A · dinner = not in this refresh, B · lunch = no dishes in any week"
-	if strings.Join(got, ", ") != want {
-		t.Errorf("cells: %s", strings.Join(got, ", "))
-	}
-	if c := p.cells(monitor.Run{Portions: &monitor.Portions{Dishes: 242, Found: 230}})[1]; c.Class != "good" || c.Name != "ETH portion weights" || c.Text != "230 of 242 ETH dishes" {
-		t.Errorf("cell of the portions' weights: %+v", c)
 	}
 }
 
@@ -376,18 +365,15 @@ func TestUsageChange(t *testing.T) {
 		day(1): {Usage: map[string]int{"reports": 112, "diet=vegan": 28}},    // yesterday: 25% vegan
 		day(2): {Usage: map[string]int{"reports": 100, "diet=vegan": 20}},    // the day before: 20%
 		day(3): {Usage: map[string]int{"reports": 1000, "diet=vegan": 1000}}, // too old
+		day(8): {Usage: map[string]int{"reports": 140}},                      // the Sunday before
 	}}
 	v := (&Page{}).usage(snap, now)
-	if v.Yesterday != 112 || v.YesterdayChange != (change{"+12%", "up"}) || v.Date != "Sun 13.12." {
+	if v.Yesterday != 112 || v.YesterdayChange != (change{"−20%", "down"}) || v.Date != "Sun 13.12." {
 		t.Errorf("yesterday, %s: %d reports, change %+v", v.Date, v.Yesterday, v.YesterdayChange)
 	}
-	for _, row := range v.Shares {
-		if row.Value == "vegan" && (row.Count != 28 || row.Percent != "25%" || row.Change != "+5 pts") {
-			t.Errorf("vegan: %+v", row)
-		}
-		if row.Value == "vegetarian" && row.Change != "±0 pts" {
-			t.Errorf("vegetarian: %+v", row)
-		}
+	if row := row(v, "diet"); row.Kind != "choice" || row.Percent != "" || row.Title != "all: 0%, 0 (±0 pts)\nvegetarian: 0%, 0 (±0 pts)\nvegan: 25%, 28 (+5 pts)" ||
+		row.Values[2] != (featureValue{"vegan", 28, "25%", "+5 pts"}) {
+		t.Errorf("diet: %+v", row)
 	}
 	// The last 24 hours against the 24 before, by report time (now is 12:00): 11:00 today
 	// and 13:00 yesterday are in the last 24 hours, 10:00 yesterday in the 24 before.
@@ -414,15 +400,54 @@ func TestUsageChange(t *testing.T) {
 	if c := changed(100, 100); c != (change{"±0%", ""}) {
 		t.Errorf("no change: %+v", c)
 	}
-	// Without reports the day before, there's nothing to compare with.
+	// Without reports to compare with, there is no change.
 	delete(snap.Days, day(2))
-	if v := (&Page{}).usage(snap, now); v.YesterdayChange != (change{}) || v.Shares[0].Change != "" {
-		t.Errorf("change without a day before: %+v, %q", v.YesterdayChange, v.Shares[0].Change)
+	delete(snap.Days, day(8))
+	if v := (&Page{}).usage(snap, now); v.YesterdayChange != (change{}) || row(v, "app").Change != "" || row(v, "diet").Values[2].Change != "" {
+		t.Errorf("change without days before: %+v, %+v", v.YesterdayChange, row(v, "app"))
 	}
-	// A yesterday without reports still lists every feature, for the chart beside the table.
+	// A yesterday without reports still lists every feature, for the chart beside them.
 	delete(snap.Days, day(1))
-	if v := (&Page{}).usage(snap, now); v.Yesterday != 0 || len(v.Shares) == 0 || v.Shares[0].Percent != "0%" {
+	if v := (&Page{}).usage(snap, now); v.Yesterday != 0 || row(v, "app").Percent != "0%" {
 		t.Errorf("without reports yesterday: %+v", v)
+	}
+}
+
+// row is a feature's row.
+func row(v usageView, field string) featureRow {
+	for _, g := range v.Groups {
+		for _, f := range g.Features {
+			if f.Name == field {
+				return f
+			}
+		}
+	}
+	return featureRow{}
+}
+
+// A feature that is on or off, or counted, shows the share of the browsers that have it.
+func TestFeature(t *testing.T) {
+	yesterday := map[string]int{"reports": 200, "app=yes": 50, "app=no": 150, "stars=0": 120, "stars=1": 60, "stars=3-5": 20,
+		"budget=no": 200, "near=yes": 200, "informatiker=no": 199, "informatiker=yes": 1}
+	before := map[string]int{"reports": 100, "app=yes": 30, "app=no": 70, "stars=0": 60, "stars=1": 40, "near=yes": 100, "budget=no": 100, "informatiker=no": 100}
+	for _, c := range []struct {
+		field, kind, percent, change string
+		flat                         bool
+		parts                        int // of the bar
+	}{
+		{"app", "yes", "25%", "−5", false, 1},
+		{"stars", "amount", "40%", "±0", true, 2},
+		{"budget", "yes", "0%", "±0", true, 0},
+		{"near", "yes", "100%", "±0", true, 1},
+		{"informatiker", "yes", "<1%", "+1", false, 1},
+	} {
+		got := feature(usageField{c.field, "Label"}, yesterday, before)
+		if got.Kind != c.kind || got.Percent != c.percent || got.Change != c.change || got.Flat != c.flat || strings.Count(string(got.Bar), `<rect class="p`) != c.parts {
+			t.Errorf("%s: %+v", c.field, got)
+		}
+	}
+	if got := percent(1, 1000); got != "<1%" {
+		t.Errorf("a few of many: %s", got)
 	}
 }
 
@@ -521,7 +546,7 @@ func TestManage(t *testing.T) {
 	// What was fetched again since the last refresh of everything isn't failing any more, and
 	// the part of the history it has is marked.
 	tile := func() tile {
-		v := p.view(1)
+		v := p.view()
 		for _, t := range v.Tiles {
 			if t.Label == "Last refresh" {
 				return t
@@ -540,8 +565,8 @@ func TestManage(t *testing.T) {
 	if got := tile(); got.Status != "good" || !strings.HasPrefix(got.Value, "30 min") {
 		t.Errorf("last refresh after fetching: %+v", got)
 	}
-	if rows := p.view(1).Runs.Rows; !rows[0].Manual || rows[0].ETH != "–" || rows[0].Cells[0].Class != "none" || rows[0].Cells[1].Class != "good" || rows[2].Manual {
-		t.Errorf("history: %+v", rows)
+	if runs := p.refreshes(mon.Snapshot()).Runs; !runs[2].Manual || runs[2].Results != "..++...." || runs[1].Results != "+......." || runs[0].Manual {
+		t.Errorf("history: %+v", runs)
 	}
 	if code := post("/admin/refresh", "failed"); code != http.StatusConflict {
 		t.Errorf("refresh failed, with nothing failing: status %d", code)
@@ -847,14 +872,14 @@ func TestAcknowledge(t *testing.T) {
 	errorTile := func(v view) tile {
 		return v.Tiles[slices.IndexFunc(v.Tiles, func(t tile) bool { return t.Label == "Server errors" })]
 	}
-	if v := p.view(1); v.Problems || v.Unseen.Text != "" {
+	if v := p.view(); v.Problems || v.Unseen.Text != "" {
 		t.Fatalf("at first: problems %v, not acknowledged %q", v.Problems, v.Unseen.Text)
 	}
 
 	fail()
 	log.Error("photo download failed", "key", "aa")
 	log.Warn("ETH refresh failed")
-	before := p.view(1)
+	before := p.view()
 	if !before.Problems || before.Unseen.Status != "closed" || before.Unseen.Text != "server errors, 2 in the list of warnings and errors" || errorTile(before).Status != "critical" {
 		t.Errorf("after an error: problems %v, %+v, %+v", before.Problems, before.Unseen, errorTile(before))
 	}
@@ -865,14 +890,14 @@ func TestAcknowledge(t *testing.T) {
 	if code := ack("now"); code != http.StatusBadRequest {
 		t.Errorf("without a time: status %d", code)
 	}
-	if !p.view(1).Problems {
+	if !p.view().Problems {
 		t.Error("acknowledged by a refused request")
 	}
 
 	if code := ack(until); code != http.StatusNoContent {
 		t.Errorf("status %d", code)
 	}
-	v := p.view(1)
+	v := p.view()
 	if tile := errorTile(v); v.Problems || v.Unseen.Text != "" || tile.Status != "good" || tile.Value != "1" || !strings.HasSuffix(tile.Note, "acknowledged") {
 		t.Errorf("acknowledged: problems %v, %+v, %+v", v.Problems, v.Unseen, tile)
 	}
@@ -883,17 +908,17 @@ func TestAcknowledge(t *testing.T) {
 	// A new error since the page was made, also when the old page's button is pressed again.
 	fail()
 	ack(until)
-	if v := p.view(1); !v.Problems || v.Unseen.Text != "server errors" || errorTile(v).Status != "critical" {
+	if v := p.view(); !v.Problems || v.Unseen.Text != "server errors" || errorTile(v).Status != "critical" {
 		t.Errorf("a new error: problems %v, %+v", v.Problems, v.Unseen)
 	}
 	// What fails right now can't be acknowledged.
-	ack(strconv.FormatInt(p.view(1).Unseen.Until, 10))
-	if p.view(1).Problems {
+	ack(strconv.FormatInt(p.view().Unseen.Until, 10))
+	if p.view().Problems {
 		t.Error("the new error wasn't acknowledged")
 	}
 	mon.RecordRun(monitor.Run{Start: time.Now(), ETH: "timeout"})
 	ack(strconv.FormatInt(time.Now().UnixNano(), 10))
-	if !p.view(1).Problems {
+	if !p.view().Problems {
 		t.Error("ETH's menus fail, but Health is green")
 	}
 }
@@ -903,7 +928,7 @@ func TestPuzzleData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Page{Monitor: m, Zone: time.UTC}
+	p := &Page{Monitor: m, Zone: time.UTC, Catalog: &catalog.Catalog{}}
 	m.Sample()
 	m.SetPuzzle(func() int { return stats.BaseBits + 2 })
 	m.Sample()
@@ -919,7 +944,7 @@ func TestSyncData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &Page{Monitor: m, Zone: time.UTC}
+	p := &Page{Monitor: m, Zone: time.UTC, Catalog: &catalog.Catalog{}}
 	m.SetSyncChains(func() int { return 7 })
 	m.Sample()
 	m.CountSyncOpened(true)
@@ -946,10 +971,8 @@ func TestUsageNewFields(t *testing.T) {
 		day(9): {Usage: map[string]int{"reports": 5, "error=week:3": 50}}, // too old
 	}}
 	v := (&Page{CodeLine: func(at string) string { return "code of " + at }}).usage(snap, now)
-	for _, row := range v.Shares {
-		if row.Key == "weeks=1" && (row.Count != 1 || row.Percent != "25%") {
-			t.Errorf("weeks=1: %+v", row)
-		}
+	if weeks := row(v, "weeks"); weeks.Percent != "25%" || weeks.Values[1] != (featureValue{Value: "1", Count: 1, Percent: "25%"}) {
+		t.Errorf("weeks: %+v", weeks)
 	}
 	want := []errorRow{
 		{Place: "filter:12", Code: "code of filter:12", Yesterday: 1, Week: 2},

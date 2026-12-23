@@ -27,6 +27,7 @@ function setConnection(state) {
     markOfflineDays();
     return;
   }
+  if (leavePastDay()) return; // it waited for a connection
   offlineNotice.hidden = true;
   for (const link of dayLinks) offerDay(link, true);
   syncNow(); // the sync chain, which waited for a connection
@@ -34,17 +35,35 @@ function setConnection(state) {
   else saveDays();
 }
 
-// probe asks sw.js whether the server can be reached; unless now, only once PROBE_ONLINE_EVERY
-// has passed since the last time while online.
+// probe asks sw.js whether the server can be reached, and for the site's version there; unless
+// now, only once PROBE_ONLINE_EVERY has passed since the last time while online. With back, the
+// visitor just came back to the page.
+const BACK_WAIT = 1500;
 let probedAt = 0;
-function probe(now) {
+function probe(now, back = false) {
   if (document.visibilityState !== 'visible') return;
   if (!now && connection === 'online' && Date.now() - probedAt < PROBE_ONLINE_EVERY) return;
   probedAt = Date.now();
-  askWorker({ probe: true }).then(setConnection);
+  const asked = performance.now();
+  const wasAway = back && Date.now() - leftAt >= AWAY_LONG;
+  askWorker({ probe: true, version: true }).then((answer) => {
+    // A worker of the version before answers with the connection alone.
+    setConnection(typeof answer === 'string' ? answer : answer?.connection);
+    if (!answer?.version || answer.version === versionOf(document)) return;
+    updateWaiting = true;
+    // Coming back after a while is like opening the site (see updateWaiting), so the new version
+    // opens, unless the answer took long or the visitor is using the page already: then the next time.
+    if (wasAway && usedAt < asked && performance.now() - asked < BACK_WAIT && document.visibilityState === 'visible') {
+      leavePage(() => location.reload());
+    }
+  });
+}
+let usedAt = 0; // when the visitor last touched the page, or pressed a key
+for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
+  window.addEventListener(type, () => { usedAt = performance.now(); }, { capture: true, passive: true });
 }
 setInterval(() => probe(false), PROBE_EVERY);
-document.addEventListener('visibilitychange', () => probe(true));
+document.addEventListener('visibilitychange', () => probe(true, true));
 window.addEventListener('online', () => probe(true));
 window.addEventListener('offline', () => setConnection('offline'));
 navigator.serviceWorker?.addEventListener('message', (e) => setConnection(e.data?.connection));

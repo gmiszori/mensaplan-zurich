@@ -186,6 +186,13 @@ inEachBrowser((t) => {
       const t2 = await tips(s.page);
       assert.equal(t2.which, 'fav');
       assert.ok(t2.done.includes('fav'));
+      // Its arrow points at the star, though the menus were still hidden when it was added.
+      const off = await s.page.evaluate(() => {
+        const tip = document.querySelector('.tip-fav');
+        const star = tip.closest('.canteen').querySelector('[data-favourite]').getBoundingClientRect();
+        return tip.getBoundingClientRect().left + parseFloat(tip.style.getPropertyValue('--arrow-x')) - (star.left + star.width / 2);
+      });
+      assert.ok(Math.abs(off) < 1, `the arrow is ${off}px beside the star`);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

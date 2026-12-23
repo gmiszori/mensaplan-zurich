@@ -148,10 +148,12 @@ function placeCards() {
   const focused = document.activeElement; // moving an element takes the focus away
   if (columnsNow === 1) {
     grid.replaceChildren(...order);
+    placeHeads();
   } else {
     const columns = Array.from({ length: columnsNow }, () => Object.assign(document.createElement('div'), { className: 'column' }));
     columns[0].append(...order); // all columns are equally wide, so a card is as tall in any
     grid.replaceChildren(...columns);
+    placeHeads(); // with their titles' room
     const cardHeights = order.map((card) => (card.hidden ? 0 : card.offsetHeight));
     const heights = columns.map(() => 0);
     order.forEach((card, n) => {
@@ -159,6 +161,7 @@ function placeCards() {
       if (i > 0) columns[i].append(card);
       heights[i] += cardHeights[n];
     });
+    placeHeads(); // where they are now
   }
   if (focused && focused !== document.activeElement && grid.contains(focused)) focused.focus({ preventScroll: true });
 }

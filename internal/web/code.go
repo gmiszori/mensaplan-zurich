@@ -28,6 +28,7 @@ var appParts = []string{
 	"dish",       // opening and closing a dish
 	"nutrition",  // an opened dish's nutrition values
 	"picker",     // the day and meal picker
+	"dock",       // the floating buttons, kept in their place on iPhones
 	"days",       // in it, the days nothing matches the filters on
 	"switching",  // another day, in place
 	"topbar",     // the bar that scrolls away and back
@@ -143,17 +144,21 @@ var (
 	// stays: telling it from a string or a regular expression would take a parser. For the same
 	// reason, no line of a string over several lines (`...`) may start with //.
 	jsComment = regexp.MustCompile(`(?m)^[ \t]*//.*\n`)
+	// How far a line of JavaScript is indented, which browsers don't need either: the reason why
+	// no string may go over several lines at all (see TestStaticFiles).
+	jsIndent = regexp.MustCompile(`(?m)^[ \t]+`)
 	// A CSS comment, with the rest of its line if nothing else is on it. No string in the CSS
 	// may contain /*.
 	cssComment = regexp.MustCompile(`(?s)/\*.*?\*/(?:[ \t]*\n)?`)
 )
 
-// withoutComments removes the comments from a JavaScript or CSS file.
+// withoutComments removes the comments from a JavaScript or CSS file, and the indentation from
+// JavaScript. Every line of code stays a line, so an error's place still leads to it.
 func withoutComments(name string, data []byte) []byte {
 	if path.Ext(name) == ".css" {
 		return cssComment.ReplaceAll(data, nil)
 	}
-	return jsComment.ReplaceAll(data, nil)
+	return jsIndent.ReplaceAll(jsComment.ReplaceAll(data, nil), nil)
 }
 
 // serveStatic serves the files of static, the JavaScript and CSS without their comments.
@@ -162,6 +167,10 @@ func serveStatic(static fs.FS) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if name := strings.TrimPrefix(r.URL.Path, "/"); code()[name] != nil {
 			serveCode(w, r, name)
+			return
+		}
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") { // no lists of files
+			http.NotFound(w, r)
 			return
 		}
 		others.ServeHTTP(w, r)

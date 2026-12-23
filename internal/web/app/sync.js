@@ -6,7 +6,7 @@
 //
 // One device creates a chain: a random secret (32 bytes). Its other devices join through a
 // link with the secret after # (#sync=...), shown as a QR code to scan with their camera, or to
-// copy and paste (on an iPhone, the app on the home screen doesn't get links its camera opens).
+// share, or copy and paste (on an iPhone, the app on the home screen doesn't get links its camera opens).
 // From the secret, each device works out the chain's ID and the key that encrypts its settings
 // (HKDF, AES-GCM): the server (see internal/chains) keeps only the encrypted settings under the
 // ID, can't read them, and doesn't know whose they are. Creating a chain costs a puzzle (see
@@ -45,6 +45,7 @@ const syncClock = () => Math.floor(Date.now() / 1000);
 
 let chain = readChain();
 let syncedAt = 0;
+let syncState = 'pending'; // how the last sync went: synced, pending or failed
 let pushTimer = 0;
 let syncing = null;
 let syncAgain = false;
@@ -172,10 +173,7 @@ function applyDoc(doc) {
   chain.base = syncedNow();
   if (sorted([syncedNow(), [...settings.star].sort(), [...settings.fav].sort()]) === before) return;
   storeSettings();
-  if (settings.mode !== modeBefore) {
-    location.reload();
-    return;
-  }
+  if (settings.mode !== modeBefore) showMode();
   showSyncedSettings();
 }
 
@@ -276,6 +274,7 @@ function syncNow(told = null) {
   stopListening();
   syncing = runSync(told).catch(() => {
     showSyncStatus('failed');
+    lastSeen = null; // so that the next one asks the server, and can say it is synced
     tryAgain();
   }).finally(() => {
     syncing = null;
@@ -438,6 +437,7 @@ async function joinChain(secret) {
 function forgetChain() {
   chain = null;
   lastSeen = null;
+  syncState = 'pending';
   failures = 0;
   stopListening();
   clearTimeout(pushTimer);
@@ -496,10 +496,11 @@ function showSync() {
     qr.replaceChildren(qrSVG(chainLink()) || '');
     qr.dataset.secret = chain.secret;
   }
-  showSyncStatus(syncedAt ? 'synced' : 'pending');
+  showSyncStatus();
 }
 
-function showSyncStatus(state) {
+function showSyncStatus(state = syncState) {
+  syncState = state;
   const el = document.getElementById('sync-status');
   if (!el || !chain) return;
   if (state === 'synced') {
@@ -545,6 +546,12 @@ if (syncPage) {
     setText(button, 'linkCopied');
     clearTimeout(button.copied);
     button.copied = setTimeout(() => setText(button, 'syncCopy'), COPIED_FOR);
+  });
+  // The phone's share sheet gets the link alone: joining takes what is pasted up to its end.
+  const shareLink = document.getElementById('sync-share');
+  shareLink.hidden = typeof navigator.share !== 'function';
+  shareLink.addEventListener('click', () => {
+    navigator.share({ url: chainLink() }).catch(() => { /* closed without sharing */ });
   });
   dialog.addEventListener('click', (e) => {
     if (e.target.closest('[data-open-page="sync"]')) showSync();

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{call .T "notFound"}}</title>
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
+  <!-- Sets the visitor's language and theme, as on the main page. -->
+  <script src="/static/boot.js?v={{.Version}}"></script>
+</head>
+<body>
+<header>
+  <div class="container site-header">
+    <span class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></span>
+  </div>
+</header>
+<main class="container empty not-found">
+  <svg class="empty-plate" viewBox="0 0 80 56" aria-hidden="true">
+    <circle class="plate" cx="40" cy="28" r="19"/>
+    <circle class="rim" cx="40" cy="28" r="12.5"/>
+    <path class="cutlery" d="M7 10v8M10 10v8M13 10v8M7 18a3 3 0 0 0 6 0M10 21v25"/>
+    <path class="cutlery" d="M70 46V10c3 1 4.5 7 4 15h-4"/>
+  </svg>
+  <h1>{{call .B "notFound"}}</h1>
+  <a class="chip primary" href="/">{{call .B "toMenus"}}</a>
+</main>
+</body>
+</html>

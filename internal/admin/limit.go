@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Limits for the buttons under Manage. One refresh runs at a time anyway; these keep a script
+// Limits for the buttons under Menus. One refresh runs at a time anyway; these keep a script
 // gone wrong, or someone who got hold of the login, from starting one after the other: the
 // menus' sources could take that for an attack and block the server. Each target or photo
 // fetched costs 1: everything can be fetched three times in a row, then once in 3 minutes.

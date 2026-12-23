@@ -16,8 +16,8 @@ except through the proxy.
    docker compose run --rm --no-deps --user root --cap-add CHOWN --cap-add DAC_READ_SEARCH --entrypoint chown caddy -R 10003:10003 /data /config
    docker compose up --build -d
    ```
-   The second command runs once: Caddy runs as user 10003 and needs its certificate volumes to
-   belong to it. Servers set up before this change need it once too.
+   The third command is needed only once: Caddy runs as user 10003, and its certificate volumes have
+   to belong to it.
 
 To update, pull the new code and run `docker compose up --build -d` again. Menus and photos live
 in the `data` volume and certificates in `caddy_data`, so restarts and updates lose nothing.

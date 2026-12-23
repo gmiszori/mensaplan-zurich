@@ -4,46 +4,165 @@
 // the page moves, scrolling up pulls it back in the same way. Where the scrolling stops, it
 // stays, partly out if need be. It is all the way in at the top of the page and while the
 // search has the keyboard, and keeps still while a dish opens (that scrolls the page itself).
+//
+// The browser moves it, with the page and as smoothly, by CSS alone (.bar-track in app.css).
+// The bar has a place on the page, barPlace, and scrolls with it like everything else, but goes
+// no further out of the window than its height and no further in than the window's top:
+//   - .bar-run, a box from that place to the end of the page, sticks to the window's top as long
+//     as the window is above the place: it can't go further down, as the page ends below it.
+//   - The bar at its top, within it, sticks its own height above the window's top.
+// While the page goes on in one direction, nothing else is needed. Only when it turns around
+// after the bar was all the way in or out does the bar need a new place, right beside the
+// window; it also gets it as soon as the page rests, so it is usually there before.
+//
+// With every dish open, the canteens' titles stick under the bar in the same way (placeHeads).
 
 const clampedY = () => {
   // The bounce past either end on iPhones scrolls too; it counts as being at that end.
   const max = document.documentElement.scrollHeight - window.innerHeight;
   return Math.min(Math.max(window.scrollY, 0), Math.max(max, 0));
 };
+const between = (low, value, high) => Math.min(Math.max(value, low), high);
+const barTrack = document.getElementById('bar-track');
 let lastY = clampedY();
 let shift = 0; // how far the bar is pushed up, from 0 to its height
+let barPlace = 0; // the bar's place: how far down the page its top is
+let barHeld = false; // the bar keeps still instead of scrolling with the page
 
-// Moves the bar, and tells what sticks under it how much of the window's top it still
-// covers (--bar-offset, see app.css). Whole pixels, so its edge and what sticks under it
-// meet without a gap.
-//
 // The bar's height is kept in barHeight, updated whenever it changes, rather than measured
 // each time: measuring right after the menus changed (a day switched in) would make the
 // browser lay out the page just for that.
-let barHeight = topbar.offsetHeight;
+let barHeight = topbar.getBoundingClientRect().height; // exact: whole pixels would move the page a little
+
+// setShift pushes the bar up by px, and has it go on from there with the page.
 function setShift(px) {
   shift = px; // exact, so slow scrolling adds up
-  const drawn = Math.round(px);
-  topbar.style.transform = drawn > 0 ? `translateY(${-drawn}px)` : '';
-  root.style.setProperty('--bar-offset', `${barHeight - drawn}px`);
+  barHeld = false;
+  barPlace = Math.max(0, clampedY() - px);
+  drawBar();
+}
+
+// holdBar has the bar keep still, pushed up by px, however the page scrolls, until setShift.
+function holdBar(px = shift) {
+  if (barHeld && px === shift) return;
+  shift = px;
+  barHeld = true;
+  barPlace = 0;
+  drawBar();
+}
+
+function drawBar() {
+  placeHeads();
+  const out = barHeld ? Math.round(shift) : barHeight; // the furthest out it goes
+  root.style.setProperty('--bar-height', `${barHeight}px`);
+  root.style.setProperty('--bar-out', `${out}px`);
+  barTrack.style.setProperty('--bar-place', `${barPlace}px`);
+  root.toggleAttribute('data-bar-held', barHeld);
+  barTrack.toggleAttribute('data-placed', true);
+}
+
+// placeHeads tells the canteens' titles, with every dish open, where the bar's place is. Each
+// title has a track over its whole canteen, and in it a box that sticks under the bar as long
+// as the window is above the bar's place, but goes no further down than the bar does: it is
+// as tall as what is left of the track from there (--head-floor). The title sticks in that box
+// to the window's top. As it isn't in the page's flow then, its canteen keeps its room.
+function placeHeads() {
+  if (!root.hasAttribute('data-open-all')) return;
+  const y = window.scrollY;
+  const measured = cards.map((card) => {
+    const track = card.querySelector('.head-track');
+    const height = track?.querySelector('.canteen-head').getBoundingClientRect().height;
+    if (!height) return null;
+    const box = track.getBoundingClientRect();
+    return [card, height, box.top + y, box.height];
+  });
+  for (const found of measured) {
+    if (!found) continue; // not shown now
+    const [card, height, top, length] = found;
+    const floor = barHeld ? length : between(0, barPlace + barHeight - 1 - top, length);
+    set(card, '--head-height', `${height}px`);
+    set(card, '--head-floor', `${floor}px`);
+  }
+  function set(card, name, value) {
+    if (card.style.getPropertyValue(name) !== value) card.style.setProperty(name, value);
+  }
+}
+// A photo that arrives or a title that wraps moves what is below it.
+let headsTimer = 0;
+const headsChanged = new ResizeObserver(() => {
+  cancelAnimationFrame(headsTimer);
+  headsTimer = requestAnimationFrame(placeHeads);
+});
+// watchHeads follows the canteens there are now, or none unless every dish is open.
+function watchHeads() {
+  headsChanged.disconnect();
+  if (!root.hasAttribute('data-open-all')) return;
+  for (const card of cards) {
+    headsChanged.observe(card);
+    const head = card.querySelector('.canteen-head');
+    if (head) headsChanged.observe(head);
+  }
+}
+
+// releaseBar has the bar go on with the page from where both are now, once a dish has opened:
+// the last of its scrolling is only reported afterwards, and isn't the visitor's.
+function releaseBar() {
+  lastY = clampedY();
+  restSoon();
 }
 
 window.addEventListener('scroll', () => {
   const y = clampedY();
   const dy = y - lastY;
   lastY = y;
+  restSoon();
   if (animating) return;
   if (document.activeElement === searchInput) {
-    setShift(0);
+    holdBar(0);
     return;
   }
   // Never further out than the page has scrolled, so it is all the way in at the top.
-  const h = barHeight;
-  setShift(Math.min(Math.max(shift + dy, 0), h, y));
+  const next = Math.min(between(0, shift + dy, barHeight), y);
+  const there = between(0, y - barPlace, barHeight); // how far out the browser has it
+  // Already right, but for the rounding of its place: nothing to do.
+  if (!barHeld && Math.abs(there - next) <= 1) shift = there;
+  else setShift(next);
 }, { passive: true });
 
+// Once the page rests, the bar gets the place from which it can go either way.
+const BAR_REST = 120;
+let restTimer = 0;
+function restSoon() {
+  clearTimeout(restTimer);
+  restTimer = setTimeout(() => {
+    if (animating || document.activeElement === searchInput) return;
+    if (barHeld || Math.abs(barPlace - Math.max(0, lastY - shift)) >= 0.5) setShift(Math.min(shift, lastY));
+  }, BAR_REST);
+}
+
+// Safari on iPhones paints the strip behind the clock in the colour of the bar at the top of the
+// window, and may go on doing so once the bar is out, hiding the page there. Taken out of the
+// page and put back at once, the bar is forgotten, and the page shows behind the clock until the
+// bar comes back in. Nothing of it shows, as nothing is drawn in between.
+let barForgotten = false;
+function forgetBar() {
+  const out = barHeight > 0 && shift >= barHeight - 0.5;
+  if (out === barForgotten) return;
+  if (out && topbar.contains(document.activeElement)) return; // it would lose the focus
+  barForgotten = out;
+  if (!out) return;
+  barTrack.style.display = 'none'; // the page keeps its length: the bar isn't in its flow
+  void barTrack.offsetHeight; // laid out without it
+  barTrack.style.display = '';
+}
+// Only iPhones and iPads know navigator.standalone. On the home screen, the strip isn't the page's.
+if (navigator.standalone === false) window.addEventListener('scroll', forgetBar, { passive: true });
+
+searchInput.addEventListener('focus', () => holdBar());
+searchInput.addEventListener('blur', restSoon);
+
 new ResizeObserver(([entry]) => {
-  barHeight = Math.round(entry.borderBoxSize?.[0]?.blockSize ?? topbar.offsetHeight);
+  barHeight = entry.borderBoxSize?.[0]?.blockSize ?? topbar.getBoundingClientRect().height;
   setShift(Math.min(shift, barHeight));
 }).observe(topbar, { box: 'border-box' }); // its whole height, padding included
 
