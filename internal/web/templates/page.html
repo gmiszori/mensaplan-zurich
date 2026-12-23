@@ -73,9 +73,9 @@
 
 <!-- The top bar follows the page out of the screen while scrolling down and back in while
      scrolling up (see app.js). The search row shows only when the visitor turned it on in the
-     settings (boot.js sets html[data-search] before anything is drawn). The two boxes around
-     it let the browser move it (see topbar.js). -->
-<div class="bar-track" id="bar-track"><div class="bar-run">
+     settings (boot.js sets html[data-search] before anything is drawn). The boxes around it let
+     the browser move it (see topbar.js). -->
+<div class="bar-track" id="bar-track"><div class="bar-run"><div class="bar-place">
 <header class="topbar" id="topbar">
   <div class="container site-header">
     <h1 class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></h1>
@@ -92,7 +92,7 @@
     </label>
   </div>
 </header>
-</div></div>
+</div></div></div>
 
 <!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
      bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
@@ -309,10 +309,14 @@
     <!-- Shown first, on phones and tablets, unless the site already runs from the home screen. -->
     <div class="app-card" id="app-setting" hidden>
       <div class="setting-head">
+        <span class="tip-icon install" aria-hidden="true"><svg><use href="#i-plus-square"/></svg></span>
         <h4>{{call .B "setApp"}}</h4>
         <button class="chip primary" type="button" id="app-install"><span data-guide>{{call .B "showHow"}}</span><span data-prompt hidden>{{call .B "install"}}</span></button>
       </div>
-      <p>{{call .B "setAppHelp"}}</p>
+      <!-- As on the tip's card above: why it matters most on iPhones and iPads (see showBrowserTexts). -->
+      <p data-browser="safari" hidden>{{call .B "tipSafari"}} {{call .B "setAppAlso"}}</p>
+      <p data-browser="ios" hidden>{{call .B "tipIOS"}} {{call .B "setAppAlso"}}</p>
+      <p data-browser="android">{{call .B "setAppHelp"}}</p>
     </div>
     <!-- Each section is a block of rows, like iOS Settings. A heading and its control share a
          row, the control at the right edge: a switch for on/off, buttons for one of a few

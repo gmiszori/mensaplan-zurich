@@ -190,11 +190,7 @@ grid.addEventListener('click', (e) => {
 // ---- installing ----
 
 function showInstallTip() {
-  // Every browser on an iPhone or iPad deletes what a site saved (see above); the card names
-  // Safari only in Safari. Android's don't, so there it only says what else the app is good for.
-  const inSafari = / Version\/.* Safari\//.test(navigator.userAgent) && !/(OPT|DuckDuckGo|Ddg|YaBrowser)\//.test(navigator.userAgent);
-  const browser = !isIOS ? 'android' : inSafari ? 'safari' : 'ios';
-  for (const text of installTip.querySelectorAll('[data-browser]')) text.hidden = text.dataset.browser !== browser;
+  showBrowserTexts(installTip);
   installTip.querySelector('[data-guide]').hidden = installPrompt !== null;
   installTip.querySelector('[data-prompt]').hidden = installPrompt === null;
 }

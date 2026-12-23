@@ -162,35 +162,131 @@ inEachBrowser((t) => {
     }
   });
 
-  // Safari on iPhones: the bar leaves the layout once each time it is all the way out, which has
-  // the page show behind the clock. Neither the page nor the bar may move by it.
-  test('in Safari on iPhones, the top bar is forgotten once it is out', async () => {
-    const s = await launch(t, { ...PHONE, viewport: { width: 390, height: 300 } });
+  // Safari on iPhones paints the areas behind the clock and behind its address bar in one colour,
+  // hiding the page there, once anything visible that is sticky or fixed and nearly as wide as the
+  // window touches them, and keeps doing so (see .bar-track in app.css). No browser here shows
+  // it: that there is no such thing is checked instead, from the first moment on.
+  test('nothing makes Safari on iPhones hide the page behind the clock and the address bar', async () => {
+    for (const all of [false, true]) {
+      const s = await launch(t, PHONE);
+      try {
+        const { page } = s;
+        await s.context.addInitScript((all) => {
+          localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+          localStorage.setItem('mp', JSON.stringify({ v: 2, search: true, openAll: all }));
+          window.found = new Set();
+          window.look = () => {
+            for (const el of document.body?.querySelectorAll('*') ?? []) {
+              const style = getComputedStyle(el);
+              if (!/fixed|sticky/.test(style.position) || style.visibility !== 'visible' || style.display === 'none') continue;
+              if (el.getBoundingClientRect().width >= 0.9 * innerWidth) window.found.add(el.className);
+            }
+          };
+          const each = () => { window.look(); requestAnimationFrame(each); };
+          requestAnimationFrame(each);
+        }, all);
+        await page.goto(`${t.site.url}/`);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        for (const y of [0, 300, 250, 1e6]) {
+          await page.evaluate((y) => scrollTo(0, y), y);
+          await page.waitForTimeout(200);
+        }
+        // With every dish open, a canteen's title at the window's top is a bar indeed.
+        assert.deepEqual(await page.evaluate(() => [...window.found]), all ? ['canteen-head'] : []);
+        assert.ok(await page.evaluate(() => document.getElementById('topbar').checkVisibility({ visibilityProperty: true })), 'the bar is invisible');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  // There, the bar goes out past the clock as well, which stands above the window's top.
+  test('in Safari on iPhones, the top bar goes out past the clock and comes back in', async () => {
+    const userAgent = (version) => `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/${version} Mobile/15E148 Safari/604.1`;
+    for (const [version, standalone, clock] of [['27.3', false, 68], ['27.3', true, 0], ['18.6', false, 0]]) {
+      const s = await launch(t, { ...PHONE, viewport: { width: 390, height: 500 }, userAgent: userAgent(version) });
+      try {
+        const { page } = s;
+        await s.context.addInitScript((standalone) => {
+          Object.defineProperty(Navigator.prototype, 'standalone', { get: () => standalone, configurable: true });
+          localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+        }, standalone);
+        await page.goto(`${t.site.url}/`);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        const { out, height } = await page.evaluate(async () => {
+          const bar = document.getElementById('topbar');
+          const out = [];
+          for (const y of [20, 400, 500, 480, 300, 0, 300]) {
+            scrollTo(0, y);
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            out.push(Math.round(0 - bar.getBoundingClientRect().top));
+          }
+          return { out, height: bar.offsetHeight };
+        });
+        const furthest = height + clock;
+        assert.deepEqual(out, [20, furthest, furthest, furthest - 20, 0, 0, furthest], `Safari ${version}, ${standalone ? 'app' : 'tab'}`);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  // What is starred moves, and the page scrolls with it: the visitor didn't scroll.
+  test('the top bar keeps still when a dish or a canteen is starred', async () => {
+    const s = await openSite(t, { ...PHONE, viewport: { width: 390, height: 600 } }, '10:00');
     try {
       const { page } = s;
-      await s.context.addInitScript(() => {
-        Object.defineProperty(Navigator.prototype, 'standalone', { get: () => false, configurable: true });
-        localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
-      });
-      await page.goto(`${t.site.url}/`);
-      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
-      const seen = await page.evaluate(async () => {
+      // Taps what find() returns and reports how far the bar and the page moved meanwhile.
+      const tap = (find) => page.evaluate(async (find) => {
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const bar = document.getElementById('topbar');
-        let times = 0;
-        new MutationObserver((list) => { times += list.filter((m) => (m.oldValue || '').includes('display: none')).length; })
-          .observe(document.getElementById('bar-track'), { attributes: true, attributeFilter: ['style'], attributeOldValue: true });
-        const seen = [];
-        for (const y of [20, 400, 500, 480, 0, 300]) {
-          scrollTo(0, y);
-          await new Promise((resolve) => setTimeout(resolve, 200));
-          seen.push({ y: scrollY - y, times, out: Math.round(0 - bar.getBoundingClientRect().top), length: document.documentElement.scrollHeight });
+        const top = () => bar.getBoundingClientRect().top;
+        const el = (0, eval)(find)();
+        await wait(250);
+        const [from, y] = [top(), scrollY];
+        el.click();
+        let most = 0;
+        for (const start = performance.now(); performance.now() - start < 900;) {
+          await new Promise(requestAnimationFrame);
+          most = Math.max(most, Math.abs(top() - from));
         }
-        return { seen, height: bar.offsetHeight };
+        return { from: Math.round(from), most: Math.round(most), scrolled: Math.round(Math.abs(scrollY - y)) };
+      }, `(${find})`);
+      const still = async (what, find, from) => {
+        const seen = await tap(find);
+        assert.ok(seen.scrolled > 40, `${what}: the page scrolled only ${seen.scrolled}px`);
+        assert.deepEqual([seen.from, seen.most], [from, 0], what);
+      };
+      const canteen = () => [...document.querySelectorAll('.canteen:not([hidden]) [data-favourite]')];
+      await page.evaluate(`window.canteen = ${canteen}`);
+      // The bar all the way in, far down the page.
+      await page.evaluate(async () => {
+        scrollTo(0, 700);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        scrollTo(0, 600);
       });
-      assert.deepEqual(seen.seen.map((at) => at.y), [0, 0, 0, 0, 0, 0]);
-      assert.deepEqual(seen.seen.map((at) => at.times), [0, 1, 1, 1, 1, 2]);
-      assert.deepEqual(seen.seen.map((at) => at.out), [20, seen.height, seen.height, seen.height - 20, 0, seen.height]);
-      assert.equal(new Set(seen.seen.map((at) => at.length)).size, 1, 'the page changed its length');
+      await still('a favourite canteen', () => { window.star = window.canteen().find((el) => el.getBoundingClientRect().top > 150); return window.star; }, 0);
+      await still('no favourite any more', () => window.star, 0);
+      // A dish, with the bar partly out.
+      await page.evaluate(async () => {
+        // The last dish of the third canteen: starred, it goes first.
+        const list = [...document.querySelectorAll('.canteen:not([hidden]) .dishes:not([hidden])')].filter((el) => el.offsetParent)[2];
+        const dish = [...list.querySelectorAll(':scope > .dish:not([hidden])')].at(-1);
+        dish.querySelector('.dish-row, summary').click();
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+        window.star = dish.querySelector('[data-star]');
+        scrollBy(0, -200);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        scrollBy(0, 20);
+      });
+      await still('a starred dish', () => window.star, -20);
+      await still('no starred dish any more', () => window.star, -20);
+      // It goes on with the page from there.
+      await page.evaluate(() => scrollBy(0, 10));
+      await page.waitForTimeout(100);
+      assert.equal(await page.evaluate(() => Math.round(document.getElementById('topbar').getBoundingClientRect().top)), -30);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

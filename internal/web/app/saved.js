@@ -244,7 +244,10 @@ async function mergeMenus(old, doc) {
   showOtherDay();
   if (place) {
     const anchor = replaced.get(place.el) || (place.el === open && reopened) || place.el;
-    if (anchor.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - place.top);
+    if (anchor.isConnected) {
+      window.scrollBy(0, anchor.getBoundingClientRect().top - place.top);
+      keepBar();
+    }
   }
 
   for (const el of coming) {

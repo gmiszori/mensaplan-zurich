@@ -42,7 +42,9 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 
    The top bar goes out of the screen and back with the scrolling. The browser moves it on its own
    (sticky positioning in `app.css`); `topbar.js` only says where it stands when the scrolling
-   turns or stops.
+   turns or stops. The sticky boxes themselves are invisible, and the bar shows inside them:
+   Safari on iPhones covers the page behind the clock and its address bar with one colour once a
+   visible sticky element as wide as the window touches the edge there, and keeps it covered.
 4. **Photos.** The first request for a photo downloads the original once. It saves a 168 px
    thumbnail and an 828 px wide version in `data/photos/`. Photos of dishes that are no longer
    on any menu are deleted after each refresh. In the background, one photo at a time, each is
