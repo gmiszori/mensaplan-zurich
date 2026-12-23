@@ -10,7 +10,8 @@
 // no further out of the window than its height and no further in than the window's top:
 //   - .bar-run, a box from that place to the end of the page, sticks to the window's top as long
 //     as the window is above the place: it can't go further down, as the page ends below it.
-//   - The bar at its top, within it, sticks its own height above the window's top.
+//   - .bar-place at its top, which holds the bar, sticks its own height above the window's top
+//     (and a little more in Safari on iPhones, see CLOCK).
 // While the page goes on in one direction, nothing else is needed. Only when it turns around
 // after the bar was all the way in or out does the bar need a new place, right beside the
 // window; it also gets it as soon as the page rests, so it is usually there before.
@@ -25,7 +26,7 @@ const clampedY = () => {
 const between = (low, value, high) => Math.min(Math.max(value, low), high);
 const barTrack = document.getElementById('bar-track');
 let lastY = clampedY();
-let shift = 0; // how far the bar is pushed up, from 0 to its height
+let shift = 0; // how far the bar is pushed up, from 0 to furthestOut()
 let barPlace = 0; // the bar's place: how far down the page its top is
 let barHeld = false; // the bar keeps still instead of scrolling with the page
 
@@ -33,6 +34,15 @@ let barHeld = false; // the bar keeps still instead of scrolling with the page
 // each time: measuring right after the menus changed (a day switched in) would make the
 // browser lay out the page just for that.
 let barHeight = topbar.getBoundingClientRect().height; // exact: whole pixels would move the page a little
+
+// Safari on iPhones shows the page behind the clock as well, above the window's top (since iOS 26,
+// held upright). The bar goes out past that, or its title would stay there. 68px is the most
+// there is, on the iPhone Air; the page can't ask.
+const CLOCK = 68;
+const safari = navigator.userAgent.match(/iPhone.* Version\/(\d+)/);
+const behindClock = navigator.standalone === false && Number(safari?.[1]) >= 26;
+const upright = matchMedia('(orientation: portrait)');
+const furthestOut = () => barHeight + (behindClock && upright.matches ? CLOCK : 0);
 
 // setShift pushes the bar up by px, and has it go on from there with the page.
 function setShift(px) {
@@ -53,7 +63,7 @@ function holdBar(px = shift) {
 
 function drawBar() {
   placeHeads();
-  const out = barHeld ? Math.round(shift) : barHeight; // the furthest out it goes
+  const out = barHeld ? Math.round(shift) : furthestOut(); // the furthest out it goes
   root.style.setProperty('--bar-height', `${barHeight}px`);
   root.style.setProperty('--bar-out', `${out}px`);
   barTrack.style.setProperty('--bar-place', `${barPlace}px`);
@@ -104,6 +114,14 @@ function watchHeads() {
   }
 }
 
+// keepBar has the bar stay where it is after the page scrolled by itself, to keep something in
+// its place on the screen while what is above it changed (a starred dish, say): the scrolling
+// isn't the visitor's. Only at the top of the page does the bar come in all the same.
+function keepBar() {
+  lastY = clampedY();
+  if (!barHeld) setShift(Math.min(shift, lastY));
+}
+
 // releaseBar has the bar go on with the page from where both are now, once a dish has opened:
 // the last of its scrolling is only reported afterwards, and isn't the visitor's.
 function releaseBar() {
@@ -122,8 +140,8 @@ window.addEventListener('scroll', () => {
     return;
   }
   // Never further out than the page has scrolled, so it is all the way in at the top.
-  const next = Math.min(between(0, shift + dy, barHeight), y);
-  const there = between(0, y - barPlace, barHeight); // how far out the browser has it
+  const next = Math.min(between(0, shift + dy, furthestOut()), y);
+  const there = between(0, y - barPlace, furthestOut()); // how far out the browser has it
   // Already right, but for the rounding of its place: nothing to do.
   if (!barHeld && Math.abs(there - next) <= 1) shift = there;
   else setShift(next);
@@ -140,31 +158,14 @@ function restSoon() {
   }, BAR_REST);
 }
 
-// Safari on iPhones paints the strip behind the clock in the colour of the bar at the top of the
-// window, and may go on doing so once the bar is out, hiding the page there. Taken out of the
-// page and put back at once, the bar is forgotten, and the page shows behind the clock until the
-// bar comes back in. Nothing of it shows, as nothing is drawn in between.
-let barForgotten = false;
-function forgetBar() {
-  const out = barHeight > 0 && shift >= barHeight - 0.5;
-  if (out === barForgotten) return;
-  if (out && topbar.contains(document.activeElement)) return; // it would lose the focus
-  barForgotten = out;
-  if (!out) return;
-  barTrack.style.display = 'none'; // the page keeps its length: the bar isn't in its flow
-  void barTrack.offsetHeight; // laid out without it
-  barTrack.style.display = '';
-}
-// Only iPhones and iPads know navigator.standalone. On the home screen, the strip isn't the page's.
-if (navigator.standalone === false) window.addEventListener('scroll', forgetBar, { passive: true });
-
 searchInput.addEventListener('focus', () => holdBar());
 searchInput.addEventListener('blur', restSoon);
 
 new ResizeObserver(([entry]) => {
   barHeight = entry.borderBoxSize?.[0]?.blockSize ?? topbar.getBoundingClientRect().height;
-  setShift(Math.min(shift, barHeight));
+  setShift(Math.min(shift, furthestOut()));
 }).observe(topbar, { box: 'border-box' }); // its whole height, padding included
+upright.addEventListener('change', () => setShift(Math.min(shift, furthestOut())));
 
 // The day picker shows today with a dot and the days before it greyed out, by the visitor's
 // clock, so a page saved days ago still shows them right.

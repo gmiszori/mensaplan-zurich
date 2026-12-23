@@ -15,7 +15,10 @@ function flip(elements, change, anchor) {
   const before = new Map(elements.map((el) => [el, where(el)]));
   const anchorTop = anchor?.getBoundingClientRect().top;
   change();
-  if (anchor) window.scrollBy({ top: anchor.getBoundingClientRect().top - anchorTop, behavior: 'instant' });
+  if (anchor) {
+    window.scrollBy({ top: anchor.getBoundingClientRect().top - anchorTop, behavior: 'instant' });
+    keepBar();
+  }
   if (reduceMotion.matches) return;
   for (const [el, old] of before) {
     const now = where(el);

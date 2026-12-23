@@ -281,7 +281,16 @@ inEachBrowser((t) => {
         assert.equal(await visible(s.page, '#tip-install'), shown);
         // A computer can't add the site to a home screen: that tip is done for good.
         assert.equal((await tips(s.page)).done.includes('install'), !shown);
+        // The settings offer it in the same way, for the same reason.
+        await s.page.evaluate(() => document.getElementById('open-settings').click());
+        assert.equal(await visible(s.page, '#app-setting'), shown);
         if (!shown) continue;
+        const card = await s.page.locator('#app-setting p').filter({ visible: true }).allInnerTexts();
+        const say = new Map([[IPHONE, /^Safari deletes .* 7 days .* full screen/], [IPHONE_CHROME, /^Your browser deletes .* 7 days .* full screen/], [ANDROID, /^Add Mensaplan to your home screen\. It opens full screen/]]);
+        assert.equal(card.length, 1);
+        assert.match(card[0], say.get(options));
+        assert.equal(await visible(s.page, '#app-setting .tip-icon'), true);
+        await s.page.evaluate(() => document.getElementById('settings').close());
         // Every browser on an iPhone deletes what a site saved after 7 days; Android's don't.
         const why = await s.page.locator('#tip-install .tip-text').filter({ visible: true }).innerText();
         const want = new Map([[IPHONE, /^Safari deletes .* 7 days/], [IPHONE_CHROME, /^Your browser deletes .* 7 days/], [ANDROID, /^Add it to your home screen/]]);

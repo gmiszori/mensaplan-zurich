@@ -14,6 +14,17 @@ const isAndroid = /Android/.test(navigator.userAgent);
 const runsAsApp = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 let installPrompt = null;
 
+// Every browser on an iPhone or iPad deletes what a site saved after 7 days without a visit (see
+// tips.js); the texts name Safari only in Safari. Android's don't, so there they only say what
+// else the app is good for.
+const inSafari = / Version\/.* Safari\//.test(navigator.userAgent) && !/(OPT|DuckDuckGo|Ddg|YaBrowser)\//.test(navigator.userAgent);
+const browserKind = !isIOS ? 'android' : inSafari ? 'safari' : 'ios';
+// showBrowserTexts shows, of the texts in el that are for one kind of browser, this one's.
+function showBrowserTexts(el) {
+  for (const text of el.querySelectorAll('[data-browser]')) text.hidden = text.dataset.browser !== browserKind;
+}
+showBrowserTexts(appSetting);
+
 function showAppSetting() {
   appSetting.hidden = runsAsApp || !(isIOS || isAndroid);
   appSetting.querySelector('[data-guide]').hidden = installPrompt !== null;

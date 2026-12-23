@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.0.3",
+    "date": "2026-12-23",
+    "features": [],
+    "fixes": [
+      { "en": "In Safari on iPhones, the menus show behind the clock and the address bar, instead of black or white strips.", "de": "In Safari auf dem iPhone sieht man die Menüs auch hinter der Uhr und der Adressleiste, statt schwarzer oder weisser Streifen." },
+      { "en": "The top bar stays still when you star a dish or a canteen.", "de": "Die obere Leiste bleibt stehen, wenn du ein Gericht oder eine Mensa markierst." },
+      { "en": "On iPhones and iPads, \"Use as an app\" in the settings says why it's worth it: the browser deletes what you saved after 7 days without a visit.", "de": "Auf iPhones und iPads steht bei «Als App nutzen» in den Einstellungen, warum es sich lohnt: Der Browser löscht nach 7 Tagen ohne Besuch, was du gespeichert hast." }
+    ]
+  },
+  {
     "version": "2.0.2",
     "date": "2026-12-23",
     "features": [

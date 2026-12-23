@@ -148,21 +148,32 @@ button { cursor: pointer; }
 /* ---------- Top bar: title, settings, and the search when turned on ---------- */
 /* It goes out of the screen and back with the scrolling (see topbar.js). Its
    background is frosted glass: the menus show through, blurred, so the title stays readable
-   over them. Browsers without the blur get the page's colour. */
-.topbar { position: sticky; top: 0; z-index: 5; background: var(--bg); }
-/* Until topbar.js has measured the bar, the boxes around it aren't there, and the bar is part of
-   the page's flow. Then .bar-track lies over the whole page, .bar-run in it from the bar's place
-   on the page to the end, and both the run and the bar in it are sticky (see topbar.js). */
+   over them. Browsers without the blur get the page's colour. The glass goes on above the bar,
+   out of the window: Safari on iPhones shows the page behind the clock, too. */
+.topbar { position: relative; z-index: 0; }
+.topbar::before { content: ''; position: absolute; inset: -80px 0 0; z-index: -1; background: var(--bg); }
+/* Until topbar.js has measured the bar, the outer boxes around it aren't there, and the bar is
+   part of the page's flow. Then .bar-track lies over the whole page, .bar-run in it from the
+   bar's place on the page to the end, and both the run and .bar-place in it, which holds the bar,
+   are sticky (see topbar.js).
+   What is sticky is invisible, and only what is in it shows. Safari on iPhones paints the areas
+   behind the clock and behind its own address bar in one colour, hiding the page there, once
+   something visible, sticky or fixed, and as wide as the window touches them, and doesn't stop
+   when that has scrolled away. It skips what is invisible. */
+.bar-track, .bar-run, .bar-place { visibility: hidden; }
+.topbar { visibility: visible; }
+.bar-place { position: sticky; top: 0; z-index: 5; }
 .bar-track, .bar-run { display: contents; }
 .bar-track[data-placed] {
   display: block; position: absolute; inset: 0; z-index: 5; overflow: clip; contain: size layout;
   pointer-events: none; overflow-anchor: none;
 }
 .bar-track[data-placed] .bar-run { display: block; position: sticky; top: 0; height: calc(100% - var(--bar-place, 0px)); }
-.bar-track[data-placed] .topbar { top: calc(-1 * var(--bar-out)); pointer-events: auto; }
+.bar-track[data-placed] .bar-place { top: calc(-1 * var(--bar-out)); }
+.bar-track[data-placed] .topbar { pointer-events: auto; }
 body:has(> .bar-track[data-placed]) { padding-top: var(--bar-height); } /* the bar's room */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .topbar {
+  .topbar::before {
     background: color-mix(in srgb, var(--bg) 72%, transparent);
     -webkit-backdrop-filter: saturate(180%) blur(16px); backdrop-filter: saturate(180%) blur(16px);
   }
@@ -293,15 +304,16 @@ html[data-other-day] .today-dock { opacity: 1; visibility: visible; transform: n
    the top bar while that is shown and moves with it (see placeHeads in topbar.js). Its
    frosted background reaches to the photos' edges, so no dish peeks out beside it. It tucks 1px
    under the bar (and is 1px taller for it), so no hairline shows between the two frosted areas
-   where Safari draws their edges. */
-.head-track, .head-run { display: contents; }
+   where Safari draws their edges. The boxes around it are invisible (see .bar-track). */
+.head-track, .head-run { display: contents; visibility: hidden; }
+.canteen-head { visibility: visible; }
 html[data-open-all] .canteen { position: relative; padding-top: calc(7px + var(--head-height, 0px)); }
 html[data-open-all] .head-track { display: block; position: absolute; inset: 7px 0 16px; pointer-events: none; }
 html[data-open-all] .head-run {
   display: block; position: sticky; top: calc(var(--bar-height, 0px) - 1px); z-index: 2;
   height: calc(100% - var(--head-floor, 0px)); min-height: min-content;
 }
-html[data-bar-held][data-open-all] .head-run { top: calc(var(--bar-height) - var(--bar-out) - 1px); }
+html[data-bar-held][data-open-all] .head-run { top: max(-1px, calc(var(--bar-height) - var(--bar-out) - 1px)); }
 html[data-open-all] .canteen-head {
   position: sticky; top: -1px; pointer-events: auto;
   margin: 0 calc(-1 * var(--bleed)); padding: 9px var(--bleed) 8px; background: var(--bg);
@@ -702,6 +714,8 @@ dialog.sheet:focus { outline: none; }
 .app-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin: 4px 0 0; border-radius: var(--radius-sm); }
 .app-card h4 { font-size: 0.95rem; font-weight: 700; }
 .app-card p { font-size: 0.82rem; color: var(--text-muted); }
+.app-card .setting-head { gap: 12px; }
+.app-card .setting-head h4 { flex: 1; min-width: 0; white-space: normal; }
 .setting-group { padding-top: 22px; }
 .group-title { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); padding: 0 14px 6px; }
 /* One column no wider than the sheet: an auto column would grow to fit a heading and its
