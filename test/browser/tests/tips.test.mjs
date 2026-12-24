@@ -141,12 +141,12 @@ inEachBrowser((t) => {
       await s.page.setViewportSize({ width: 390, height: 520 });
       const first = s.page.locator('.canteen:not([hidden])').nth(1).locator(`${shown} summary`).last();
       await first.click();
-      await s.page.waitForFunction(() => document.querySelector('details[open]'));
+      await s.page.waitForFunction(() => document.querySelector('.dish details[open]'));
       await s.page.waitForTimeout(800);
       assert.equal(await s.page.locator('.tip-fav').count(), 0, 'not where its name is off screen');
       assert.ok(!(await tips(s.page)).done.includes('fav'));
       await first.click(); // closed again
-      await s.page.waitForFunction(() => !document.querySelector('details[open]'));
+      await s.page.waitForFunction(() => !document.querySelector('.dish details[open]'));
       await s.page.setViewportSize(PHONE.viewport);
       // The first dish of a canteen: its name stays on screen, under the tip's arrow.
       const card = s.page.locator('.canteen:not([hidden])').nth(1);

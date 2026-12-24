@@ -127,8 +127,9 @@ async function fromServer(request, options = undefined, live = false) {
 // tells app.js whether the server can be reached.
 
 const FRESH = 60 * 1000;
-// The server's last answer: { at, days: { day: hash }, version }, version being that of the static
-// files its pages use now (null from a server that doesn't say).
+// The server's last answer: { at, days: { day: hash }, version, updated }, version being that of the
+// static files its pages use now, and updated when the menus were last fetched, in Unix time
+// (each null from a server that doesn't say).
 let hashes = null;
 let asking = null; // the request under way, shared by all who wait for it
 const hashOf = (html) => html.match(/<body[^>]*?\sdata-hash="([0-9a-f]+)"/)?.[1];
@@ -148,7 +149,7 @@ function latestHashes(fresh = false) {
     .then(async (response) => {
       const days = response.ok ? await response.json() : null;
       if (!days || typeof days !== 'object') return null;
-      hashes = { at: Date.now(), days, version: response.headers.get('X-Mensaplan-Version') };
+      hashes = { at: Date.now(), days, version: response.headers.get('X-Mensaplan-Version'), updated: response.headers.get('X-Mensaplan-Updated') };
       return days;
     })
     .catch(() => null)
@@ -179,14 +180,19 @@ self.addEventListener('message', (e) => {
     return;
   }
   // The connection as this worker knows it, and with probe, as the server's answer (or its
-  // silence) tells now (see probe in app.js); with version, also the site's version, if it answered.
+  // silence) tells now (see probe in app.js); with version, also the site's version, when the menus
+  // were last fetched and the days' hashes, if it answered. With known, what it said last.
   if (e.data?.connection === true) {
     e.ports[0]?.postMessage(connection);
     return;
   }
   if (e.data?.probe === true) {
     e.waitUntil(latestHashes(true).then((days) => e.ports[0]?.postMessage(
-      e.data.version === true ? { connection, version: days ? hashes.version : null } : connection)));
+      e.data.version === true ? { connection, version: days ? hashes.version : null, ...(days && { updated: hashes.updated, days }) } : connection)));
+    return;
+  }
+  if (e.data?.known === true) {
+    e.ports[0]?.postMessage(hashes && { updated: hashes.updated, days: hashes.days });
     return;
   }
   // Which days can open offline (see reachable in app.js).

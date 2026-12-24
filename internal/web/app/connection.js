@@ -49,6 +49,7 @@ function probe(now, back = false) {
   askWorker({ probe: true, version: true }).then((answer) => {
     // A worker of the version before answers with the connection alone.
     setConnection(typeof answer === 'string' ? answer : answer?.connection);
+    noteUpdated(answer);
     if (!answer?.version || answer.version === versionOf(document)) return;
     updateWaiting = true;
     // Coming back after a while is like opening the site (see updateWaiting), so the new version
@@ -58,6 +59,29 @@ function probe(now, back = false) {
     }
   });
 }
+
+// The footer's "Menus last updated" is part of the page, and a saved copy stays as long as its
+// menus do, however often the server fetched them since. So the server says the time along with the
+// days' hashes, and it is shown if the menus shown are those the server has now.
+let lastFetch = { updated: 0, days: {} };
+function noteUpdated(answer) {
+  const updated = Number(answer?.updated);
+  if (!updated || !answer.days) return;
+  lastFetch = { updated, days: answer.days };
+  showUpdated();
+}
+function showUpdated() {
+  const { updated, days } = lastFetch;
+  if (!updated || days[body.dataset.date] !== body.dataset.hash) return;
+  const [year, month, day] = isoDate(updated * 1000).split('-');
+  const time = `${day}.${month}.${year} ${clockFormat.format(updated * 1000)}`;
+  const line = document.querySelector('.footer-inner > span');
+  setText(line, 'updated');
+  for (const span of line.querySelectorAll('[lang]')) {
+    span.textContent = span.textContent.replace('%[1]s', time).replace('%[2]s', updated);
+  }
+}
+
 let usedAt = 0; // when the visitor last touched the page, or pressed a key
 for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
   window.addEventListener(type, () => { usedAt = performance.now(); }, { capture: true, passive: true });
@@ -76,6 +100,7 @@ function keepOffline() {
   // A worker still running may know it is offline already. That it was online is no news: it
   // may have been, before the connection went.
   askWorker({ connection: true }).then((state) => { if (state === 'offline') setConnection(state); });
+  askWorker({ known: true }).then(noteUpdated);
   // A saved page saves the days once the check finds the server (see checkSaved).
   if (!checkSaved()) saveDays();
 }

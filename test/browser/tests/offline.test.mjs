@@ -7,6 +7,34 @@ import { test } from 'node:test';
 import { connection, forgetPhotos, inEachBrowser, noticeShown, openSite, switchTo, waitFor } from './helpers.mjs';
 
 inEachBrowser((t) => {
+  test('the footer says when the menus were last fetched, also on a saved page whose menus stayed the same', async () => {
+    const s = await openSite(t);
+    try {
+      const says = (text) => waitFor(s.page, (text) => document.querySelector('.footer-inner > span').innerText.trim() === text, `Menus last updated: ${text}`);
+      await waitFor(s.page, () => Boolean(navigator.serviceWorker.controller));
+      const hash = await s.page.evaluate(() => document.body.dataset.hash);
+      // 11:00 and 12:05 in Zurich on 24 December 2026.
+      await t.site.fetched(1798106400);
+      // Coming back to the page asks the server.
+      await s.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await says('24.12.2026 11:00');
+      await t.site.fetched(1798110300);
+      await s.page.reload();
+      await says('24.12.2026 12:05');
+      assert.equal(await s.page.evaluate(() => document.body.dataset.hash), hash, 'the menus changed');
+      // Another day, and back.
+      const [today, other] = await s.page.$$eval('.cal a[href^="/?day="]', (links) => [document.body.dataset.date,
+        links.map((a) => new URL(a.href).searchParams.get('day')).find((day) => day > document.body.dataset.date)]);
+      for (const day of [other, today]) {
+        await switchTo(s.page, day);
+        await says('24.12.2026 12:05');
+      }
+    } finally {
+      await t.site.fetched(Math.floor(Date.now() / 1000));
+      await s.close();
+    }
+  });
+
   test('offline is noticed with the app open, the notice stays across switches, and goes once back', async () => {
     const s = await openSite(t);
     try {

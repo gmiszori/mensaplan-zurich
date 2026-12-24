@@ -211,8 +211,8 @@ function showAroundMenus(doc) {
   const idle = doc.getElementById('not-serving');
   if (idle) document.getElementById('not-serving')?.replaceWith(document.importNode(idle, true));
   else document.querySelector('#not-serving ul')?.replaceChildren();
-  // The day, and for a saved copy when it was saved and which days are saved (see sw.js).
-  for (const key of ['date', 'saved', 'savedDays']) {
+  // The day, its hash, and for a saved copy when it was saved and which days are saved (see sw.js).
+  for (const key of ['date', 'hash', 'saved', 'savedDays']) {
     if (doc.body.dataset[key] === undefined) delete body.dataset[key];
     else body.dataset[key] = doc.body.dataset[key];
   }
@@ -229,6 +229,7 @@ function showAroundMenus(doc) {
   if (days && newDays) replaceAnimated(days, newDays);
   document.getElementById('when-day').replaceWith(doc.getElementById('when-day'));
   document.querySelector('.footer-inner > span').replaceWith(doc.querySelector('.footer-inner > span'));
+  if (connection !== 'offline') showUpdated();
   dayLinks = [...document.querySelectorAll('[data-day-link]')];
 }
 

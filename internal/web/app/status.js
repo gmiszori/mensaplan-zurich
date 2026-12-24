@@ -83,10 +83,25 @@ function leavePage(go) {
   }, LEAVE_WAIT);
   go();
 }
+
+// What depends on the time is brought up to date as the clock's minute changes, not a minute after
+// the page opened: else a canteen would show as open for up to a minute after it closed. Browsers
+// stop or slow the timers of a page out of sight, so also at once when it is back.
+function showTime() {
+  refreshStatus(); // goes to the current menus once the day has passed
+  markCalendar();
+  showOtherDay();
+}
+function everyMinute() {
+  setTimeout(() => {
+    showTime();
+    everyMinute();
+  }, 60000 - Date.now() % 60000 + 50); // a little after, as timers may be early
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') leavePastDay();
+  if (document.visibilityState === 'visible') showTime();
 });
 window.addEventListener('pageshow', (e) => {
-  if (e.persisted) leavePastDay();
+  if (e.persisted) showTime();
 });
 window.addEventListener('online', leavePastDay);

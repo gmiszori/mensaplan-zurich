@@ -159,7 +159,7 @@ inEachBrowser((t) => {
         address: new URLSearchParams(location.search).get('day'),
         marked: new URL(document.querySelector('.cal [aria-current="page"]').href).searchParams.get('day'),
         button: document.getElementById('when-day').textContent,
-        open: document.querySelectorAll('details[open]').length,
+        open: document.querySelectorAll('.dish details[open]').length,
       }));
       const settled = () => page.waitForFunction(() => !document.documentElement.classList.contains('loading') && document.getElementById('canteens').getAnimations().length === 0, null, { timeout: 15000 });
       await switchTo(page, days[1]);

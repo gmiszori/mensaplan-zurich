@@ -31,6 +31,30 @@ inEachBrowser((t) => {
     }
   });
 
+  test("the label changes with the clock's minute, and at once when the page is back in sight", async () => {
+    const s = await launch(t);
+    try {
+      const { page } = s;
+      // Three seconds before 13:59, with the clock running; lunch ends at 14:00.
+      await page.clock.install({ time: new Date(zurichAt('13:59').getTime() - 3000) });
+      await page.goto(`${t.site.url}/`);
+      const label = page.locator('.canteen [data-status]').first();
+      const shows = (text) => page.waitForFunction((want) => document.querySelector('.canteen [data-status]').innerText === want, text, { timeout: 8000 });
+      await label.waitFor();
+      await shows('Open · 1 min'); // without a minute on the page
+      await page.clock.fastForward(60000);
+      await shows('Dinner 17:00');
+      assert.equal(await label.getAttribute('class'), 'status closed');
+      // Out of sight, the timers may have stopped.
+      await page.clock.setFixedTime(zurichAt('16:45'));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      assert.equal(await label.innerText(), 'Dinner in 15 min');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('once closed for the day, the label says when the canteen opens on a later day', async () => {
     // The test site's canteens serve dinner until 23:59: the first one is made to serve lunch
     // only, and its next opening is set, as the server would.

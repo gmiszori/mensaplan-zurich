@@ -193,7 +193,7 @@ inEachBrowser((t) => {
       // An opened dish shows its large photo drawn so.
       await s.page.evaluate(() => [...document.querySelectorAll('.dish-row.has-photo')].find((row) => row.offsetParent).click());
       const large = await waitFor(s.page, () => {
-        const img = document.querySelector('details[open] .photo');
+        const img = document.querySelector('.dish details[open] .photo');
         return img && !img.hidden && img.complete && img.naturalWidth > 0 && { src: img.getAttribute('src'), width: img.naturalWidth };
       }, null, { timeout: 20000 });
       assert.match(large.src, /-ascii2-large\.png$/);

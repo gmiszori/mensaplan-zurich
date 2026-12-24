@@ -129,7 +129,8 @@ type view struct {
 	Tiles         []tile
 	Sources       []source
 	Portions      portionsView
-	Empty         []string // FOOD2050 pages listed as empty by /healthz
+	Empty         []string // FOOD2050 pages listed as empty by /healthz, without those acknowledged
+	KnownEmpty    []string // those acknowledged
 	Days          []dayRow
 	Photos        photoView
 	Usage         usageView
@@ -141,8 +142,9 @@ type view struct {
 	Sync          bool     // there were sync chains on a kept day: their chart
 }
 
-// unseen is what hasn't been acknowledged yet. That is only about warnings and errors, which
-// stay after their cause has gone; what fails right now is a problem in any case.
+// unseen is what hasn't been acknowledged yet. That is about warnings and errors, which stay
+// after their cause has gone, and pages without menus (view.Empty), which may well be as they
+// should. What fails right now is a problem in any case.
 type unseen struct {
 	Text   string // e.g. "server errors, 3 warnings or errors in the log"; "" if there is nothing
 	Status string // the class of the status dot: "closed" if it makes a problem, else "warn"
@@ -195,7 +197,14 @@ func (p *Page) view() view {
 		StaticVersion: p.StaticVersion,
 		Uptime:        duration(now.Sub(snap.Started)),
 	}
-	v.Sources, v.Empty = p.sources(now)
+	v.Sources = p.sources(now)
+	for _, page := range p.Store.Empty() {
+		if slices.Contains(snap.AckedEmpty, page) {
+			v.KnownEmpty = append(v.KnownEmpty, page)
+		} else {
+			v.Empty = append(v.Empty, page)
+		}
+	}
 	v.Portions = p.portions(snap, now)
 	v.CanFetch, v.Targets = p.Fetcher != nil, p.targets(snap, now)
 	v.Failing = failing(v.Targets)
@@ -210,13 +219,15 @@ func (p *Page) view() view {
 	logged := 0 // warnings and errors in the list that aren't acknowledged
 	if p.Monitor.Logs != nil {
 		entries := p.Monitor.Logs.Entries()
-		v.Logs = p.logRows(entries, now)
-		for i := range v.Logs {
-			v.Logs[i].Acked = !v.Logs[i].latest.After(snap.Acked)
+		// Every refresh warns of a page that is still empty: known, so are those warnings.
+		acked := func(e monitor.LogEntry) bool {
+			return !e.Time.After(snap.Acked) ||
+				e.Message == monitor.EmptyWarning && slices.Contains(snap.AckedEmpty, e.Field("canteen")+"/"+e.Field("meal"))
 		}
+		v.Logs = p.logRows(entries, now, acked)
 		for _, e := range entries {
-			if !e.Time.After(snap.Acked) {
-				break // newest first: the others are acknowledged too
+			if acked(e) {
+				continue
 			}
 			logged++
 			if e.Level >= slog.LevelError && now.Sub(e.Time) < 24*time.Hour {
@@ -249,7 +260,7 @@ func (p *Page) view() view {
 	return v
 }
 
-func (p *Page) sources(now time.Time) ([]source, []string) {
+func (p *Page) sources(now time.Time) []source {
 	updated := p.Store.Updated()
 	var out []source
 	for _, name := range []string{"eth", "food2050"} {
@@ -260,7 +271,7 @@ func (p *Page) sources(now time.Time) ([]source, []string) {
 		}
 		out = append(out, s)
 	}
-	return out, p.Store.Empty()
+	return out
 }
 
 // portions says how the latest reading of the portions' weights went. A failure is no problem

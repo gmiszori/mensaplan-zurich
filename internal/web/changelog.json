@@ -1,5 +1,19 @@
 [
   {
+    "version": "2.0.5",
+    "date": "2026-12-24",
+    "features": [],
+    "fixes": [
+      { "en": "A canteen's week leaves out the days it never serves lunch or dinner on, such as Saturdays. A day it usually does still says \"No lunch\".", "de": "Die Woche einer Mensa lässt die Tage weg, an denen es dort nie Mittag- oder Abendessen gibt, etwa Samstage. Bei einem Tag, an dem es das sonst gibt, steht weiterhin «Kein Mittagessen»." },
+      { "en": "A canteen's \"Open\" and the time left change on the minute, and at once when you come back to the page, instead of up to a minute or more late.", "de": "«Offen» und die verbleibende Zeit einer Mensa ändern sich auf die Minute genau und sofort, wenn du zur Seite zurückkommst, statt eine Minute oder mehr zu spät." },
+      { "en": "\"Menus last updated\" in the footer goes by the canteen whose menus are the oldest, and stays current on saved pages too.", "de": "«Menüs zuletzt aktualisiert» in der Fusszeile richtet sich nach der Mensa mit den ältesten Menüs und bleibt auch auf gespeicherten Seiten aktuell." },
+      { "en": "What's new lists every release since the first, with the small updates under the big ones.", "de": "Die Neuigkeiten zeigen jede Version seit der ersten, die kleinen Updates unter den grossen." },
+      { "en": "On iPhones, with \"Expanded dishes\" on, the canteen's title is no longer cut off below the clock.", "de": "Auf dem iPhone ist der Titel der Mensa mit «Gerichte ausklappen» unter der Uhr nicht mehr abgeschnitten." },
+      { "en": "The page behind the settings or another open window stays still while you scroll in it.", "de": "Die Seite hinter den Einstellungen oder einem anderen offenen Fenster bleibt stehen, während du darin scrollst." },
+      { "en": "In Safari on iPhones, the settings and other windows go on behind the address bar in their own colour, instead of black.", "de": "In Safari auf dem iPhone reichen die Einstellungen und andere Fenster in ihrer eigenen Farbe bis hinter die Adressleiste, statt schwarz." }
+    ]
+  },
+  {
     "version": "2.0.4",
     "date": "2026-12-24",
     "features": [],
@@ -56,6 +70,7 @@
   {
     "version": "2.0.0",
     "date": "2026-12-22",
+    "title": { "en": "Whole weeks, search and sync", "de": "Ganze Wochen, Suche und Sync" },
     "features": [
       { "en": "Tap a canteen's name to see its whole week, the days that have passed included.", "de": "Tippe auf den Namen einer Mensa, um ihre ganze Woche zu sehen, auch die vergangenen Tage.", "highlight": true },
       { "en": "The search finds dishes on the coming days too, below the day's own, so you know when a dish is back (turn on the search bar under Features in the settings).", "de": "Die Suche findet Gerichte auch an den nächsten Tagen, unter denen des Tages, so weisst du, wann ein Gericht wiederkommt (schalte die Suchleiste unter Funktionen in den Einstellungen ein).", "highlight": true },
@@ -79,5 +94,68 @@
       { "en": "You can zoom the page with two fingers again.", "de": "Du kannst die Seite wieder mit zwei Fingern vergrössern." },
       { "en": "Better with screen readers: the day picker says what it shows, and the page has a main heading.", "de": "Besser mit Screenreadern: Die Tagesauswahl sagt, was sie zeigt, und die Seite hat eine Hauptüberschrift." }
     ]
+  },
+  {
+    "version": "1.3.0",
+    "date": "2026-12-17",
+    "title": { "en": "Nutrition per portion", "de": "Nährwerte pro Portion" },
+    "features": [
+      { "en": "Nutrition values for the whole portion, where the canteen publishes its weight.", "de": "Nährwerte für die ganze Portion, wo die Mensa ihr Gewicht angibt." },
+      { "en": "Days on which nothing matches your filters are paler in the calendar.", "de": "Tage, an denen nichts zu deinen Filtern passt, sind im Kalender blasser." },
+      { "en": "Hide nutrition values with a setting.", "de": "Nährwerte lassen sich in den Einstellungen ausblenden." }
+    ],
+    "fixes": [
+      { "en": "The site opens with the newest menus, and only what changed fades in.", "de": "Die Seite öffnet sich mit den neusten Menüs, und nur was sich geändert hat, wird eingeblendet." },
+      { "en": "A photo its canteen deleted is looked for again at once.", "de": "Für ein Foto, das die Mensa gelöscht hat, wird sofort ein neues gesucht." },
+      { "en": "The calendar button no longer covers the footer.", "de": "Der Kalenderknopf verdeckt die Fusszeile nicht mehr." }
+    ]
+  },
+  {
+    "version": "1.2.0",
+    "date": "2026-12-14",
+    "title": { "en": "A calendar at hand", "de": "Ein Kalender zur Hand" },
+    "features": [
+      { "en": "A calendar in the corner: whole weeks, always at hand while you scroll.", "de": "Ein Kalender in der Ecke: ganze Wochen, beim Scrollen immer zur Hand." },
+      { "en": "Days switch in place, without loading the page again, and \"Back to today\" brings you back.", "de": "Die Tage wechseln, ohne dass die Seite neu lädt, und «Zurück zu heute» bringt dich zurück." },
+      { "en": "Newer menus appear where you are, with the open dish still open.", "de": "Neuere Menüs erscheinen dort, wo du gerade bist, und das offene Gericht bleibt offen." },
+      { "en": "Offline shows as soon as the connection is gone, and the saved days keep working.", "de": "Du siehst gleich, wenn du offline bist, und die gespeicherten Tage funktionieren weiter." }
+    ],
+    "fixes": [
+      { "en": "Saved menus open in flight mode too.", "de": "Gespeicherte Menüs öffnen sich auch im Flugmodus." },
+      { "en": "More photos show, and none is taller than wide.", "de": "Es sind mehr Fotos zu sehen, und keines ist höher als breit." },
+      { "en": "Dishes open and close without flashing.", "de": "Gerichte öffnen und schliessen sich ohne Flackern." }
+    ]
+  },
+  {
+    "version": "1.1.0",
+    "date": "2026-12-08",
+    "title": { "en": "A new look", "de": "Ein neues Aussehen" },
+    "features": [
+      { "en": "A new look: a top bar that makes room while you scroll, and up to four columns on large screens.", "de": "Ein neues Aussehen: eine obere Leiste, die beim Scrollen Platz macht, und bis zu vier Spalten auf grossen Bildschirmen." },
+      { "en": "Expanded dishes: every dish open, with its large photo.", "de": "Gerichte ausklappen: jedes Gericht offen, mit seinem grossen Foto." },
+      { "en": "Add the site to your home screen and use it like an app.", "de": "Füge die Seite zum Home-Bildschirm hinzu und nutze sie wie eine App." },
+      { "en": "The diet as an icon, and the counter a dish is served at.", "de": "Die Ernährungsform als Symbol, und die Theke, an der es ein Gericht gibt." },
+      { "en": "Every day on offer is saved for offline use, with its photos.", "de": "Alle angebotenen Tage sind offline gespeichert, mit ihren Fotos." }
+    ],
+    "fixes": [
+      { "en": "Canteens whose menu is only in German no longer go missing.", "de": "Mensen, deren Menü es nur auf Deutsch gibt, fehlen nicht mehr." },
+      { "en": "The Obere Mensa's lunch is back.", "de": "Das Mittagessen der Oberen Mensa ist wieder da." },
+      { "en": "A tab left open overnight moves on to today's menus.", "de": "Ein Tab, der über Nacht offen blieb, wechselt zu den Menüs von heute." },
+      { "en": "Meatless dishes are no longer marked as meat.", "de": "Fleischlose Gerichte sind nicht mehr als Fleisch markiert." }
+    ]
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-10-30",
+    "title": { "en": "The first release", "de": "Die erste Version" },
+    "features": [
+      { "en": "The menus of ETH, UZH and other canteens in Zurich on one page, with prices, photos and allergens.", "de": "Die Menüs der Mensen von ETH, UZH und weiteren in Zürich auf einer Seite, mit Preisen, Fotos und Allergenen." },
+      { "en": "Your favourite canteens at the top, and your starred dishes marked on any day.", "de": "Deine Lieblingsmensen zuoberst, und deine markierten Gerichte an jedem Tag hervorgehoben." },
+      { "en": "Filters for your campuses, your diet, your allergens and your budget.", "de": "Filter für deine Campus, deine Ernährung, deine Allergene und dein Budget." },
+      { "en": "The nearest canteen first, if you like.", "de": "Die nächste Mensa zuerst, wenn du möchtest." },
+      { "en": "Nutrition values, and the next days saved for offline use.", "de": "Nährwerte, und die nächsten Tage offline gespeichert." },
+      { "en": "In English and German, light and dark, without an account.", "de": "Auf Deutsch und Englisch, hell und dunkel, ohne Konto." }
+    ],
+    "fixes": []
   }
 ]

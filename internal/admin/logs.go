@@ -3,6 +3,7 @@ package admin
 import (
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +22,6 @@ type logRow struct {
 	Summary              string // of several: what they were about, and why
 	Entries              []logLine
 	Acked                bool // all of them are acknowledged
-	latest               time.Time
 }
 
 type logLine struct{ Time, Attrs string }
@@ -30,8 +30,9 @@ type logLine struct{ Time, Attrs string }
 // before it counts as failed, shorter than the time between two refreshes.
 const logGap = 2 * time.Minute
 
-// logRows groups the entries, which come newest first, into lines, newest first.
-func (p *Page) logRows(entries []monitor.LogEntry, now time.Time) []logRow {
+// logRows groups the entries, which come newest first, into lines, newest first. acked says
+// whether an entry is acknowledged.
+func (p *Page) logRows(entries []monitor.LogEntry, now time.Time, acked func(monitor.LogEntry) bool) []logRow {
 	var groups [][]monitor.LogEntry
 	latest := map[string]int{} // by level and message: the group that may go on
 	for _, e := range entries {
@@ -47,7 +48,8 @@ func (p *Page) logRows(entries []monitor.LogEntry, now time.Time) []logRow {
 	}
 	var rows []logRow
 	for _, g := range groups {
-		row := logRow{ID: strconv.FormatInt(g[len(g)-1].Time.UnixNano(), 10), Time: when(g[0].Time.In(p.Zone), now), Level: g[0].Level.String(), Message: g[0].Message, Status: "warning", latest: g[0].Time}
+		row := logRow{ID: strconv.FormatInt(g[len(g)-1].Time.UnixNano(), 10), Time: when(g[0].Time.In(p.Zone), now), Level: g[0].Level.String(), Message: g[0].Message, Status: "warning",
+			Acked: !slices.ContainsFunc(g, func(e monitor.LogEntry) bool { return !acked(e) })}
 		if g[0].Level >= slog.LevelError {
 			row.Status = "critical"
 		}

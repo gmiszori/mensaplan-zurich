@@ -24,7 +24,7 @@ async function openDish(page, id) {
   const summary = page.locator(`.canteen[data-id="${id}"] .dishes:not([hidden]) > .dish:not([hidden]) summary`).first();
   for (const open of [true, false]) {
     await summary.click();
-    await page.waitForFunction((o) => Boolean(document.querySelector('details[open]')) === o, open);
+    await page.waitForFunction((o) => Boolean(document.querySelector('.dish details[open]')) === o, open);
     await page.waitForTimeout(700);
   }
 }

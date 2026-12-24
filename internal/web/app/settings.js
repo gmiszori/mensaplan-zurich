@@ -28,10 +28,28 @@ function animateSheet(sheet, opening, pulledBy = 0) {
 // The sheet itself takes the focus (see autofocus in page.html), not its first button: on
 // iPhones that button would show the focus ring as if it had been chosen.
 function openSheet(sheet) {
+  // For the page behind it, which can't scroll while the sheet is open (see dialog.sheet in app.css).
+  const root = document.documentElement;
+  root.toggleAttribute('data-scrollbar', root.offsetWidth < innerWidth);
   sheet.showModal();
   if (document.activeElement !== sheet) sheet.focus({ preventScroll: true });
-  if (reduceMotion.matches) return;
-  animateSheet(sheet, true).then((animations) => animations.forEach((a) => a.cancel()));
+  if (reduceMotion.matches) {
+    addEdge(sheet);
+    return;
+  }
+  animateSheet(sheet, true).then((animations) => {
+    animations.forEach((a) => a.cancel());
+    addEdge(sheet);
+  });
+}
+
+// addEdge tells Safari the colour for behind its address bar (see .sheet-edge in app.css), once the
+// sheet is in its place: Safari only looks when something fixed is added or removed. So an edge
+// that is there from the last time is added again.
+function addEdge(sheet) {
+  const edge = sheet.querySelector(':scope > .sheet-edge') ?? document.createElement('div');
+  edge.className = 'sheet-edge';
+  sheet.append(edge);
 }
 
 const closingSheets = new Set();

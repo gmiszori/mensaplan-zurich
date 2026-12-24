@@ -402,6 +402,87 @@ func TestFetchEmptyCanteen(t *testing.T) {
 	}
 }
 
+// A start fetches the menus only if those of some canteen are older than an hour, or not there
+// yet; else the next refresh is the one on the timer.
+func TestRunStart(t *testing.T) {
+	all := []string{"a", "b", "c", "only-eth"}
+	for name, tc := range map[string]struct {
+		fetched []string      // the canteens fetched before
+		ago     time.Duration // how long before the start
+		oldA    time.Duration // the same for canteen a, if it isn't 0
+		atStart int
+	}{
+		"first start":               {nil, 0, 0, 1},
+		"fetched just now":          {all, time.Minute, 0, 0},
+		"fetched 59 minutes ago":    {all, 59 * time.Minute, 0, 0},
+		"fetched an hour ago":       {all, time.Hour, 0, 1},
+		"one fetched longer ago":    {all, time.Minute, 2 * time.Hour, 1},
+		"a canteen new to the list": {all[1:], time.Minute, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newTestRefresher(t, files{}) // every request fails
+				time.Sleep(time.Until(time.Date(2026, 10, 26, 10, 15, 0, 0, r.Zone)))
+				for _, id := range tc.fetched {
+					r.Store.MarkFetched(id, time.Now().Add(-tc.ago))
+				}
+				if tc.oldA != 0 {
+					r.Store.MarkFetched("a", time.Now().Add(-tc.oldA))
+				}
+				ctx, cancel := context.WithCancel(context.Background())
+				done := make(chan struct{})
+				go func() { r.Run(ctx); close(done) }()
+				time.Sleep(30 * time.Minute)
+				if n := len(r.Monitor.Snapshot().Runs); n != tc.atStart {
+					t.Errorf("%d refreshes at the start, want %d", n, tc.atStart)
+				}
+				time.Sleep(30 * time.Minute) // past 11:00
+				if n := len(r.Monitor.Snapshot().Runs); n != tc.atStart+1 {
+					t.Errorf("%d refreshes after the full hour, want %d", n, tc.atStart+1)
+				}
+				cancel()
+				<-done
+			})
+		})
+	}
+}
+
+// Each canteen's menus are as of the start of the last refresh that loaded them: after fetching
+// the canteens one by one, the oldest of these counts. One that fails keeps its time.
+func TestOldestFetch(t *testing.T) {
+	site := files{"/a": "week-2026-10.html", "/b": "week-2026-10.html", "/c": "week-2026-10.html"}
+	r := newTestRefresher(t, site)
+	r.Catalog.Canteens = r.Catalog.Canteens[:3] // those on FOOD2050
+	monday := time.Date(2026, 10, 26, 0, 0, 0, 0, r.Zone)
+	at := func(minutes int) time.Time { return monday.Add(time.Duration(minutes) * time.Minute) }
+	for _, step := range []struct {
+		only    []string
+		failing string
+		minute  int
+		want    int
+		known   bool
+	}{
+		{only: []string{"a"}, minute: 1, want: 1},
+		{only: nil, minute: 2, want: 2, known: true},
+		{only: []string{"a"}, minute: 3, want: 2, known: true},
+		{only: []string{"c"}, minute: 4, want: 2, known: true},
+		{only: []string{"b"}, minute: 5, want: 3, known: true}, // each once: the first of them
+		{only: nil, failing: "/c", minute: 6, want: 4, known: true},
+		{only: nil, minute: 7, want: 7, known: true},
+	} {
+		saved := site[step.failing]
+		delete(site, step.failing)
+		r.run = monitor.Run{Start: at(step.minute), Manual: true, Only: step.only}
+		r.refreshFood2050(context.Background(), monday)
+		if step.failing != "" {
+			site[step.failing] = saved
+		}
+		if oldest, known := r.Store.OldestFetch(r.Catalog.Sources()); !oldest.Equal(at(step.want)) || known != step.known {
+			t.Errorf("minute %d: the oldest is of %v (known: %v), want minute %d (%v)", step.minute, oldest.Sub(monday), known, step.want, step.known)
+		}
+	}
+}
+
 // Fetch starts one refresh at a time through Run, and records it as started by hand.
 func TestFetch(t *testing.T) {
 	r := newTestRefresher(t, files{}) // every request fails

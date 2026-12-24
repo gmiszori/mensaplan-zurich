@@ -398,7 +398,7 @@ inEachBrowser((t) => {
       assert.equal(await failed.isDisabled(), true, 'nothing is left to fetch again');
       assert.equal(await s.page.locator('#menus .target button:disabled').count(), 0);
       assert.ok(!(await s.page.textContent('#live-status')).includes(`Failing ${failing}`));
-      assert.equal(await s.page.locator('.tabs a[href="#menus"] .dot').count(), 0);
+      assert.equal(await s.page.locator('#live-status a[href="#h-fetch"]').count(), 0); // its mark stays: a page is empty
       // The history has it as a refresh of its own, of only that canteen, and shows it.
       const detail = await s.page.textContent('#refresh-detail');
       const own = menuPages.filter(({ canteen }) => canteen === failing).length;
@@ -484,26 +484,32 @@ inEachBrowser((t) => {
     }
   });
 
-  test('acknowledging warnings and errors dims them and takes the mark off the server errors', async () => {
+  test('acknowledging warnings, errors and empty pages, where "Show" leads, dims them and takes the marks off', async () => {
     const s = await launch(t, PHONE);
     try {
       await go(s.page, t.site.url);
       const tile = s.page.locator('#live-status .tile', { hasText: 'Server errors' });
       assert.equal(await tile.locator('.dot.critical').count(), 1);
       assert.equal(await s.page.locator('#live-logs tr.acked').count(), 0);
-      const line = s.page.locator('#live-status .ack');
-      assert.match(await line.textContent(), /Not acknowledged\s+server errors, \d+ in the list/);
+      const box = s.page.locator('#live-status .attention');
+      assert.match(await box.textContent(), /Empty for 3 refreshes in a row, check their URLs: uzh-seerose\/dinner\s+Not acknowledged\s+server errors, \d+ in the list/);
+      assert.equal(await box.getByRole('button', { name: 'Acknowledge' }).count(), 1);
       assert.equal(await s.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'wider than the screen');
-      await line.getByRole('button', { name: 'Acknowledge' }).click();
-      await line.waitFor({ state: 'detached' });
+      await box.getByRole('link', { name: 'Show' }).click();
+      const there = s.page.locator('#live-logs').getByRole('button', { name: 'Acknowledge' });
+      await there.click(); // waits until that part shows
+      assert.deepEqual(await shown(s.page), ['server']);
+      await there.waitFor({ state: 'detached' });
       assert.equal(await s.page.textContent('.attention-title'), 'All fine');
+      assert.match(await box.textContent(), /Still empty, acknowledged: uzh-seerose\/dinner/);
       assert.equal(await s.page.locator('.tabs .dot').count(), 0);
       assert.equal(await tile.locator('.dot.good').count(), 1);
       assert.match(await tile.textContent(), /acknowledged/);
       assert.equal(await s.page.locator('#live-logs tbody tr:not(.acked)').count(), 0);
       // Still so after loading the page again.
       await s.page.reload();
-      assert.equal(await s.page.locator('#live-status .ack').count(), 0);
+      assert.equal(await s.page.locator('.ack').count(), 0);
+      assert.equal(await s.page.textContent('.attention-title'), 'All fine');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

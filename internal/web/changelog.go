@@ -11,7 +11,8 @@ import (
 )
 
 // The changelog: what each release brought, newest first, in changelog.json. The settings list
-// every release up to the running one, and after an update the page shows the new features of
+// every release up to the running one: a card for each big one ("2.0"), with its title and date,
+// that has the small updates since (2.0.1, 2.0.2, ...) folded away at its end. And after an update the page shows the new features of
 // the releases since the visitor's last visit in a window (see news.js). Entries for a release
 // still to come (above Server.Release) wait in the file until VERSION reaches them.
 //
@@ -27,6 +28,7 @@ var changelogJSON []byte
 type release struct {
 	Version  string      `json:"version"` // e.g. "1.3.1"
 	Date     string      `json:"date"`    // YYYY-MM-DD
+	Title    entryText   `json:"title"`   // of a big release (x.y.0), a few words
 	Features []entryText `json:"features"`
 	Fixes    []entryText `json:"fixes"`
 }
@@ -37,12 +39,15 @@ type entryText struct {
 	Highlight bool   `json:"highlight,omitempty"` // features only: told in the window after an update
 }
 
-// changeView is a release as the settings show it.
+// changeView is a big release as the settings show it, with the small updates since.
 type changeView struct {
 	Version  string
+	Name     string        // the version without its last part, "2.0"
+	Title    template.HTML // "" for none
 	Date     template.HTML // "22 December 2026"
 	Features []featureView
 	Fixes    []template.HTML
+	Small    []changeView // newest first; they show neither their name, title nor date
 }
 
 // featureView is a feature as the settings list it.
@@ -92,8 +97,8 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
-// changesUpTo lists the releases up to current, newest first, as the settings show them. A
-// current version that doesn't parse (a development build) lists none.
+// changesUpTo lists the big releases up to current, newest first, each with its small updates, as
+// the settings show them. A current version that doesn't parse (a development build) lists none.
 func changesUpTo(releases []release, current string) []changeView {
 	if _, ok := parseVersion(current); !ok {
 		return nil
@@ -103,7 +108,10 @@ func changesUpTo(releases []release, current string) []changeView {
 		if compareVersions(r.Version, current) > 0 {
 			continue
 		}
-		v := changeView{Version: r.Version}
+		v := changeView{Version: r.Version, Name: r.Version[:strings.LastIndex(r.Version, ".")]}
+		if r.Title.EN != "" {
+			v.Title = both(r.Title.EN, r.Title.DE)
+		}
 		if d, err := time.Parse(time.DateOnly, r.Date); err == nil {
 			v.Date = both(fmt.Sprintf("%d %s %d", d.Day(), months["en"][d.Month()-1], d.Year()),
 				fmt.Sprintf("%d. %s %d", d.Day(), months["de"][d.Month()-1], d.Year()))
@@ -113,6 +121,14 @@ func changesUpTo(releases []release, current string) []changeView {
 		}
 		for _, f := range r.Fixes {
 			v.Fixes = append(v.Fixes, both(f.EN, f.DE))
+		}
+		// The releases come newest first: those of the same name before this one are its updates.
+		if last := len(views) - 1; last >= 0 && views[last].Name == v.Name {
+			newer := views[last]
+			v.Small, newer.Small = newer.Small, nil
+			v.Small = append(v.Small, newer)
+			views[last] = v
+			continue
 		}
 		views = append(views, v)
 	}

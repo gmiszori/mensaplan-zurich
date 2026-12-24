@@ -1,16 +1,18 @@
 /* The admin page, on top of the site's own stylesheet (app.css): its colours (light and dark,
    following the theme set on the site), fonts, top bar, buttons and status dots. Charts are
    black on white (white on black), like the site; red only for server errors, blue for averages.
+   Only the features' bars have more colours, one for each value.
    Green, orange and red otherwise mean ok, warning and failed, always with a word, a symbol or
    another height beside them. */
 
-/* Beside app.css's: the parts of a bar from light to dark, a rise and a fall (darker than the dots
-   in light mode, to be readable), what isn't over yet, and the averages. */
-:root { --g1: #cfcfcf; --g2: #a3a3a3; --g3: #7c7c7c; --g4: #4f4f4f; --up: #0b7a4b; --down: #c62a2f; --old: #a3a3a3; --average: #257de0; }
+/* Beside app.css's: the parts of a feature's bar, in order (neighbours can be told apart when
+   colour-blind, too, on white as on black), a rise and a fall (darker than the dots in light mode,
+   to be readable), what isn't over yet, and the averages. */
+:root { --cat-0: #257de0; --cat-1: #f47230; --cat-2: #00b894; --cat-3: #f2a600; --cat-4: #ee7fac; --up: #0b7a4b; --down: #c62a2f; --old: #a3a3a3; --average: #257de0; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) { --g1: #474747; --g2: #6e6e6e; --g3: #939393; --g4: #bdbdbd; --up: var(--green-mark); --down: var(--red-mark); --old: #6e6e6e; --average: #338ced; }
+  :root:not([data-theme='light']) { --cat-0: #338ced; --cat-1: #e76624; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --up: var(--green-mark); --down: var(--red-mark); --old: #6e6e6e; --average: #338ced; }
 }
-:root[data-theme='dark'] { --g1: #474747; --g2: #6e6e6e; --g3: #939393; --g4: #bdbdbd; --up: var(--green-mark); --down: var(--red-mark); --old: #6e6e6e; --average: #338ced; }
+:root[data-theme='dark'] { --cat-0: #338ced; --cat-1: #e76624; --cat-2: #00a888; --cat-3: #d28e05; --cat-4: #e24d8b; --up: var(--green-mark); --down: var(--red-mark); --old: #6e6e6e; --average: #338ced; }
 
 .brand-tag {
   margin-left: 0.35em; font-family: var(--font-mono); font-size: 0.68rem; font-weight: 400;
@@ -93,10 +95,10 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .attention-lines { display: grid; gap: 6px; min-width: 0; }
 .notice-line { min-width: 0; overflow-wrap: anywhere; }
 .notice-line a:not(.btn) { color: inherit; font-weight: 600; }
-.notice-line.ack { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
-.ack-do { display: flex; gap: 8px; }
+.ack { display: flex; gap: 8px; }
+#live-logs .ack { margin-bottom: 10px; }
 @media (min-width: 800px) {
-  .attention { grid-template-columns: auto minmax(0, 1fr); align-items: baseline; }
+  .attention { grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline; }
 }
 
 /* Headline numbers, each with a small chart of what led up to it. */
@@ -225,17 +227,15 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   .feature-group.g1 { grid-area: 2 / 2 / 4 / 3; }
   .feature-group.g2 { grid-area: 2 / 3 / 4 / 4; }
 }
-/* The colours of a bar's parts, and of the same in the chart: a choice's values from dark to
-   light, a yes black, and amounts darker the more. What is neither is the track's grey. Each is
-   named beside it. */
-.share .p0, .seg.s0 { fill: var(--text); }
-.kind-choice .p1, .kind-choice .s1 { fill: var(--g2); }
-.kind-choice .p2, .kind-choice .s2 { fill: var(--g1); }
+/* The colours of a bar's parts, and of the same in the chart. What isn't used (a no, an amount of
+   none) is the track's grey; so an amount's first colour is its second part in the chart. Each
+   is named beside it, as some colours are pale against white. */
+.share .p0, .seg.s0, .kind-amount .s1 { fill: var(--cat-0); }
+.share .p1, .seg.s1, .kind-amount .s2 { fill: var(--cat-1); }
+.share .p2, .seg.s2, .kind-amount .s3 { fill: var(--cat-2); }
+.share .p3, .kind-amount .s4 { fill: var(--cat-3); }
+.share .p4, .kind-amount .s5 { fill: var(--cat-4); }
 .kind-yes .s1, .kind-amount .s0 { fill: var(--track); }
-.kind-amount .p0, .kind-amount .s1 { fill: var(--g2); }
-.kind-amount .p1, .kind-amount .s2 { fill: var(--g3); }
-.kind-amount .p2, .kind-amount .s3 { fill: var(--g4); }
-.kind-amount .p3, .kind-amount .p4, .kind-amount .s4, .kind-amount .s5 { fill: var(--text); }
 .plot .hovering .seg { opacity: 0.5; }
 .plot .hovering .seg.on { opacity: 1; }
 

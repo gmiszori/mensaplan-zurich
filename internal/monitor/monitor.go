@@ -200,6 +200,8 @@ type fileData struct {
 	LastError time.Time `json:"lastError,omitzero"`
 	// Acked is up to when the operator has acknowledged the warnings and errors.
 	Acked time.Time `json:"acked,omitzero"`
+	// AckedEmpty are the menu pages ("canteen/meal") the operator knows to be empty.
+	AckedEmpty []string `json:"ackedEmpty,omitempty"`
 }
 
 // Monitor collects and keeps the data. Its methods are safe to call from any goroutine.
@@ -221,6 +223,7 @@ type Monitor struct {
 	moved   string
 
 	lastError, acked time.Time // see fileData
+	ackedEmpty       []string  // see AcknowledgeEmpty
 
 	lastCPU float64 // CPU seconds used up to the last sample
 
@@ -301,7 +304,7 @@ func openAt(path string, zone *time.Location, now func() time.Time) (*Monitor, e
 		}
 	}
 	m.runs = data.Runs
-	m.lastError, m.acked = data.LastError, data.Acked
+	m.lastError, m.acked, m.ackedEmpty = data.LastError, data.Acked, data.AckedEmpty
 	m.prune()
 	return m, nil
 }
@@ -370,6 +373,24 @@ func (m *Monitor) Acknowledge(at time.Time) {
 	}
 }
 
+// EmptyWarning is the message each refresh logs for a menu page without dishes in any week, with
+// the attributes "canteen" and "meal".
+const EmptyWarning = "FOOD2050 canteen has no dishes, check its URL"
+
+// AcknowledgeEmpty marks menu pages ("canteen/meal") as known to be empty, such as those of a
+// canteen that is closed over the holidays. That holds until a refresh finds dishes on the page
+// again (see RecordRun): empty once more after that, it calls for a look again.
+func (m *Monitor) AcknowledgeEmpty(pages []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, page := range pages {
+		if !slices.Contains(m.ackedEmpty, page) {
+			m.ackedEmpty = append(m.ackedEmpty, page)
+		}
+	}
+	slices.Sort(m.ackedEmpty)
+}
+
 func (h *Histogram) add(took time.Duration) {
 	ms := float64(took) / float64(time.Millisecond)
 	for i, bound := range LatencyBounds {
@@ -430,6 +451,11 @@ func (m *Monitor) RecordRun(r Run) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.runs = append(m.runs, r)
+	for _, p := range r.Pages {
+		if p.Result == PageOK {
+			m.ackedEmpty = slices.DeleteFunc(m.ackedEmpty, func(page string) bool { return page == p.Canteen+"/"+p.Meal })
+		}
+	}
 	if len(r.Only) == 0 {
 		d := m.day(r.Start)
 		d.Refreshes++
@@ -565,7 +591,7 @@ func (m *Monitor) saveAndLog() {
 func (m *Monitor) Save() error {
 	m.mu.Lock()
 	m.prune()
-	data := fileData{Version: fileVersion, Days: m.days, Runs: m.runs, LastError: m.lastError, Acked: m.acked}
+	data := fileData{Version: fileVersion, Days: m.days, Runs: m.runs, LastError: m.lastError, Acked: m.acked, AckedEmpty: m.ackedEmpty}
 	data.Minutes = m.ordered()
 	raw, err := json.Marshal(data)
 	m.mu.Unlock()
@@ -604,13 +630,15 @@ type Snapshot struct {
 
 	LastError time.Time // the latest response with status 5xx
 	Acked     time.Time // up to when warnings and errors are acknowledged
+	// AckedEmpty are the menu pages known to be empty (see AcknowledgeEmpty).
+	AckedEmpty []string
 }
 
 // Snapshot returns a copy of the data.
 func (m *Monitor) Snapshot() Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s := Snapshot{Now: m.now(), Started: m.started, Minutes: m.ordered(), Days: map[string]Day{}, Runs: append([]Run(nil), m.runs...), LastError: m.lastError, Acked: m.acked}
+	s := Snapshot{Now: m.now(), Started: m.started, Minutes: m.ordered(), Days: map[string]Day{}, Runs: append([]Run(nil), m.runs...), LastError: m.lastError, Acked: m.acked, AckedEmpty: slices.Clone(m.ackedEmpty)}
 	for date, d := range m.days {
 		c := *d
 		if d.Usage != nil {

@@ -1,6 +1,7 @@
 // Package refresh keeps the menu store up to date: it asks every source for the current and
-// next weeks on start, on every full hour, and whenever a canteen opens for lunch or dinner
-// (canteens upload photos and last changes around then).
+// next weeks on every full hour, and whenever a canteen opens for lunch or dinner (canteens
+// upload photos and last changes around then). On start only if the saved menus are older than an
+// hour, so restarting fetches nothing again soon after a refresh.
 //
 // A source that fails leaves the menus it delivered earlier untouched, so a website being
 // down for a while only means slightly older data, never an empty app. The same goes for a
@@ -170,11 +171,17 @@ func (r *Refresher) toRefetch() []string {
 // for a few minutes (seen around midnight), which shouldn't set off an alarm.
 const emptyAfter = 3
 
-// Run refreshes once, then on every full hour and at every opening time in today's menus, and
-// when Fetch or PhotoGone asks for it, until ctx is cancelled.
+// Run refreshes on every full hour and at every opening time in today's menus, and when Fetch or
+// PhotoGone asks for it, until ctx is cancelled. It starts with a refresh only if some canteen's
+// menus are older than an hour or not there yet, as on the first start.
 func (r *Refresher) Run(ctx context.Context) {
-	for {
+	if oldest, known := r.Store.OldestFetch(r.Catalog.Sources()); known && time.Since(oldest) < time.Hour {
+		r.Log.Info("the saved menus are less than an hour old, not fetching them again",
+			"fetched", oldest.In(r.Zone).Format("15:04"), "next", r.next(time.Now()).Format("15:04"))
+	} else {
 		r.Once(ctx)
+	}
+	for {
 		// A refresh asked for doesn't move the next one: if that comes due meanwhile, it follows
 		// right after.
 		timer := time.NewTimer(time.Until(r.next(time.Now())))
@@ -194,6 +201,7 @@ func (r *Refresher) Run(ctx context.Context) {
 				due = true
 			}
 		}
+		r.Once(ctx)
 	}
 }
 
@@ -306,6 +314,8 @@ func (r *Refresher) refreshETH(ctx context.Context, from, to time.Time) {
 	r.addPortions(ctx, menus)
 	for _, c := range r.Catalog.Canteens {
 		if c.ETH != 0 {
+			// Before the menus are replaced, which has pages made anew (see menu.Store.Changes).
+			r.Store.MarkFetched(c.ID, r.run.Start)
 			r.Store.Replace(c.ID, from.Format(time.DateOnly), to.Format(time.DateOnly), menus[c.ETH])
 		}
 	}
@@ -395,7 +405,7 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 		if !r.run.Manual && !r.run.Photo {
 			r.emptyRuns[key]++
 		}
-		r.Log.Warn("FOOD2050 canteen has no dishes, check its URL", "canteen", p.canteen, "meal", p.meal, "weeks", weeks, "refreshes", r.emptyRuns[key], "url", p.url)
+		r.Log.Warn(monitor.EmptyWarning, "canteen", p.canteen, "meal", p.meal, "weeks", weeks, "refreshes", r.emptyRuns[key], "url", p.url)
 	}
 	var list []string
 	for _, c := range r.Catalog.Canteens {
@@ -411,6 +421,11 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 	}
 	slices.Sort(list)
 	r.Store.SetEmpty(list)
+	for _, c := range r.Catalog.Canteens {
+		if len(c.Food2050) > 0 && r.run.Includes(c.ID) && problem[c.ID] == "" {
+			r.Store.MarkFetched(c.ID, r.run.Start) // before the menus, as in refreshETH
+		}
+	}
 	for _, res := range results {
 		r.Store.Replace(res.canteen, res.weekStart.Format(time.DateOnly), res.weekStart.AddDate(0, 0, 6).Format(time.DateOnly), res.days)
 	}
