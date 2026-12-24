@@ -45,7 +45,8 @@
 <div class="part" id="overview" role="region" aria-labelledby="part-overview">
   <h1 class="sr-only" id="part-overview">Overview</h1>
   <div id="live-status">
-    <div class="attention{{if .Problems}} bad{{end}}">
+    <!-- What the buttons to acknowledge send (see acknowledge in manage.js). -->
+    <div class="attention{{if .Problems}} bad{{end}}" data-until="{{.Unseen.Until}}" data-empty="{{range $i, $e := .Empty}}{{if $i}} {{end}}{{$e}}{{end}}">
       <p class="attention-title"><span class="status {{if .Problems}}closed{{else if .Unseen.Text}}warn{{else}}open{{end}}">{{if .Problems}}Needs a look{{else if .Unseen.Text}}New warnings{{else}}All fine{{end}}</span></p>
       <div class="attention-lines">
         {{- range .Sources}}{{if .Stale}}
@@ -61,12 +62,18 @@
         <p class="notice-line"><strong>{{len .}} failing {{if eq (len .) 1}}photo{{else}}photos{{end}}</strong> on the menus: <a href="#h-photos">look</a></p>
         {{- end}}
         {{- if .Unseen.Text}}
-        <p class="notice-line ack" data-until="{{.Unseen.Until}}"><span><strong>Not acknowledged</strong> {{.Unseen.Text}}</span> <span class="ack-do"><a class="btn" href="#h-logs">Show</a> <button class="btn" type="button" data-do="ack">Acknowledge</button></span></p>
+        <p class="notice-line"><strong>Not acknowledged</strong> {{.Unseen.Text}}</p>
         {{- end}}
         {{- if not (or .Problems .Unseen.Text)}}
         <p class="notice-line muted">Menus, photos and the server: nothing failing.</p>
         {{- end}}
+        {{- with .KnownEmpty}}
+        <p class="notice-line muted">Still empty, acknowledged: {{range $i, $e := .}}{{if $i}}, {{end}}{{$e}}{{end}}</p>
+        {{- end}}
       </div>
+      {{- if or .Unseen.Text .Empty}}
+      <div class="ack"><a class="btn" href="#h-logs">Show</a> <button class="btn" type="button" data-do="ack">Acknowledge</button></div>
+      {{- end}}
     </div>
     <div class="tiles">
       {{- range .Tiles}}
@@ -310,6 +317,9 @@
   <section class="panel" aria-labelledby="h-logs">
     <h2 id="h-logs">Warnings and errors <small>since the last start, newest first; those of the last 30 days are in <code>data/logs</code></small></h2>
   <div id="live-logs">
+  {{- if or .Unseen.Text .Empty}}
+  <div class="ack"><button class="btn" type="button" data-do="ack">Acknowledge</button></div>
+  {{- end}}
   {{if .Logs}}
   <div class="scroll">
   <table class="data">

@@ -63,7 +63,7 @@ if (firstScreen.length) {
 markCalendar();
 showOtherDay();
 setShift(0);
-setInterval(() => { refreshStatus(); markCalendar(); showOtherDay(); }, 60 * 1000);
+everyMinute();
 if (settings.near === true) locate();
 keepOffline();
 setTimeout(askDayMenus, DAY_MENUS_DELAY);

@@ -6,6 +6,10 @@
 // before and after, as far as there are menus from today on; tapping a dish goes to its day
 // with it open. This week's days that have passed show too, greyed, and can't be tapped.
 //
+// A day the canteen doesn't serve the meal on says so only if it usually does on that weekday
+// (its page then lists the canteen under "No lunch", see idleView in page.go). Else, as on the
+// Saturdays of a canteen that never opens on one, the day is left out.
+//
 // The days come from their pages, as switching to them would fetch them: offline, from the
 // copies the worker saved (see sw.js), so the week works offline too, the days that have passed
 // (past=1) included. They are kept for a while (DAYS_KEPT), so going back and forth doesn't fetch them again.
@@ -94,11 +98,10 @@ function showWeek() {
   }
   const passed = weekMonday === mondayOf(zurichDate()) ? weekDaysPassed() : [];
   const days = [...passed, ...weekDaysAhead().filter((day) => mondayOf(day) === weekMonday)];
-  const range = weekSheet.querySelector('.week-range');
-  // The first day's month only when the week spans two: "Mon 28 December – Fri 1 January".
-  const twoMonths = days.length > 0 && days[0].slice(5, 7) !== days.at(-1).slice(5, 7);
-  range.replaceChildren(...(days.length ? spansInLanguages((lang) => `${weekDate(lang, days[0], { weekday: 'short', day: 'numeric', ...(twoMonths && { month: 'long' }) })} – ${weekDate(lang, days.at(-1), { weekday: 'short', day: 'numeric', month: 'long' })}`) : []));
-  weekList.replaceChildren(...days.map((day) => {
+  showWeekRange(days);
+  const monday = weekMonday;
+  const meal = weekMeal;
+  const rows = days.map((day) => {
     const row = Object.assign(document.createElement('section'), { className: 'week-day' });
     row.dataset.day = day;
     const date = Object.assign(document.createElement('h3'), { className: 'week-date' });
@@ -110,16 +113,43 @@ function showWeek() {
     const list = Object.assign(document.createElement('ul'), { className: 'week-dishes loading' });
     list.append(Object.assign(document.createElement('li'), { className: 'sk' }));
     row.append(date, list);
-    const monday = weekMonday;
-    const meal = weekMeal;
-    weekPage(day).then((doc) => {
-      if (monday !== weekMonday || meal !== weekMeal || !row.isConnected) return;
-      if (doc === false) row.remove(); // a day that has passed without menus
-      else fillWeekDay(list, doc, day);
-    });
     return row;
-  }));
+  });
+  weekList.replaceChildren(...rows);
+  Promise.all(rows.map(async (row) => {
+    const doc = await weekPage(row.dataset.day);
+    if (!row.isConnected) return; // another week or meal by now
+    // Without menus at all (a day that has passed), or not a day the canteen serves the meal on.
+    if (doc === false || (doc && !weekDishes(doc).length && !usuallyServes(doc))) row.remove();
+    else fillWeekDay(row.querySelector('.week-dishes'), doc, row.dataset.day);
+  })).then(() => {
+    const left = rows.filter((row) => row.isConnected);
+    if (left.length) showWeekRange(left.map((row) => row.dataset.day));
+    // No day left, like the dinners of a canteen that only has lunch: said once.
+    else if (!weekList.firstChild && monday === weekMonday && meal === weekMeal) {
+      const note = Object.assign(document.createElement('p'), { className: 'week-note week-none' });
+      setText(note, meal === 'dinner' ? 'noDinner' : 'noLunch');
+      weekList.append(note);
+    }
+  });
 }
+
+// "Mon 4 – Fri 8 January", from the first of days to the last. The first day's month only when
+// the week spans two: "Mon 28 December – Fri 1 January".
+function showWeekRange(days) {
+  const twoMonths = days.length > 0 && days[0].slice(5, 7) !== days.at(-1).slice(5, 7);
+  const text = (lang) => {
+    const last = weekDate(lang, days.at(-1), { weekday: 'short', day: 'numeric', month: 'long' });
+    if (days.length === 1) return last;
+    return `${weekDate(lang, days[0], { weekday: 'short', day: 'numeric', ...(twoMonths && { month: 'long' }) })} – ${last}`;
+  };
+  weekSheet.querySelector('.week-range').replaceChildren(...(days.length ? spansInLanguages(text) : []));
+}
+
+// What the canteen serves at the meal, on a day's page.
+const weekDishes = (doc) => [...doc.querySelectorAll(`.canteen[data-id="${CSS.escape(weekCanteen)}"] .dishes[data-meal="${weekMeal}"] > .dish`)];
+// Whether a day's page says it usually serves the meal on that weekday, though not that day.
+const usuallyServes = (doc) => !!doc.querySelector(`#not-serving li[data-id="${CSS.escape(weekCanteen)}"][data-missing~="${weekMeal}"]`);
 
 function fillWeekDay(list, doc, day) {
   list.classList.remove('loading');
@@ -132,7 +162,7 @@ function fillWeekDay(list, doc, day) {
     list.replaceChildren(note('weekNotSaved'));
     return;
   }
-  const dishes = [...(doc.querySelectorAll(`.canteen[data-id="${CSS.escape(weekCanteen)}"] .dishes[data-meal="${weekMeal}"] > .dish`))];
+  const dishes = weekDishes(doc);
   if (dishes.length === 0) {
     list.replaceChildren(note(weekMeal === 'dinner' ? 'noDinner' : 'noLunch'));
     return;

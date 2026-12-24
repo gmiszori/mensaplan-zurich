@@ -317,18 +317,13 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 		p.Meal = "lunch"
 	}
 
-	// When the menus were last refreshed, and the same in Unix time for the Informatiker
-	// mode (null for never).
+	// When the menus were last fetched, going by the canteen for which that is the longest ago, and
+	// the same in Unix time for the Informatiker mode (null for never). connection.js keeps it
+	// current (see showUpdated).
 	updated, unix := "", "null"
-	if times := s.Store.Updated(); len(times) > 0 {
-		var latest time.Time
-		for _, u := range times {
-			if u.After(latest) {
-				latest = u
-			}
-		}
-		updated = latest.In(s.Zone).Format("02.01.2006 15:04")
-		unix = strconv.FormatInt(latest.Unix(), 10)
+	if oldest := s.lastFetch(); !oldest.IsZero() {
+		updated = oldest.In(s.Zone).Format("02.01.2006 15:04")
+		unix = strconv.FormatInt(oldest.Unix(), 10)
 	}
 	if updated == "" {
 		p.Updated = trEach("updated", func(lang string) []any { return []any{texts[lang]["never"], unix} })
@@ -518,6 +513,13 @@ func dietIcon(diet string) template.HTML {
 		return template.HTML(icon("", en))
 	}
 	return template.HTML(icon("en", en) + icon("de", de))
+}
+
+// lastFetch is when all the menus were last fetched: the time of the canteen for which that is
+// the longest ago, zero if none was.
+func (s *Server) lastFetch() time.Time {
+	oldest, _ := s.Store.OldestFetch(s.Catalog.Sources())
+	return oldest
 }
 
 // UsualWeeks is how many weeks back usualMeals looks: far enough to know the usual meals also

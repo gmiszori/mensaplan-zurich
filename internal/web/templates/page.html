@@ -75,7 +75,7 @@
      scrolling up (see app.js). The search row shows only when the visitor turned it on in the
      settings (boot.js sets html[data-search] before anything is drawn). The boxes around it let
      the browser move it (see topbar.js). -->
-<div class="bar-track" id="bar-track"><div class="bar-run"><div class="bar-place">
+<div class="bar-track" id="bar-track"><div class="bar-run"><div class="bar-glass" aria-hidden="true"></div><div class="bar-place">
 <header class="topbar" id="topbar">
   <div class="container site-header">
     <h1 class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></h1>
@@ -508,7 +508,8 @@
     </div>
   </div>
   {{- with .Changes}}
-  <!-- The changelog: every release up to this one, newest first (see changelog.go). news.js
+  <!-- The changelog: every release up to this one, newest first, the small updates folded away
+       under the big release they came after (see changelog.go). news.js
        takes the new features of the releases since the visitor's last visit from here. -->
   <div class="sheet-page" data-page="changes" hidden>
     <div class="sheet-head">
@@ -517,18 +518,31 @@
       <button class="icon-btn sheet-close" type="button" aria-label="{{call $.T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
     </div>
     <div class="changes">
-      {{- range .}}
-      <section class="change" data-version="{{.Version}}">
-        <h3>{{.Version}}{{with .Date}} <span class="change-date">{{.}}</span>{{end}}</h3>
-        {{- with .Features}}
-        <h4>{{call $.B "changesNew"}}</h4>
-        <ul data-kind="features">{{range .}}<li{{if .Highlight}} data-highlight{{end}}>{{.Text}}</li>{{end}}</ul>
+      {{- range $i, $_ := .}}
+      <details class="release"{{if eq $i 0}} open{{end}}>
+        <summary><div><h3>{{.Name}}{{with .Title}} · {{.}}{{end}}</h3>{{with .Date}}<p>{{.}}</p>{{end}}</div><svg aria-hidden="true"><use href="#i-chevron-right"/></svg></summary>
+        <div class="change" data-version="{{.Version}}">
+          {{- with .Features}}
+          <h4>{{call $.B "changesNew"}}</h4>
+          <ul>{{range .}}<li{{if .Highlight}} data-highlight{{end}}>{{.Text}}</li>{{end}}</ul>
+          {{- end}}
+          {{- with .Fixes}}
+          <h4>{{call $.B "changesFixed"}}</h4>
+          <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>
+          {{- end}}
+        </div>
+        {{- with .Small}}
+        <details class="updates">
+          <summary><h4>{{if eq (len .) 1}}{{call $.B "changesSmallOne"}}{{else}}{{call $.B "changesSmall" (len .)}}{{end}}</h4><svg aria-hidden="true"><use href="#i-chevron-right"/></svg></summary>
+          {{- range .}}
+          <div class="change" data-version="{{.Version}}">
+            <h5>{{.Version}}</h5>
+            <ul>{{range .Features}}<li{{if .Highlight}} data-highlight{{end}}>{{.Text}}</li>{{end}}{{range .Fixes}}<li>{{.}}</li>{{end}}</ul>
+          </div>
+          {{- end}}
+        </details>
         {{- end}}
-        {{- with .Fixes}}
-        <h4>{{call $.B "changesFixed"}}</h4>
-        <ul data-kind="fixes">{{range .}}<li>{{.}}</li>{{end}}</ul>
-        {{- end}}
-      </section>
+      </details>
       {{- end}}
     </div>
   </div>

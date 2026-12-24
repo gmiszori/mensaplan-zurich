@@ -203,6 +203,48 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+// The footer says when the canteen that was last fetched the longest ago was, and /api/days the
+// same in Unix time. A canteen whose own time isn't known goes by its source's.
+func TestLastFetch(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&Server{Zone: zone, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	check := func(when, footer, unix string) {
+		t.Helper()
+		page, days := httptest.NewRecorder(), httptest.NewRecorder()
+		h.ServeHTTP(page, httptest.NewRequest("GET", "/", nil))
+		h.ServeHTTP(days, httptest.NewRequest("GET", "/api/days", nil))
+		if !strings.Contains(page.Body.String(), `<span lang="en">Menus last updated: `+footer+`</span>`) {
+			t.Errorf("%s: the footer doesn't say %q", when, footer)
+		}
+		if got := days.Header().Get("X-Mensaplan-Updated"); got != unix {
+			t.Errorf("%s: X-Mensaplan-Updated = %q, want %q", when, got, unix)
+		}
+	}
+	at := func(clock int) time.Time { return time.Date(2026, 12, 24, clock, 0, 0, 0, zone) }
+	unix := func(clock int) string { return strconv.FormatInt(at(clock).Unix(), 10) }
+	check("at first", "not yet", "")
+	store.MarkUpdated("eth", at(9))
+	store.MarkUpdated("food2050", at(8))
+	check("only the sources' times", "24.12.2026 08:00", unix(8))
+	for _, c := range cat.Canteens {
+		store.MarkFetched(c.ID, at(10))
+	}
+	check("all fetched", "24.12.2026 10:00", unix(10))
+	for i, c := range cat.Canteens {
+		check("one by one", "24.12.2026 10:00", unix(10))
+		store.MarkFetched(c.ID, at(11+min(i, 1)))
+	}
+	check("each fetched", "24.12.2026 11:00", unix(11))
+}
+
 // /api/days lists each offered day's hash, the same as on the day's page, and a day's hash
 // changes when its menus do, also when only a photo arrives (sources publish some photos only
 // on the day), while the other days' stay.

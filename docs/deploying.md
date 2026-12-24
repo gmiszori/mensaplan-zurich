@@ -47,8 +47,10 @@ and German: `features` are what is new, `fixes` the problems of released version
 A problem that was never released (in one of the version's own new features, say) is no fix:
 visitors never saw it, so it gets no entry. A feature marked `"highlight": true` is one visitors
 wouldn't find on their own, like a gesture or a setting (a calendar reaching further ahead shows
-itself). Write a change's entries under the next version, the one `VERSION` will be raised to:
-the site lists only the releases up to its own version, so they show once `VERSION` reaches it.
+itself). A big release (2.1.0) also has a `title` of a few words; the small ones after it (2.1.1)
+are listed under it, without a title or date. Write a change's entries under the next version, the
+one `VERSION` will be raised to: the site lists only the releases up to its own version, so they show
+once `VERSION` reaches it.
 After the update, a visitor who opens the site is shown the highlights since their last visit in
 a window, once (they can turn it off in the settings), and the settings list every release. `go
 test` checks the file.

@@ -38,6 +38,8 @@ type storeData struct {
 	Days map[string]map[string]Day `json:"days"`
 	// Updated records when each source last refreshed successfully, for /healthz.
 	Updated map[string]time.Time `json:"updated"`
+	// Fetched is when each canteen's menus were last fetched without a problem, by its ID.
+	Fetched map[string]time.Time `json:"fetched,omitempty"`
 	// Details caches what FOOD2050 dish detail pages said, by page URL, so each page is
 	// downloaded once (or until its photo appears, see refresh.go).
 	Details map[string]Detail `json:"details"`
@@ -179,6 +181,39 @@ func (s *Store) MarkUpdated(source string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.Updated[source] = at
+}
+
+// MarkFetched records that a canteen's menus, of all the weeks that are fetched, are as of at.
+func (s *Store) MarkFetched(canteen string, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.Fetched == nil {
+		s.data.Fetched = map[string]time.Time{}
+	}
+	s.data.Fetched[canteen] = at
+}
+
+// OldestFetch is when the canteen whose menus are the oldest was last fetched: every canteen's
+// menus are at least as new as that. sources has the source of each canteen ("eth" or
+// "food2050"), by its ID. One never fetched, or not since that is recorded, counts as fetched when
+// all of its source last was, if ever; known is false if there is one.
+func (s *Store) OldestFetch(sources map[string]string) (oldest time.Time, known bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	known = true
+	for canteen, source := range sources {
+		at, ok := s.data.Fetched[canteen]
+		if !ok {
+			known = false
+			if at, ok = s.data.Updated[source]; !ok {
+				continue
+			}
+		}
+		if oldest.IsZero() || at.Before(oldest) {
+			oldest = at
+		}
+	}
+	return oldest, known
 }
 
 // SetEmpty records the menu pages ("canteen/meal") that have loaded without dishes for several

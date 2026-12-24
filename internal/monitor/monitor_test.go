@@ -242,6 +242,30 @@ func TestAcknowledge(t *testing.T) {
 	}
 }
 
+// Pages acknowledged as empty stay so over a restart and while they fail, until one has dishes.
+func TestAcknowledgeEmpty(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "monitor.json")
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, zurich)
+	m := open(t, path, &now)
+	run := func(result string) {
+		m.RecordRun(Run{Start: now, Pages: []Page{{Canteen: "a", Meal: "lunch", Result: result}, {Canteen: "a", Meal: "dinner", Result: PageOK}}})
+	}
+	m.AcknowledgeEmpty([]string{"b/lunch", "a/lunch"})
+	m.AcknowledgeEmpty([]string{"a/lunch"})
+	if err := m.Save(); err != nil {
+		t.Fatal(err)
+	}
+	m = open(t, path, &now)
+	for _, step := range []struct{ result, want string }{
+		{PageEmpty, "a/lunch b/lunch"}, {PageFailed, "a/lunch b/lunch"}, {PageOK, "b/lunch"}, {PageEmpty, "b/lunch"},
+	} {
+		run(step.result)
+		if got := strings.Join(m.Snapshot().AckedEmpty, " "); got != step.want {
+			t.Errorf("after %s: %q, want %q", step.result, got, step.want)
+		}
+	}
+}
+
 func TestBusiestUsage(t *testing.T) {
 	now := time.Date(2026, 12, 14, 12, 5, 0, 0, zurich)
 	m := open(t, filepath.Join(t.TempDir(), "monitor.json"), &now)

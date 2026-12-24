@@ -31,7 +31,7 @@ function saveNewsSeen(version) {
 // The highlights of the releases after seen, up to the running one, newest first.
 const highlightsSince = (seen) => [...dialog.querySelectorAll('.change[data-version]')]
   .filter((change) => compareVersions(change.dataset.version, seen) > 0)
-  .flatMap((change) => [...change.querySelectorAll('[data-kind="features"] > li[data-highlight]')]);
+  .flatMap((change) => [...change.querySelectorAll('li[data-highlight]')]);
 
 // Called once the page is set up, after showTips.
 function showNews() {

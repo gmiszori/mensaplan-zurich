@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -59,9 +60,13 @@ var programVersion = sync.OnceValue(func() string {
 // dayHashes lists the hash of each day's page (see pageHash), so sw.js can check all its
 // saved copies with one small request instead of downloading each page again. Neither
 // browsers nor Cloudflare keep it: it must be current. The header names the version of the static
-// files the pages use, which tells sw.js whether the site itself was updated.
+// files the pages use, which tells sw.js whether the site itself was updated; another one when
+// the menus were last fetched (in Unix time), for the footer of pages whose menus stayed the same.
 func (s *Server) dayHashes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Mensaplan-Version", s.version)
+	if at := s.lastFetch(); !at.IsZero() {
+		w.Header().Set("X-Mensaplan-Updated", strconv.FormatInt(at.Unix(), 10))
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, s.currentHashes(time.Now().In(s.Zone)))
 }

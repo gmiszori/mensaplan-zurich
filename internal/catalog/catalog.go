@@ -64,6 +64,18 @@ type Catalog struct {
 	Canteens []Canteen `json:"canteens"`
 }
 
+// Sources says where each canteen's menus come from, by its ID: "eth" or "food2050".
+func (c *Catalog) Sources() map[string]string {
+	sources := map[string]string{}
+	for _, canteen := range c.Canteens {
+		sources[canteen.ID] = "food2050"
+		if canteen.ETH != 0 {
+			sources[canteen.ID] = "eth"
+		}
+	}
+	return sources
+}
+
 // Load parses the embedded canteens.json and checks that it is consistent.
 func Load() (*Catalog, error) {
 	var c Catalog

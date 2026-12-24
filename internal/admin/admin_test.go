@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -688,17 +689,17 @@ func TestLogRows(t *testing.T) {
 		entry(9000, slog.LevelError, "photo download failed", "key", "k1", "err", "photo: a"),
 		entry(9001, slog.LevelError, "photo download failed", "key", "k2", "err", "photo: b"),
 		entry(9002, slog.LevelError, "photo download failed", "key", "k3", "err", "photo: c"),
-	}, now)
+	}, now, func(e monitor.LogEntry) bool { return now.Sub(e.Time) > 3600*time.Second }) // part of the line at 11:00 isn't acknowledged
 	var got []string
 	for _, r := range rows {
-		got = append(got, fmt.Sprintf("%s %s %d %s", r.Time, r.Status, len(r.Entries), r.Summary))
+		got = append(got, fmt.Sprintf("%s %s %v %d %s", r.Time, r.Status, r.Acked, len(r.Entries), r.Summary))
 	}
 	want := []string{
-		"11:59:50 warning 3 2 canteens, 2 weeks: context deadline exceeded",
-		"11:59:20 warning 0 ",
-		"11:57:10 critical 0 ",
-		"11:00:00 warning 2 canteen a, 2 weeks: 503 Service Unavailable; EOF",
-		"09:30:00 critical 3 3 photos: 3 different errors",
+		"11:59:50 warning false 3 2 canteens, 2 weeks: context deadline exceeded",
+		"11:59:20 warning false 0 ",
+		"11:57:10 critical false 0 ",
+		"11:00:00 warning false 2 canteen a, 2 weeks: 503 Service Unavailable; EOF",
+		"09:30:00 critical true 3 3 photos: 3 different errors",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -921,6 +922,75 @@ func TestAcknowledge(t *testing.T) {
 	if !p.view().Problems {
 		t.Error("ETH's menus fail, but Health is green")
 	}
+}
+
+// Menu pages without dishes can be acknowledged: neither they nor the warning each refresh logs of
+// them call for a look again, until one has dishes and is empty once more. One that wasn't on the
+// page still does.
+func TestAcknowledgeEmpty(t *testing.T) {
+	dir := t.TempDir()
+	mon, err := monitor.Open(filepath.Join(dir, "monitor.json"), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := menu.Open(filepath.Join(dir, "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.MarkUpdated("eth", time.Now())
+	store.MarkUpdated("food2050", time.Now())
+	mon.Logs = monitor.NewLogRing(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(mon.Logs)
+	p := &Page{Monitor: mon, Photos: &photos.Handler{Dir: dir, Lookup: store.PhotoURL}, Store: store, Catalog: &catalog.Catalog{},
+		Zone: time.UTC, StaleAfter: time.Hour, Log: slog.New(slog.DiscardHandler)}
+	refresh := func(empty ...string) {
+		run := monitor.Run{Start: time.Now()}
+		for _, page := range []string{"a/lunch", "b/dinner"} {
+			canteen, meal, _ := strings.Cut(page, "/")
+			result := monitor.PageOK
+			if slices.Contains(empty, page) {
+				result = monitor.PageEmpty
+				log.Warn(monitor.EmptyWarning, "canteen", canteen, "meal", meal)
+			}
+			run.Pages = append(run.Pages, monitor.Page{Canteen: canteen, Meal: meal, Result: result})
+		}
+		mon.RecordRun(run)
+		store.SetEmpty(empty)
+	}
+	ack := func(empty string) {
+		r := httptest.NewRequest(http.MethodPost, "/admin/ack", strings.NewReader(url.Values{
+			"target": {strconv.FormatInt(p.view().Unseen.Until, 10)}, "empty": {empty}}.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		p.ServeHTTP(w, r)
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("status %d", w.Code)
+		}
+	}
+	check := func(when string, problems bool, unseen, empty, known string) {
+		t.Helper()
+		v := p.view()
+		if v.Problems != problems || v.Unseen.Text != unseen || strings.Join(v.Empty, " ") != empty || strings.Join(v.KnownEmpty, " ") != known {
+			t.Errorf("%s: problems %v, not acknowledged %q, empty %q, known %q", when, v.Problems, v.Unseen.Text, v.Empty, v.KnownEmpty)
+		}
+	}
+	const one = "1 in the list of warnings and errors"
+	refresh("a/lunch")
+	check("empty", true, one, "a/lunch", "")
+	ack("a/lunch b/dinner nonsense")
+	check("acknowledged", false, "", "", "a/lunch")
+	refresh("a/lunch")
+	check("still empty", false, "", "", "a/lunch")
+	if v := p.view(); !v.Logs[0].Acked {
+		t.Errorf("the new warning isn't dimmed: %+v", v.Logs[0])
+	}
+	refresh("a/lunch", "b/dinner")
+	check("another one", true, one, "b/dinner", "a/lunch")
+	ack("b/dinner")
+	refresh()
+	check("menus again", false, "", "", "")
+	refresh("a/lunch")
+	check("empty once more", true, one, "a/lunch", "")
 }
 
 func TestPuzzleData(t *testing.T) {

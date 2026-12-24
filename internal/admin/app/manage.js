@@ -83,17 +83,18 @@ function manage(loadCharts) {
   return watch;
 }
 
-// acknowledge makes the button at the top of the overview work: the warnings and errors up to when
-// the page was made count as seen, so all is fine again unless something fails right now. note is the line at
-// the top that says when something went wrong.
+// acknowledge makes the buttons at the top of the overview and above the list of warnings and
+// errors work: those up to when the page was made count as seen, and the empty menu pages it names
+// as known, so all is fine again unless something fails right now. note is the line at the top that
+// says when something went wrong.
 function acknowledge(note) {
-  document.getElementById('live-status').addEventListener('click', async (e) => {
+  document.addEventListener('click', async (e) => {
     const button = e.target.closest('button[data-do="ack"]');
     if (!button || button.disabled) return;
     button.disabled = true;
     try {
-      const target = button.closest('[data-until]').dataset.until;
-      const response = await fetch('/admin/ack', { method: 'POST', body: new URLSearchParams({ target }), credentials: 'same-origin' });
+      const { until: target, empty } = document.querySelector('#live-status .attention').dataset;
+      const response = await fetch('/admin/ack', { method: 'POST', body: new URLSearchParams({ target, empty }), credentials: 'same-origin' });
       if (!response.ok) throw new Error(response.status);
       await update();
       note.textContent = '';

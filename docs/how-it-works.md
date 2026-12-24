@@ -8,8 +8,10 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
                                             └─ data/menus.json, data/photos/, data/monitor.json, data/logs/, data/sync/, data/archive/
 ```
 
-1. **Fetching.** On start, on every full hour and whenever a canteen opens for lunch or dinner,
-   the program asks both sources for the current week and the two following ones. ETH has a
+1. **Fetching.** On every full hour and whenever a canteen opens for lunch or dinner, the program
+   asks both sources for the current week and the two following ones. On start it does so only
+   if the saved menus of some canteen are older than an hour. The footer's "last updated" is the
+   time of the canteen that was last fetched the longest ago. ETH has a
    JSON API. FOOD2050 has no API, so the program reads the data its pages embed for the
    browser. If a source is down, the menus it delivered earlier stay.
 
@@ -114,8 +116,9 @@ every minute and has four parts:
 
 - **Overview**: what needs a look, or that all is fine; the headline numbers with what led up to them;
   the browsers per day and this week, the latest refreshes, and the requests of the last 24 hours.
-  *Acknowledge* marks the warnings and errors up to now as seen: the red mark goes away, unless
-  something fails right now or a new error comes.
+  *Acknowledge*, there and above the list under Server, marks the warnings and errors up to now as
+  seen: the red mark goes away, unless something fails right now or a new error comes. Menu pages
+  without dishes, as over the holidays, stay acknowledged until they have some again.
 - **Visitors**: the anonymous usage statistics. Browsers and requests for up to 90 days, the weekdays
   against their average, the settings and features in use (a click on one shows its history), the
   number of sync chains, and where in the site's script errors happened.

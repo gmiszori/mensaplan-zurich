@@ -17,7 +17,7 @@ const highlightsAfter = (page, version) => page.$$eval('#settings .change[data-v
   const n = (s) => s.split('.').map(Number);
   const after = (a, b) => n(a)[0] - n(b)[0] || n(a)[1] - n(b)[1] || n(a)[2] - n(b)[2];
   return changes.filter((c) => after(c.dataset.version, v) > 0)
-    .flatMap((c) => [...c.querySelectorAll('[data-kind="features"] > li[data-highlight]')].map((li) => (li.querySelector('[lang="en"]') || li).textContent));
+    .flatMap((c) => [...c.querySelectorAll('li[data-highlight]')].map((li) => (li.querySelector('[lang="en"]') || li).textContent));
 }, version);
 const listed = (page) => page.$$eval('#news .news-list > li', (items) => items.map((li) => (li.querySelector('[lang="en"]') || li).textContent));
 
@@ -72,6 +72,22 @@ inEachBrowser((t) => {
       await s.page.waitForFunction(() => document.getElementById('settings').open);
       assert.equal(await s.page.isVisible('#settings [data-page="changes"]'), true);
       assert.equal(await s.page.locator('#settings [data-page="changes"] .change').count(), releases.length);
+      // A card for each big release, the newest open; the small updates since are folded away in it.
+      const cards = s.page.locator('.release');
+      const bigs = releases.filter((v) => v.endsWith('.0'));
+      assert.equal(await cards.count(), bigs.length);
+      assert.deepEqual(await cards.evaluateAll((all) => all.map((c) => c.open)), bigs.map((_, i) => i === 0));
+      assert.deepEqual(await cards.evaluateAll((all) => all.map((c) => c.querySelector('.change').dataset.version)), bigs);
+      assert.match(await cards.last().locator('summary').first().innerText(), /^1\.0 · The first release\s+30 October 2026$/);
+      const updates = s.page.locator('.updates').first();
+      const small = await updates.locator('.change').evaluateAll((all) => all.map((c) => c.dataset.version));
+      assert.deepEqual(small, releases.filter((v) => !v.endsWith('.0') && v.startsWith(small[0].replace(/\d+$/, ''))).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })));
+      assert.equal(await updates.locator('.change').first().isVisible(), false);
+      await updates.locator('summary').click();
+      assert.equal(await updates.locator('.change').first().isVisible(), true);
+      assert.equal(await updates.locator('.change').first().innerText().then((text) => /20\d\d/.test(text)), false, 'a small update shows its date');
+      await cards.last().locator('summary').first().click();
+      assert.equal(await cards.last().locator('.change').isVisible(), true);
       // Back on the main page, its row names the release.
       await s.page.click('#settings [data-page="changes"] .sheet-back');
       assert.equal((await s.page.textContent('#settings [data-open-page="changes"] .nav-value')).trim(), '999.0.0');

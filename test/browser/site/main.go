@@ -18,6 +18,7 @@
 //	POST /__test/photo?day=YYYY-MM-DD    gives the dish of that day without a photo (the
 //	                                     third lunch dish of the first canteen) one, as when a
 //	                                     photo comes later; answers "photo <canteen> <day>"
+//	POST /__test/fetched?at=unix         the menus were last fetched then, without a change
 //	POST /__test/mode?delay=ms           answers everything after that long
 //	POST /__test/mode?down=1             drops every connection, as if offline
 //	POST /__test/mode?hang=1             answers nothing, as iPhones in flight mode do: their
@@ -120,6 +121,10 @@ func main() {
 	fill(store, cat, zone, source.URL)
 	store.MarkUpdated("eth", time.Now())
 	store.MarkUpdated("food2050", time.Now())
+	store.SetEmpty([]string{"uzh-seerose/dinner"}) // for the admin page
+	for _, c := range cat.Canteens {
+		store.MarkFetched(c.ID, time.Now())
+	}
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	photoHandler := &photos.Handler{
@@ -376,6 +381,12 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/__test/change":
 		c.change(w, r.URL.Query().Get("day"))
+		return
+	case "/__test/fetched":
+		at, _ := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+		for _, canteen := range c.catalog.Canteens {
+			c.store.MarkFetched(canteen.ID, time.Unix(at, 0))
+		}
 		return
 	case "/__test/photo":
 		c.photo(w, r.URL.Query().Get("day"))

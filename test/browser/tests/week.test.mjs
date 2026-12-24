@@ -86,8 +86,8 @@ inEachBrowser((t) => {
       // The last day's second dish: its day, with it open.
       const last = lines.at(-1);
       await page.locator('#week .week-day').last().locator('.week-dish').nth(1).click();
-      await waitFor(page, (day) => document.body.dataset.date === day && document.querySelector('details[open]'), last.day);
-      assert.equal(await page.locator('details[open] .name-text').first().innerText(), last.dishes[1]);
+      await waitFor(page, (day) => document.body.dataset.date === day && document.querySelector('.dish details[open]'), last.day);
+      assert.equal(await page.locator('.dish details[open] .name-text').first().innerText(), last.dishes[1]);
       await page.waitForFunction(() => !document.getElementById('week').open); // after its animation
       assert.deepEqual(s.errors, []);
     } finally {
@@ -120,6 +120,43 @@ inEachBrowser((t) => {
       await page.locator('#not-serving li:not([hidden]) .canteen-name').first().click();
       await loaded(page);
       assert.equal(await page.textContent('#week-title'), name);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // The sixth canteen serves only on the last day's weekday (last week it did, this time it doesn't).
+  test('the week leaves out the days the canteen never serves on, but not one it misses', async () => {
+    const s = await openSite(t, undefined, '10:00'); // lunch shown
+    try {
+      const { page } = s;
+      const last = s.days.at(-1);
+      await switchTo(page, last);
+      const line = page.locator('#not-serving li:not([hidden])');
+      assert.equal(await line.count(), 1);
+      await line.locator('.canteen-name').click();
+      await loaded(page);
+      const text = (date, options) => new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', ...options }).format(new Date(`${date}T12:00:00Z`));
+      const range = text(last, { weekday: 'short', day: 'numeric', month: 'long' });
+      for (const [meal, note] of [['lunch', 'No lunch'], ['dinner', 'No dinner']]) {
+        await page.click(`#week [data-week-meal="${meal}"]`);
+        await waitFor(page, (want) => document.querySelector('#week .week-range').innerText === want, range);
+        assert.deepEqual(await weekLines(page), [{ day: last, dishes: [], note, hours: '' }]);
+      }
+      await page.click('#close-week');
+      await page.waitForFunction(() => !document.getElementById('week').open);
+
+      // One that serves the meal on no day at all: said once, not for each day.
+      await page.evaluate(() => {
+        const card = document.querySelector('.canteen:not([hidden])');
+        card.dataset.id = 'never-open'; // on no other day's page
+        for (const dish of card.querySelectorAll('.dish')) dish.remove();
+      });
+      await page.locator('.canteen:not([hidden]) .canteen-name').first().click();
+      await page.waitForSelector('#week .week-none');
+      assert.equal(await page.locator('#week .week-day').count(), 0);
+      assert.equal(await page.locator('#week .week-days').innerText(), 'No lunch');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
