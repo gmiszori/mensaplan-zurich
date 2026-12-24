@@ -68,7 +68,7 @@ inEachBrowser((t) => {
         if (reload) await s.page.reload();
         await s.page.waitForFunction(() => document.documentElement.dataset.mode === 'informatiker' && !document.documentElement.classList.contains('loading'));
         assert.equal(await s.page.locator('.brand').innerText(), 'MENSAPLAN_ZUERICH');
-        assert.match(await s.page.locator('.site-footer').innerText(), /\(ZFV\)\. Update: \d{10}/);
+        assert.match(await s.page.locator('.site-footer').innerText(), /^Update: \d{10}/);
         assert.doesNotMatch(await s.page.locator('body').innerText(), /[äöüÄÖÜ]/);
         const names = await s.page.$$eval('.dish:not([hidden]) .name-text', (els) => els.filter((el) => el.offsetParent).map((el) => el.innerText));
         assert.ok(names.length > 0 && names.every((name) => !/\s/.test(name) && name.includes('_')), JSON.stringify(names));

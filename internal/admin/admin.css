@@ -25,7 +25,7 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 /* The top bar has the links to the page's parts; on narrow screens they are a row of their own
    under it. --pinned is how much of the screen's top it takes while the page scrolls. */
 :root { --pinned: 112px; }
-.site-header { flex-wrap: wrap; width: 100%; max-width: calc(1640px + 2 * var(--gutter)); margin: 0 auto; }
+.site-header { flex-wrap: wrap; width: 100%; }
 .tabs { display: flex; order: 1; width: 100%; padding: 3px; border-radius: var(--radius-pill); background: var(--pill-bg); }
 .tabs a {
   flex: 1; padding: 8px 4px; border-radius: var(--radius-pill); color: var(--text-sub); font-size: 0.85rem; font-weight: 600;
@@ -44,8 +44,9 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 }
 
 /* The page: panels, on wide screens in pairs. The width is set here, not by what is on the page:
-   otherwise a long line would widen it, as the body is a flex box. */
-.admin { width: 100%; max-width: calc(1640px + 2 * var(--gutter)); padding-top: 8px; padding-bottom: 48px; }
+   otherwise a long line would widen it, as the body is a flex box. The top bar and the footer
+   take the whole window. */
+.admin { width: 100%; max-width: calc(1640px + 2 * var(--gutter)); padding-top: 8px; }
 .js .part:not(.shown) { display: none; }
 .part { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; position: relative; scroll-margin-top: var(--pinned); }
 .part + .part { margin-top: 14px; }
@@ -63,7 +64,7 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .panel > p { margin-bottom: 10px; font-size: 0.8rem; }
 #live-photos > p { font-size: 0.85rem; margin-bottom: 8px; }
 .panel .empty { padding: 0; font-size: 0.9rem; text-align: left; }
-.page-meta { font-size: 0.8rem; color: var(--text-sub); margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); }
+.page-meta { width: 100%; padding-top: 24px; padding-bottom: 48px; font-size: 0.8rem; color: var(--text-sub); }
 .live-note { margin-bottom: 10px; font-size: 0.9rem; font-weight: 600; }
 .live-note:empty, .manage-status:empty { display: none; }
 .manage-status { font-size: 0.9rem; font-weight: 600; }

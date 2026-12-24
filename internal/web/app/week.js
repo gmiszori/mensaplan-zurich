@@ -173,7 +173,9 @@ function fillWeekDay(list, doc, day) {
 // days (see upcoming.js).
 async function goToDish(day, meal, canteen, dish) {
   const url = `/?day=${day}&meal=${meal}&dish=${dish}`;
-  if (day !== body.dataset.date || meal !== state.meal) await switchDay(url, true);
+  // Not if the visitor went elsewhere meanwhile, or the day didn't come: the address then stays
+  // that of the day shown.
+  if ((switching || day !== body.dataset.date || meal !== state.meal) && !await switchDay(url, true)) return;
   history.replaceState(history.state, '', `${url}#${canteen}`);
   showSharedDish();
 }

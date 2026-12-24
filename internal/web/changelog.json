@@ -1,5 +1,20 @@
 [
   {
+    "version": "2.0.4",
+    "date": "2026-12-24",
+    "features": [],
+    "fixes": [
+      { "en": "In the app on iPhones, the top bar goes all the way out again, instead of stopping behind the clock.", "de": "In der App auf dem iPhone verschwindet die obere Leiste wieder ganz, statt hinter der Uhr stehen zu bleiben." },
+      { "en": "The top bar no longer jumps back in when you star a canteen further down.", "de": "Die obere Leiste springt nicht mehr zurück ins Bild, wenn du weiter unten eine Mensa markierst." },
+      { "en": "When you swipe the settings or another window down, its content moves along with it, not faster.", "de": "Wenn du die Einstellungen oder ein anderes Fenster nach unten wischst, bewegt sich der Inhalt mit und nicht schneller." },
+      { "en": "A window no longer stays out of place when a second finger touches the screen while you swipe it down.", "de": "Ein Fenster bleibt nicht mehr verschoben stehen, wenn beim Herunterwischen ein zweiter Finger den Bildschirm berührt." },
+      { "en": "When you turn your phone with a page of the settings open, its buttons to go back and close stay on the screen.", "de": "Wenn du das Handy drehst, während eine Seite der Einstellungen offen ist, bleiben die Knöpfe zum Zurückgehen und Schliessen im Bild." },
+      { "en": "The button at the bottom and the address always name the day you see, also when you go back quickly or a day can't be loaded.", "de": "Der Knopf unten und die Adresse nennen immer den Tag, den du siehst, auch wenn du schnell zurückgehst oder ein Tag nicht geladen werden kann." },
+      { "en": "In Safari and in the app on iPhones, the black strips no longer come back with \"Expanded dishes\" on: the canteen's title goes on behind the clock.", "de": "In Safari und in der App auf dem iPhone kommen die schwarzen Streifen auch mit «Gerichte ausklappen» nicht mehr zurück: Der Titel der Mensa reicht bis hinter die Uhr." },
+      { "en": "The footer only says when the menus were last updated, as they come from more than two sources.", "de": "In der Fusszeile steht nur noch, wann die Menüs zuletzt aktualisiert wurden, denn sie kommen aus mehr als zwei Quellen." }
+    ]
+  },
+  {
     "version": "2.0.3",
     "date": "2026-12-23",
     "features": [],

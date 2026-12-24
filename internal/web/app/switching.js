@@ -26,6 +26,8 @@ let switching = null; // the switch under way, aborted by the next
 let fading = null; // the old menus' fade-out, which holds them invisible until the new fade in
 const versionOf = (doc) => new URL(doc.querySelector('script[src*="/static/app.js"]')?.src || '/', location.href).searchParams.get('v');
 
+// switchDay answers true once the day shows, and nothing if it doesn't come or a newer switch
+// took over.
 async function switchDay(href, push, failed = () => {}, keep = false) {
   const place = keep ? rememberPlace() : null;
   switching?.abort();
@@ -109,6 +111,7 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   fade.cancel();
   fading = null;
   fadeInMenus();
+  return true;
 }
 
 // The menus fade in where the placeholders were, without moving, so nothing jumps.
@@ -258,6 +261,11 @@ backToday.addEventListener('click', () => {
   if (link) pickDay(link);
 });
 
-// Back and forward go through the days switched to, the same way.
+// Back and forward go through the days switched to, the same way. The browser changes the address
+// before the day is there: if it doesn't come, the address is again that of the day shown.
 history.scrollRestoration = 'manual';
-window.addEventListener('popstate', () => switchDay(location.href, false));
+window.addEventListener('popstate', () => switchDay(location.href, false, () => {
+  nameShownDay();
+  if (new URLSearchParams(location.search).get('day') === body.dataset.date) return;
+  history.replaceState(null, '', `/?day=${body.dataset.date}&meal=${state.meal}`);
+}));

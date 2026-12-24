@@ -150,6 +150,63 @@ inEachBrowser((t) => {
     }
   });
 
+  test('the address and the day button name the day shown, also when a switch is cut short or fails', async () => {
+    const s = await openSite(t, undefined, '10:00');
+    try {
+      const { page, days } = s;
+      const state = () => page.evaluate(() => ({
+        shown: document.body.dataset.date,
+        address: new URLSearchParams(location.search).get('day'),
+        marked: new URL(document.querySelector('.cal [aria-current="page"]').href).searchParams.get('day'),
+        button: document.getElementById('when-day').textContent,
+        open: document.querySelectorAll('details[open]').length,
+      }));
+      const settled = () => page.waitForFunction(() => !document.documentElement.classList.contains('loading') && document.getElementById('canteens').getAnimations().length === 0, null, { timeout: 15000 });
+      await switchTo(page, days[1]);
+      await switchTo(page, days[2]);
+      const third = await state();
+
+      // Back, just after tapping a dish of another day in a canteen's week.
+      await page.locator('.canteen:not([hidden]) .canteen-name').first().click();
+      const weekLoaded = () => page.waitForFunction(() => !document.querySelector('#week .week-dishes.loading'));
+      await weekLoaded();
+      const inWeek = `#week .week-day[data-day="${days[0]}"] button.week-dish`;
+      if (!await page.locator(inWeek).count()) await page.click('#week [data-week-step="-1"]'); // the third day is in the week after
+      await weekLoaded();
+      await page.evaluate((day) => {
+        document.querySelector(`#week .week-day[data-day="${day}"] button.week-dish`).click();
+        history.back();
+      }, days[0]);
+      await page.waitForTimeout(100);
+      await settled();
+      const second = await state();
+      assert.deepEqual([second.shown, second.address, second.marked], [days[1], days[1], days[1]]);
+
+      // Two days picked, one after the other, that don't come: the day shown is named again.
+      await page.evaluate(() => {
+        window.fetch = (url, options) => new Promise((resolve, reject) => {
+          setTimeout(reject, 400, new Error('no connection'));
+          options?.signal?.addEventListener('abort', () => reject(new Error('cut short')));
+        });
+      });
+      await page.evaluate(([a, b]) => {
+        for (const day of [a, b]) document.querySelector(`.cal a[href^="/?day=${day}"]`).click();
+      }, [days[3], days[4]]);
+      await settled();
+      assert.deepEqual(await state(), second);
+
+      // Forward to a day that doesn't come.
+      await page.evaluate(() => history.forward());
+      await page.waitForTimeout(100);
+      await settled();
+      assert.deepEqual(await state(), second);
+      assert.notEqual(second.button, third.button);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('offline, a saved day comes from the saved copy at once, with the offline notice', async () => {
     const s = await openSite(t);
     try {

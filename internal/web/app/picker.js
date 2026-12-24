@@ -107,13 +107,25 @@ function pickDay(link) {
   });
 }
 
+// What the button and the calendar said of the day shown, from before another was picked.
+let shownName = null;
+// nameShownDay goes back to it, when the day picked last didn't come.
+function nameShownDay() {
+  const marked = document.querySelector('.cal [aria-current="page"]');
+  if (!shownName || !marked || dayOf(marked) === body.dataset.date) return;
+  document.getElementById('when-day').replaceChildren(...shownName.label);
+  marked.removeAttribute('aria-current');
+  shownName.link?.setAttribute('aria-current', 'page');
+}
+
 function openDay(link) {
   if (pickerOpen()) showPicker(false);
   // The button names the picked day at once, in both languages like the server's both()
   // (lang.go). Should the day not come, the button and the calendar go back.
   const whenDay = document.getElementById('when-day');
-  const label = [...whenDay.childNodes];
   const current = document.querySelector('.cal [aria-current="page"]');
+  // Else a day picked just before is still on its way, and they name that one.
+  if (!current || dayOf(current) === body.dataset.date) shownName = { label: [...whenDay.childNodes], link: current };
   const { shortEn: en, shortDe: de } = link.dataset;
   if (mode()) whenDay.replaceChildren(link.parentElement.dataset.date);
   else whenDay.replaceChildren(...(en === de ? [en] : [['en', en], ['de', de]].map(([lang, text]) =>
@@ -121,9 +133,7 @@ function openDay(link) {
   current?.removeAttribute('aria-current');
   link.setAttribute('aria-current', 'page');
   switchDay(link.href, true, () => {
-    whenDay.replaceChildren(...label);
-    link.removeAttribute('aria-current');
-    current?.setAttribute('aria-current', 'page');
+    nameShownDay();
     offerDay(link, false);
   });
 }
