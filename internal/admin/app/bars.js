@@ -172,10 +172,28 @@ const SPARKS = {
   page: { values: hours(p95), line: true },
   memory: { values: hours(highest('memory')), line: true },
 };
+// refreshSpark is the tile's chart of the last refreshes of everything: a bar as high as the
+// refresh took, in the colour of how it went.
+function refreshSpark({ runs, parts }) {
+  const last = runs.filter((run) => run.all).slice(-40);
+  const w = 160;
+  const h = 34;
+  const column = w / Math.max(last.length, 1);
+  const top = Math.max(1, ...last.map((run) => run.seconds));
+  const bars = last.map((run, i) => {
+    const bh = Math.max((run.seconds / top) * h, 2);
+    const p = local(run.at);
+    const x = `x="${(i * column).toFixed(2)}" width="${Math.max(column - 1.2, 0.5).toFixed(2)}"`;
+    // The whole column can be pointed at, for its title.
+    return `<g><title>${esc(`${dayText(p)} ${timeText(p)}: took ${run.took}, ${wrongIn(parts, run)}`)}</title><rect class="hit" ${x} height="${h}"/><rect class="run ${resultOf(run)}" ${x} y="${(h - bh).toFixed(1)}" height="${bh.toFixed(1)}"/></g>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">${bars}</svg>`;
+}
+
 function drawSparks(data) {
   for (const root of document.querySelectorAll('[data-spark]')) {
     if (root.dataset.spark === 'refreshes') {
-      root.innerHTML = `<span class="cells">${data.refreshes.runs.slice(-40).map((run) => `<i class="cell ${resultOf(run)}"></i>`).join('')}</span>`;
+      root.innerHTML = refreshSpark(data.refreshes);
       continue;
     }
     const kind = SPARKS[root.dataset.spark];

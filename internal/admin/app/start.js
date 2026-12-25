@@ -1,12 +1,13 @@
 document.addEventListener('DOMContentLoaded', () => {
+  LIVE.push(...[...document.querySelectorAll('.feature-now')].map((el) => `#${el.id}`));
   for (const selector of LIVE) written.set(selector, document.querySelector(selector).innerHTML);
   const loaded = performance.getEntriesByType('navigation')[0]?.responseStart;
   setClock(document, loaded ? performance.timeOrigin + loaded : Date.now());
   runClock();
+  showSaved();
   showParts();
   const drawRefreshes = showRefreshes();
   const timelines = [...document.querySelectorAll('[data-timeline]')].map((el) => new Timeline(el));
-  pickFeature(timelines.find((t) => t.root.dataset.source === 'features'));
   const drawOverview = showOverview();
   const note = document.querySelector('.live-note');
   acknowledge(note);
@@ -16,8 +17,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!response.ok) throw new Error(response.status);
     const data = await response.json();
     for (const t of timelines) {
-      t.raw = data[t.root.dataset.source || t.root.dataset.timeline];
-      t.setData(t.pick ? t.pick(t.raw) : t.raw);
+      t.setData(data[t.root.dataset.source || t.root.dataset.timeline]);
     }
     drawOverview(data);
     drawRefreshes(data);

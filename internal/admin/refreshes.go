@@ -21,11 +21,15 @@ type refreshPart struct {
 }
 
 type refreshRun struct {
-	At     int64  `json:"at"` // Unix seconds
-	Took   string `json:"took"`
-	Failed bool   `json:"failed"`           // a source or menu page failed
-	Manual bool   `json:"manual,omitempty"` // started on this page
-	Photo  bool   `json:"photo,omitempty"`  // started for a deleted photo
+	At   int64  `json:"at"` // Unix seconds
+	Took string `json:"took"`
+	// Seconds is Took as a number, and All says that everything was fetched: the bars in the tile
+	// of the last refresh.
+	Seconds float64 `json:"seconds"`
+	All     bool    `json:"all,omitempty"`
+	Failed  bool    `json:"failed"`           // a source or menu page failed
+	Manual  bool    `json:"manual,omitempty"` // started on this page
+	Photo   bool    `json:"photo,omitempty"`  // started for a deleted photo
 	// Results has a character for each part: partOK, partWarn, partFailed or partNone.
 	Results string         `json:"results"`
 	Texts   map[int]string `json:"texts,omitempty"` // by part: more about its result
@@ -56,7 +60,7 @@ func (p *Page) refreshes(snap monitor.Snapshot) refreshData {
 		}
 	}
 	for _, r := range snap.Runs {
-		run := refreshRun{At: r.Start.Unix(), Took: duration(r.Took), Failed: r.Failed(), Manual: r.Manual, Photo: r.Photo, Error: r.Food2050,
+		run := refreshRun{At: r.Start.Unix(), Took: duration(r.Took), Seconds: round1(r.Took.Seconds()), All: len(r.Only) == 0, Failed: r.Failed(), Manual: r.Manual, Photo: r.Photo, Error: r.Food2050,
 			Read: r.DetailsFetched, Cached: r.DetailsCached, DetailFailed: r.DetailsFailed, Texts: map[int]string{}}
 		results := make([]byte, len(d.Parts))
 		for i := range results {

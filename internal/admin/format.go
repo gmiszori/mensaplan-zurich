@@ -96,6 +96,25 @@ func mib(v float64) string {
 	return strconv.FormatFloat(v/(1<<20), 'f', 0, 64) + " MiB"
 }
 
+// bytesText writes a size short: "640 KiB", "16 MiB", "2.4 GiB".
+func bytesText(n int64) string {
+	switch {
+	case n < 1<<20:
+		return strconv.FormatInt((n+1<<9)>>10, 10) + " KiB"
+	case n < 1<<30:
+		return mib(float64(n))
+	}
+	return strconv.FormatFloat(float64(n)/(1<<30), 'f', 1, 64) + " GiB"
+}
+
+// counted writes how many of something there are: "1 day", "16 days".
+func counted(n int, what string) string {
+	if n == 1 {
+		return "1 " + what
+	}
+	return count(n) + " " + what + "s"
+}
+
 // duration writes a duration short: "45 s", "12 min", "3 h 5 min", "2 d 4 h".
 func duration(d time.Duration) string {
 	switch {
