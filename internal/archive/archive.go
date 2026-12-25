@@ -1,5 +1,6 @@
 // Package archive keeps the menus of past days on the server, after the store forgets them
-// (menu.Store.Prune). Nothing serves them: the site only shows today and the days ahead.
+// (menu.Store.Prune). The site only shows today and the days ahead; past days are read only on
+// the admin page.
 //
 // Each day is one gzipped JSON file, data/archive/YYYY-MM-DD.json.gz, with every canteen's
 // menus of that day (about 15 KB, some 5 MB a year). Nothing is ever deleted: the archive is
@@ -105,6 +106,24 @@ func (a *Archive) note(date string, canteens map[string]menu.Day) {
 			}
 		}
 	}
+}
+
+// Days lists the archived days, oldest first.
+func (a *Archive) Days() ([]string, error) {
+	files, err := a.files()
+	days := make([]string, len(files))
+	for i, f := range files {
+		days[i] = strings.TrimSuffix(f.name, ".json.gz")
+	}
+	return days, err
+}
+
+// Day reads the menus of an archived day (YYYY-MM-DD), by canteen.
+func (a *Archive) Day(date string) (map[string]menu.Day, error) {
+	if !fileName.MatchString(date + ".json.gz") {
+		return nil, os.ErrNotExist
+	}
+	return a.read(date)
 }
 
 // read loads one archived day.

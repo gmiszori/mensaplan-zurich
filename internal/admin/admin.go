@@ -18,9 +18,11 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/monitor"
@@ -38,7 +40,8 @@ var adminJS = script.Join(files, "app", []string{
 	"kinds",    // the kinds of timeline: minutes, days, a day's clock
 	"timeline", // a timeline and its charts, drawn and zoomed
 	"bars",     // the charts of the overview and by weekday, the tiles' small ones
-	"parts",    // the parts of the page, one shown at a time; the features
+	"parts",    // the parts of the page, one shown at a time
+	"saved",    // the saved menus: a day's, and the search through all of them
 	"history",  // the refreshes, as rows of blocks
 	"live",     // the page keeps itself up to date
 	"manage",   // the buttons
@@ -47,8 +50,8 @@ var adminJS = script.Join(files, "app", []string{
 
 var page = template.Must(template.ParseFS(files, "admin.html"))
 
-// Page serves the admin page (/admin), the data for its charts (/admin/data.json), and its CSS
-// and JS.
+// Page serves the admin page (/admin), the data for its charts (/admin/data.json), the saved
+// menus (/admin/saved.json), and its CSS and JS.
 type Page struct {
 	Monitor *monitor.Monitor
 	Photos  *photos.Handler
@@ -63,7 +66,8 @@ type Page struct {
 	// Access checks the Cloudflare Access token. Nil means no check: only for local
 	// development (ADMIN_DEV=1, see main.go).
 	Access  *Access
-	Fetcher Fetcher // optional: without it, there are no buttons for the menus
+	Fetcher Fetcher          // optional: without it, there are no buttons for the menus
+	Archive *archive.Archive // optional: the menus of past days, for the part "Data"
 	// CodeLine, if set, is the code at a place in the site's script (web.CodeLine), shown
 	// beside the errors the usage reports tell of.
 	CodeLine func(place string) string
@@ -72,6 +76,7 @@ type Page struct {
 	retrying atomic.Int32 // photos being downloaded again (retryPhotos)
 	fetches  limiter
 	refused  refusals
+	finding  sync.Mutex // held by the search running (find)
 }
 
 func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -106,6 +111,8 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/admin/data.json":
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(p.data())
+	case "/admin/saved.json":
+		p.saved(w, r)
 	case "/admin/manage.json":
 		p.progress(w)
 	case "/admin/admin.css":
@@ -134,6 +141,8 @@ type view struct {
 	Days          []dayRow
 	Photos        photoView
 	Usage         usageView
+	Stored        []storedRow
+	Canteens      []catalog.Canteen // to choose from in the saved menus
 	Logs          []logRow
 	CanFetch      bool     // there is a Fetcher
 	Targets       []target // what the buttons under Menus can fetch
@@ -211,6 +220,7 @@ func (p *Page) view() view {
 	v.Days = p.days(snap, now)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
+	v.Stored, v.Canteens = p.stored(snap, now), p.Catalog.Canteens
 	v.Tiles = p.tiles(snap, now, len(v.Failing), v.Usage)
 	v.Puzzle = slices.ContainsFunc(snap.Minutes, func(m monitor.Minute) bool { return m.Puzzle > 0 })
 	for _, d := range snap.Days {

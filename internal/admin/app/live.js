@@ -1,7 +1,7 @@
 // The parts of the page that show what the server knows; the rest never changes, or is drawn from
 // the charts' data.
 const MANAGE = ['#live-fetch', '#live-photos'];
-const LIVE = ['.tabs a[href="#overview"]', '.tabs a[href="#menus"]', '#live-status', '#live-logs', '#live-days', '#live-shares', '#live-errors', '.page-meta', ...MANAGE];
+const LIVE = ['.tabs a[href="#overview"]', '.tabs a[href="#menus"]', '#live-status', '#live-logs', '#live-days', '#live-features-note', '#live-stored', '#live-errors', '.page-meta', ...MANAGE];
 const written = new Map(); // by part: its HTML as the server wrote it, without what was opened or marked since
 const answered = new Map(); // by part: the number of the latest update shown in it
 let updates = 0;

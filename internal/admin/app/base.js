@@ -2,8 +2,9 @@
 // again and replaces the parts that changed (see LIVE), and the charts' data, /admin/data.json.
 //
 // The charts are on timelines, such as the server's load minute by minute over the last 7
-// days, and some totals day by day over the last 90. The charts of a timeline share its window: zooming or scrolling one moves them all, and pointing at one shows the values
-// at that time in all of them.
+// days, and some totals day by day over the last 90. The charts of a timeline share its window:
+// zooming or scrolling one moves them all, and pointing at one shows the values at that time in
+// all of them.
 //
 // Zoom: the range buttons, the zoom buttons, pinching (touch screen or trackpad), Ctrl or ⌘
 // with the mouse wheel, double-click (with Shift: out), or + and − on a focused chart.
@@ -34,7 +35,7 @@ const ms = (v) => (v >= 1000 ? `${+(v / 1000).toFixed(2)} s` : `${+v.toFixed(1)}
 const mib = (v) => `${Math.round(v)} MiB`;
 // bytes writes a size short: "640 KiB", "16 MiB", "2.4 GiB".
 const bytes = (v) => (v < 2 ** 20 ? `${Math.round(v / 2 ** 10)} KiB` : v < 2 ** 30 ? mib(v / 2 ** 20) : `${(v / 2 ** 30).toFixed(1)} GiB`);
-const pct = (v) => `${v < 10 ? +v.toFixed(1) : Math.round(v)}%`;
+const pct = (v) => `${v < 1 ? +v.toFixed(3) : v < 10 ? +v.toFixed(1) : Math.round(v)}%`;
 
 // niceMax returns a round number at least as large as every value and floor: 1, 2, 2.5 or 5
 // times a power of ten.

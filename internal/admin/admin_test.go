@@ -183,7 +183,7 @@ func TestPage(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	for _, want := range []string{"Version 1.2.3", "/static/app.css?v=abc123", "503 &lt;Service Unavailable&gt;",
-		"<strong>ETH is stale</strong>: last refresh never", "<strong>Failing</strong> Mensa Irchel: ", `data-chart="cpu"`, ": 0 reports), and", "<span>vegan <b>0%</b></span>", `data-chart="browsers"`,
+		"<strong>ETH is stale</strong>: last refresh never", "<strong>Failing</strong> Mensa Irchel: ", `data-chart="cpu"`, ": 0 reports), and", `id="now-diet" title="all: 0%, 0`, `data-chart="browsers"`,
 		`href="#overview">Overview<span class="dot critical"`, `href="#menus">Menus<span class="dot critical"`, "Needs a look"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -211,7 +211,7 @@ func TestPage(t *testing.T) {
 	if w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Header().Get("X-Robots-Tag"), "noindex") {
 		t.Errorf("headers %v", w.Header())
 	}
-	for path, kind := range map[string]string{"/admin/admin.css": "text/css", "/admin/admin.js": "text/javascript", "/admin/data.json": "application/json"} {
+	for path, kind := range map[string]string{"/admin/saved.json": "application/json", "/admin/admin.css": "text/css", "/admin/admin.js": "text/javascript", "/admin/data.json": "application/json"} {
 		w := httptest.NewRecorder()
 		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) {
@@ -284,7 +284,7 @@ func TestPage(t *testing.T) {
 
 	// With Access configured, a request without a valid token gets nothing.
 	p.Access = &Access{TeamDomain: "https://team.cloudflareaccess.com", AUD: "aud", now: time.Now}
-	for _, path := range []string{"/admin", "/admin/admin.css", "/admin/data.json"} {
+	for _, path := range []string{"/admin", "/admin/admin.css", "/admin/data.json", "/admin/saved.json", "/admin/saved.json?find="} {
 		w := httptest.NewRecorder()
 		p.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
 		if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "Irchel") {
@@ -329,7 +329,7 @@ func TestRefreshes(t *testing.T) {
 	} {
 		c.run.Start, c.run.Took = start, 90*time.Second
 		got := p.refreshes(monitor.Snapshot{Runs: []monitor.Run{c.run}}).Runs[0]
-		if got.Results != c.results || !maps.Equal(got.Texts, c.texts) || got.Failed != c.failed || got.At != start.Unix() || got.Took != "1 min" || got.Manual != c.run.Manual || got.Error != c.run.Food2050 {
+		if got.Results != c.results || !maps.Equal(got.Texts, c.texts) || got.Failed != c.failed || got.At != start.Unix() || got.Took != "1 min" || got.Seconds != 90 || got.All != (len(c.run.Only) == 0) || got.Manual != c.run.Manual || got.Error != c.run.Food2050 {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
@@ -372,7 +372,7 @@ func TestUsageChange(t *testing.T) {
 	if v.Yesterday != 112 || v.YesterdayChange != (change{"−20%", "down"}) || v.Date != "Sun 13.12." {
 		t.Errorf("yesterday, %s: %d reports, change %+v", v.Date, v.Yesterday, v.YesterdayChange)
 	}
-	if row := row(v, "diet"); row.Kind != "choice" || row.Percent != "" || row.Title != "all: 0%, 0 (±0 pts)\nvegetarian: 0%, 0 (±0 pts)\nvegan: 25%, 28 (+5 pts)" ||
+	if row := row(v, "diet"); row.Kind != "choice" || row.Top != "vegan" || row.Percent != "25%" || row.Change != "+5" || row.Title != "all: 0%, 0 (±0 pts)\nvegetarian: 0%, 0 (±0 pts)\nvegan: 25%, 28 (+5 pts)" ||
 		row.Values[2] != (featureValue{"vegan", 28, "25%", "+5 pts"}) {
 		t.Errorf("diet: %+v", row)
 	}
@@ -434,16 +434,15 @@ func TestFeature(t *testing.T) {
 	for _, c := range []struct {
 		field, kind, percent, change string
 		flat                         bool
-		parts                        int // of the bar
 	}{
-		{"app", "yes", "25%", "−5", false, 1},
-		{"stars", "amount", "40%", "±0", true, 2},
-		{"budget", "yes", "0%", "±0", true, 0},
-		{"near", "yes", "100%", "±0", true, 1},
-		{"informatiker", "yes", "<1%", "+1", false, 1},
+		{"app", "yes", "25%", "−5", false},
+		{"stars", "amount", "40%", "±0", true},
+		{"budget", "yes", "0%", "±0", true},
+		{"near", "yes", "100%", "±0", true},
+		{"informatiker", "yes", "<1%", "+1", false},
 	} {
 		got := feature(usageField{c.field, "Label"}, yesterday, before)
-		if got.Kind != c.kind || got.Percent != c.percent || got.Change != c.change || got.Flat != c.flat || strings.Count(string(got.Bar), `<rect class="p`) != c.parts {
+		if got.Kind != c.kind || got.Percent != c.percent || got.Change != c.change || got.Flat != c.flat || got.Top != "" {
 			t.Errorf("%s: %+v", c.field, got)
 		}
 	}
@@ -1024,7 +1023,7 @@ func TestSyncData(t *testing.T) {
 	if s.Chains[last] == nil || *s.Chains[last] != 7 || *s.Opened[last] != 2 || *s.Created[last] != 1 || s.Chains[last-1] != nil {
 		t.Errorf("sync in the chart data: %v %v %v", s.Chains[last-1:], s.Opened[last-1:], s.Created[last-1:])
 	}
-	if rows := p.days(m.Snapshot(), time.Now()); len(rows) == 0 || rows[0].SyncOpened != 2 {
+	if rows := p.days(m.Snapshot(), time.Now().UTC()); len(rows) == 0 || rows[0].SyncOpened != 2 {
 		t.Errorf("daily table: %+v", rows)
 	}
 }

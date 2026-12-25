@@ -10,7 +10,7 @@ const info = (page) => page.textContent(`${load} .tl-info`);
 // refresh the second one failed (see recordRuns in ../site/main.go).
 const menuPages = food2050Canteens.flatMap((canteen) => canteen.food2050.map(({ meal }) => ({ canteen: canteen.name, meal })));
 const failing = menuPages[1].canteen;
-const PARTS = ['overview', 'visitors', 'menus', 'server'];
+const PARTS = ['overview', 'visitors', 'features', 'menus', 'data', 'server'];
 // go opens a part or section of the page, once the charts are drawn.
 const go = async (page, url, hash = '') => {
   await page.goto(`${url}/admin${hash}`);
@@ -37,7 +37,7 @@ inEachBrowser((t) => {
         }
         // Back leads to the part before.
         await s.page.goBack();
-        await s.page.waitForFunction(() => document.getElementById('menus').checkVisibility());
+        await s.page.waitForFunction(() => document.getElementById('data').checkVisibility());
         // A link to a section opens its part, and stops below the top bar.
         await s.page.click('.tabs a[href="#overview"]');
         for (const [link, part] of [['h-refresh', 'menus'], ['h-load', 'server']]) {
@@ -78,8 +78,8 @@ inEachBrowser((t) => {
       const drawn = async (charts) => {
         for (const chart of charts) assert.equal(await s.page.locator(`${chart} .plot svg`).count(), 1, `${chart} isn't drawn`);
       };
-      await s.page.waitForSelector('[data-chart="feature"] .plot svg');
-      await drawn(['[data-chart="browsers"]', '[data-chart="usageRequests"]', '[data-chart="firstOpen"]', '[data-chart="feature"]', '#weekdays']);
+      await s.page.waitForSelector('[data-chart="browsers"] .plot svg');
+      await drawn(['[data-chart="browsers"]', '[data-chart="usageRequests"]', '[data-chart="firstOpen"]', '#weekdays']);
       await s.page.click('.tabs a[href="#overview"]');
       await s.page.waitForSelector('#requests24 .plot svg');
       await drawn(['#days30', '#this-week', '#requests24']);
@@ -127,50 +127,250 @@ inEachBrowser((t) => {
     }
   });
 
-  test('a feature shows its share, and its values per day in the chart', async () => {
+  test('every feature has its share and its chart, and pointing at a day shows it in all of them', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        await go(s.page, t.site.url, '#features');
+        await s.page.waitForSelector('#features [data-field="errors"] .plot svg');
+        const charts = s.page.locator('#features [data-chart="feature"]');
+        const n = await charts.count();
+        assert.ok(n >= 26, `${n} features`);
+        assert.equal(await s.page.locator('#features .plot svg').count(), n);
+        const ids = await s.page.$$eval('#features clipPath', (all) => all.map((el) => el.id));
+        assert.equal(new Set(ids).size, n, 'charts share a clip path');
+        const feature = (field) => s.page.locator(`#features [data-field="${field}"]`);
+        // Yesterday's reports of the test site say nothing but their number.
+        assert.equal(await feature('app').locator('.feature-now').textContent(), '0% ±0');
+        // The test site's one report today was in English: all of today's bar.
+        const legend = (field) => feature(field).locator('.legend li').evaluateAll((items) => items.map((li) => li.textContent).join(' | '));
+        assert.equal(await legend('lang'), 'en100% · 1 | de0% · 0');
+        assert.equal((await legend('stars')).split(' | ').length, 6);
+        // Each value of an amount has a colour of its own.
+        const colours = await feature('stars').locator('.legend rect').evaluateAll((all) => all.map((el) => getComputedStyle(el).fill));
+        assert.equal(new Set(colours).size, 6, colours.join());
+        if (device === DESKTOP) {
+          const box = await feature('lang').locator('.plot').boundingBox();
+          await s.page.mouse.move(box.x + box.width / 2, box.y + 50);
+          await s.page.waitForFunction(() => !document.querySelector('#features [data-field="lang"] .readout').textContent.startsWith('latest'));
+          const when = await s.page.$$eval('#features .readout .when', (all) => all.map((el) => el.textContent));
+          assert.equal(when.length, n);
+          assert.equal(new Set(when).size, 1, 'the charts show different days');
+        }
+        await s.page.click('#features button[data-span="14"]');
+        await s.page.waitForFunction(() => document.querySelector('#features button[data-span="14"]').getAttribute('aria-pressed') === 'true');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('pointing at a chart moves no other', async () => {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }, { width: 1440, height: 900 }]) {
+      const s = await launch(t, { viewport });
+      try {
+        // Page loads only on some of the minutes, and none lately: some readouts are empty at first.
+        await s.page.context().route('**/admin/data.json', async (route) => {
+          const response = await route.fetch();
+          const data = await response.json();
+          data.minutes.page = data.minutes.page.map(() => null);
+          data.minutes.requests = data.minutes.requests.map((_, i) => (i % 700 < 60 ? 1000 : i % 3));
+          await route.fulfill({ response, json: data });
+        });
+        await go(s.page, t.site.url);
+        for (const part of ['overview', 'visitors', 'features', 'server']) {
+          await s.page.click(`.tabs a[href="#${part}"]`);
+          await s.page.waitForFunction((id) => [...document.querySelectorAll(`#${id} .plot`)].every((el) => el.querySelector('svg')), part);
+          const moved = await s.page.evaluate(async (id) => {
+            const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await frames();
+            const plots = [...document.querySelectorAll(`#${id} .plot`)];
+            const tops = () => plots.map((el) => Math.round(el.getBoundingClientRect().top + scrollY));
+            const before = tops().join();
+            const out = new Set();
+            for (const [i, el] of plots.entries()) {
+              if (id === 'features' && i % 9) continue; // all of them show the day pointed at in one
+              const box = el.getBoundingClientRect();
+              for (let k = 0; k <= 4; k++) {
+                el.dispatchEvent(new PointerEvent('pointermove', { clientX: box.left + 48 + (k / 4) * (box.width - 56), clientY: box.top + 40, pointerType: 'mouse' }));
+                await frames();
+                if (tops().join() !== before) out.add(el.getAttribute('aria-label'));
+              }
+              el.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }));
+              await frames();
+            }
+            return [...out];
+          }, part);
+          assert.deepEqual(moved, [], `${part}, ${viewport.width}px wide`);
+        }
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test("small loads show in the CPU's chart, and the last refresh's bars are as high as they took", async () => {
     const s = await launch(t, DESKTOP);
     try {
-      await go(s.page, t.site.url, '#visitors');
-      await s.page.waitForSelector('[data-chart="feature"] .plot svg');
-      const title = () => s.page.textContent('[data-chart="feature"] .chart-title');
-      const feature = (field) => s.page.locator(`.feature[data-field="${field}"]`);
-      const pressedFeatures = () => s.page.$$eval('.feature[aria-pressed="true"]', (all) => all.map((b) => b.dataset.field));
-      assert.deepEqual(await pressedFeatures(), ['app']);
-      assert.equal(await title(), 'Opened from the home screen');
-      // Yesterday's reports of the test site say nothing but their number.
-      assert.equal(await feature('app').locator('.feature-share').textContent(), '0%');
-      await feature('lang').click();
-      assert.equal(await title(), 'Language');
-      assert.deepEqual(await pressedFeatures(), ['lang']);
-      // The test site's one report today was in English: all of today's bar.
-      await s.page.waitForFunction(() => document.querySelector('[data-chart="feature"] .readout').textContent.endsWith('1 report'));
-      const legend = () => s.page.$$eval('[data-chart="feature"] .legend li', (items) => items.map((li) => li.textContent).join(' | '));
-      await s.page.waitForFunction(() => document.querySelector('[data-chart="feature"] .legend li')?.textContent.startsWith('en'));
-      assert.equal(await legend(), 'en100% · 1 | de0% · 0');
-      await feature('stars').focus();
-      await s.page.keyboard.press('Enter');
-      assert.equal(await title(), 'Starred dishes');
-      await s.page.waitForFunction(() => document.querySelectorAll('[data-chart="feature"] .legend li').length === 6);
+      // Half a percent at most, and refreshes of 10, 20 and 40 seconds, one of a single canteen.
+      await s.page.context().route('**/admin/data.json', async (route) => {
+        const response = await route.fetch();
+        const data = await response.json();
+        data.minutes.cpu = data.minutes.cpu.map((_, i) => (i % 50 ? 0.02 : 0.1));
+        const { runs } = data.refreshes;
+        data.refreshes.runs = runs.slice(0, 4).map((run, i) => ({ ...run, seconds: [10, 20, 1, 40][i], all: i !== 2 }));
+        await route.fulfill({ response, json: data });
+      });
+      await go(s.page, t.site.url);
+      const bars = await s.page.$$eval('[data-spark="refreshes"] .run', (all) => all.map((el) => Number(el.getAttribute('height'))));
+      assert.equal(bars.length, 3, 'a refresh of one canteen is among them');
+      assert.ok(Math.abs(bars[1] / bars[0] - 2) < 0.05 && Math.abs(bars[2] / bars[0] - 4) < 0.05, bars.join());
+      await s.page.click('.tabs a[href="#server"]');
+      await s.page.waitForSelector('[data-chart="cpu"] .plot svg');
+      const labels = await s.page.$$eval('[data-chart="cpu"] .plot text', (all) => all.map((el) => el.textContent).filter((text) => text.endsWith('%')));
+      assert.deepEqual(labels, ['0%', '0.025%', '0.05%']);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
     }
   });
 
-  test('on a phone, a feature far down brings its chart into view', async () => {
-    const s = await launch(t, PHONE);
+  test('pointing at a refresh shows it, and a click keeps it shown until the next', async () => {
+    const s = await launch(t, DESKTOP);
     try {
-      await go(s.page, t.site.url, '#visitors');
-      await s.page.locator('.feature[data-field="errors"]').scrollIntoViewIfNeeded();
-      await s.page.locator('.feature[data-field="errors"]').tap();
-      await s.page.waitForFunction(() => {
-        const chart = document.querySelector('.shares-chart').getBoundingClientRect();
-        return chart.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && chart.top < innerHeight / 2;
-      });
-      assert.equal(await s.page.textContent('[data-chart="feature"] .chart-title'), 'Script errors');
+      await go(s.page, t.site.url, '#menus');
+      const heading = () => s.page.textContent('#refresh-detail h3');
+      const marked = (name) => s.page.$$eval(`#menus .cell.${name}`, (all) => [...new Set(all.map((c) => c.dataset.at))]);
+      const tip = s.page.locator('.cell-tip');
+      const latest = await heading();
+      const eth = s.page.locator('[data-history="eth"] .cell');
+      const failed = eth.locator('xpath=self::*[contains(@class, "critical")]').last(); // the refresh before the latest
+      const at = await failed.getAttribute('data-at');
+      const y = await s.page.evaluate(() => scrollY);
+
+      // Pointed at: in every row with dashes, its result beside it, and its details below.
+      await failed.hover();
+      assert.deepEqual(await marked('pointed'), [at]);
+      assert.deepEqual(await marked('on'), []);
+      assert.equal(await s.page.locator('#live-fetch .cell.pointed').first().evaluate((c) => getComputedStyle(c).outlineStyle), 'dashed');
+      assert.match(await tip.textContent(), /took 30 s.*ETH \(all canteens\) failed: eth: english menus/);
+      const box = await tip.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= DESKTOP.viewport.width && box.y >= 0, JSON.stringify(box));
+      const shownNow = await heading();
+      assert.notEqual(shownNow, latest);
+      await s.page.locator('#h-fetch').hover();
+      assert.equal(await tip.isVisible(), false);
+      assert.deepEqual(await marked('pointed'), []);
+      assert.equal(await heading(), latest);
+
+      // Clicked: kept, without the page moving, also in another part; others can still be pointed at.
+      await failed.click();
+      assert.equal(await s.page.evaluate(() => scrollY), y);
+      await s.page.click('.tabs a[href="#server"]');
+      await s.page.click('.tabs a[href="#menus"]');
+      await s.page.locator('#h-fetch').hover();
+      assert.deepEqual(await marked('on'), [at]);
+      assert.match(await heading(), /kept shown$/);
+      const other = eth.last();
+      await other.hover();
+      assert.deepEqual(await marked('pointed'), [await other.getAttribute('data-at')]);
+      assert.deepEqual(await marked('on'), [at]);
+      assert.match(await heading(), /latest/);
+      await s.page.locator('#h-fetch').hover();
+      assert.match(await heading(), /kept shown$/);
+      // Clicked again: back to the latest.
+      await failed.click();
+      await s.page.locator('#h-fetch').hover();
+      assert.equal(await heading(), latest);
+
+      // On the overview too: there it names what went wrong anywhere, and leads to the details.
+      await s.page.click('.tabs a[href="#overview"]');
+      await s.page.locator(`#latest-refreshes .cell[data-at="${at}"]`).hover();
+      assert.match(await tip.textContent(), /ETH \(all canteens\) failed/);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
+    }
+  });
+
+  test('on a phone, a tap in a source\'s row leads to the details of the refresh', async () => {
+    const s = await launch(t, PHONE);
+    try {
+      await go(s.page, t.site.url, '#menus');
+      const cell = s.page.locator('[data-history="eth"] .cell').last();
+      const at = await cell.getAttribute('data-at');
+      await cell.tap();
+      await s.page.waitForFunction(() => location.hash === '#h-refresh');
+      assert.equal(await s.page.locator('#refresh-days .cell[aria-pressed="true"]').getAttribute('data-at'), at);
+      assert.equal(await s.page.locator('.cell-tip').isVisible(), false);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the saved menus can be read by day, and searched', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        const asked = [];
+        s.page.on('request', (request) => { if (request.url().includes('/admin/saved.json')) asked.push(new URL(request.url()).search); });
+        await go(s.page, t.site.url);
+        assert.deepEqual(asked, [], 'fetched before they are looked at');
+        await s.page.click('.tabs a[href="#data"]');
+        const note = (text) => s.page.waitForFunction((want) => document.querySelector('.saved-note').textContent.includes(want), text);
+        // Today: four canteens with three dishes for lunch and two for dinner.
+        await note('20 dishes in 4 canteens, from the menus the site shows');
+        const day = () => s.page.inputValue('#saved input[type="date"]');
+        const today = await day();
+        await s.page.locator('.saved-list summary').nth(1).click();
+        const facts = await s.page.locator('.saved-list details[open] dl').textContent();
+        assert.match(facts, /WithWith a side of test data.*Allergensgluten.*Prices7\.50 students, 9\.00 staff, 11\.50 others.*energy 130\.4 kcal/);
+        // One canteen of them, without asking again.
+        const before = asked.length;
+        await s.page.selectOption('.saved-canteen', { index: 1 });
+        await note('5 dishes in 1 canteen,');
+        assert.equal(asked.length, before);
+        await s.page.selectOption('.saved-canteen', '');
+        // Back to the first day saved, which only the archive has.
+        const back = s.page.locator('[data-day-step="-1"]');
+        for (let i = 0; i < 20 && await back.isEnabled(); i++) {
+          const from = await day();
+          await back.click();
+          await s.page.waitForFunction((d) => document.querySelector('#saved input[type="date"]').value !== d && !document.querySelector('#saved.loading'), from);
+        }
+        await note('from the archive');
+        assert.ok(await day() < today);
+        assert.equal(await back.isDisabled(), true);
+
+        // Every dish ever saved: the one of last week, and the days it was served.
+        await s.page.click('[data-list="dishes"]');
+        await note('different dishes');
+        await s.page.fill('.saved-find', 'WEEK last');
+        await note('1 different dish,');
+        assert.equal(await s.page.locator('.saved-dishes > li').count(), 1);
+        assert.match(await s.page.locator('.saved-dishes summary').textContent(), /^last week\d+×$/);
+        await s.page.locator('.saved-dishes summary').click();
+        const served = s.page.locator('.served button').last();
+        const date = await served.getAttribute('data-day');
+        assert.equal(await wider(s.page), 0);
+        await served.click();
+        await note('from the archive');
+        assert.equal(await day(), date);
+        await s.page.click('[data-list="dishes"]');
+        await s.page.fill('.saved-find', '<b>nothing');
+        await note('No dish found.');
+
+        // Without an answer it says so.
+        await s.page.context().route('**/admin/saved.json*', (route) => route.abort());
+        await s.page.fill('.saved-find', 'x');
+        await note('did not answer');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 
@@ -221,11 +421,10 @@ inEachBrowser((t) => {
       // Only one block in each row can be reached with the tab key.
       assert.deepEqual(await s.page.$$eval('#refresh-days .cells', (rows) => rows.map((r) => r.querySelectorAll('[tabindex="0"]').length).filter((k) => k !== 1)), []);
 
-      // A source's row says how it did, and leads to the refresh.
+      // A source's row says how it did, and shows the refresh.
       const row = s.page.locator('.target[data-failed]');
       assert.match(await row.locator('.recent').textContent(), /^· 1× failed in 7 days$/);
       await row.locator('.cell.critical').last().click();
-      await s.page.waitForFunction(() => location.hash === '#h-refresh');
       assert.match((await detail())[0], /latest/);
       // So does a block on the overview.
       await s.page.click('.tabs a[href="#overview"]');
@@ -445,22 +644,23 @@ inEachBrowser((t) => {
       const count = await s.page.locator('#refresh-days .cell').count();
       await s.page.click('.tabs a[href="#server"]');
       await s.page.locator('#live-logs summary').first().click();
-      await s.page.click('.tabs a[href="#visitors"]');
-      await s.page.click('.feature[data-field="lang"]');
-      await s.page.focus('.feature[data-field="lang"]');
-      const y = await s.page.evaluate(() => scrollY); // its chart was scrolled into view at once
+      await s.page.click('.tabs a[href="#features"]');
+      await s.page.click('#features button[data-span="14"]');
+      await s.page.focus('[data-field="diet"] .plot');
+      await s.page.evaluate(() => scrollTo(0, 300));
+      const y = await s.page.evaluate(() => scrollY);
       // A refresh runs on the server, unasked by this page.
       await s.page.evaluate(() => fetch('/admin/refresh', { method: 'POST', body: new URLSearchParams({ target: 'eth' }) }));
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      await s.page.$eval('#live-shares .features-note', (el) => { el.dataset.same = ''; });
+      await s.page.$eval('#live-stored .stored', (el) => { el.dataset.same = ''; });
       await s.page.clock.fastForward(60000);
       await s.page.waitForFunction((n) => document.querySelectorAll('#refresh-days .cell').length === n + 1, count);
       assert.equal(await chosen(), refresh, 'another refresh is shown');
       assert.equal(await s.page.locator('.log-group').first().getAttribute('open'), '', 'the open warnings closed');
-      assert.equal(await s.page.locator('.feature[aria-pressed="true"]').getAttribute('data-field'), 'lang');
-      assert.equal(await s.page.evaluate(() => document.activeElement.dataset.field), 'lang');
-      assert.equal(await s.page.locator('#live-shares [data-same]').count(), 1, 'a part that did not change was replaced');
-      assert.deepEqual(await shown(s.page), ['visitors']);
+      assert.equal(await s.page.locator('#features button[aria-pressed="true"]').getAttribute('data-span'), '14');
+      assert.equal(await s.page.evaluate(() => document.activeElement.closest('[data-field]')?.dataset.field), 'diet');
+      assert.equal(await s.page.locator('#live-stored [data-same]').count(), 1, 'a part that did not change was replaced');
+      assert.deepEqual(await shown(s.page), ['features']);
       assert.equal(await s.page.evaluate(() => scrollY), y);
       // The tiles keep their charts when they are replaced.
       await s.page.click('.tabs a[href="#overview"]');

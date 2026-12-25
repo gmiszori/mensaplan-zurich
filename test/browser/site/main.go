@@ -172,7 +172,7 @@ func main() {
 	site.Admin = &admin.Page{
 		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zone, Release: "test",
 		StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: logger,
-		Fetcher: &fetcher{mon: mon, catalog: cat}, CodeLine: web.CodeLine,
+		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine,
 	}
 	t.site = mon.Middleware(site.Handler())
 

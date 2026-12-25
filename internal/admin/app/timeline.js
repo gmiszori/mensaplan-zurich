@@ -1,5 +1,24 @@
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
+// widest is the width of the widest of some texts in a chart's readout, in px. (Digits are all as
+// wide as each other there, so most texts have been measured before.) className is for the part of
+// it that isn't bold.
+const measured = new Map();
+function widest(readout, texts, className = '') {
+  let width = 0;
+  for (const text of new Set(texts.map((t) => t.replace(/\d/g, '0')))) {
+    const key = `${className} ${text}`;
+    if (!measured.has(key)) {
+      const probe = readout.parentElement.appendChild(Object.assign(document.createElement('span'), { className: 'readout probe' }));
+      probe.innerHTML = `<span class="${className}">${esc(text)}</span>`;
+      measured.set(key, probe.getBoundingClientRect().width);
+      probe.remove();
+    }
+    width = Math.max(width, measured.get(key));
+  }
+  return width;
+}
+
 class Timeline {
   constructor(root) {
     this.root = root;
@@ -17,6 +36,8 @@ class Timeline {
     this.charts = [...root.querySelectorAll('[data-chart]')].map((el) => ({
       ...CHARTS[el.dataset.chart],
       name: el.querySelector('.chart-title').textContent,
+      id: [el.dataset.chart, el.dataset.field].filter(Boolean).join('-'),
+      field: el.dataset.field, // of the usage reports, for a chart of one
       plot: el.querySelector('.plot'),
       readout: el.querySelector('.readout'),
       legend: el.querySelector('.legend'), // for split bars
@@ -30,6 +51,11 @@ class Timeline {
     for (const c of this.charts) this.bindPlot(c);
     this.bindOverview();
     new ResizeObserver(() => this.render()).observe(root);
+    document.fonts.ready.then(() => { // measured in another font until then
+      measured.clear();
+      this.sized = '';
+      this.render();
+    });
   }
 
   // n is the number of slots: the length of every series.
@@ -47,7 +73,9 @@ class Timeline {
     }
     const span = this.to - this.from;
     this.data = d;
+    for (const c of this.charts) if (c.field) c.data = fieldData(d, c.field);
     this.overviewBars = null;
+    this.sized = '';
     if (first) this.preset(this.initial);
     else if (this.follow) this.setWindow(this.n - span, this.n);
     else this.setWindow(this.from - shift, this.to - shift);
@@ -127,7 +155,12 @@ class Timeline {
     }
     this.g = g;
     const hovered = this.hover == null ? -1 : groups.findIndex(([s, e]) => this.hover >= s && this.hover < e);
-    for (const c of this.charts) this.drawChart(c, groups, hovered);
+    // Pointing at a chart must not move the others: the readouts get room for the widest they can
+    // show, so they never go to a line of their own only at times.
+    const size = [this.from, this.to, g].join();
+    const names = this.sized === size ? null : groups.map(([s, e]) => this.kind.name(d, s, e, g));
+    this.sized = size;
+    for (const c of this.charts) this.drawChart(c, groups, hovered, names);
     this.drawOverview();
 
     for (const b of this.spanButtons) {
@@ -137,8 +170,9 @@ class Timeline {
     this.info.textContent = `${this.kind.name(d, shown[0], shown[1])} · each bar or point: ${this.kind.groupName[g]}`;
   }
 
-  drawChart(c, groups, hovered) {
-    const d = this.data;
+  // names is what the groups are called, when they are others than those drawn last.
+  drawChart(c, groups, hovered, names) {
+    const d = c.data || this.data;
     const w = c.plot.clientWidth;
     const h = c.plot.clientHeight;
     const plotW = w - PAD.l - PAD.r;
@@ -152,7 +186,7 @@ class Timeline {
     const top = stack ? 100 : niceMax(values, c.min);
     const y = (v) => PAD.t + plotH - Math.min(v / top, 1) * plotH;
     const axis = stack ? (v) => `${Math.round(v)}%` : c.axis || c.format;
-    const id = `clip-${c.plot.closest('[data-chart]').dataset.chart}`;
+    const id = `clip-${c.id}`;
 
     let svg = `<svg xmlns="${SVG_NS}" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(c.name)}">`;
     svg += `<defs><clipPath id="${id}"><rect x="${PAD.l}" y="0" width="${plotW}" height="${h}"/></clipPath></defs>`;
@@ -227,24 +261,32 @@ class Timeline {
     if (j < 0 && this.kind.busiest) j = values.reduce((best, v, i) => (v > (values[best] ?? 0) ? i : best), -1);
     else if (j < 0) for (j = values.length - 1; j >= 0 && values[j] == null; j--);
     if (j < 0) {
-      c.readout.textContent = '';
+      c.readout.textContent = '\u00a0'; // keeps its line
     } else {
       const [s, e] = groups[j];
       const v = values[j];
       const idle = this.kind.busiest ? 'busiest ' : 'latest ';
-      c.readout.innerHTML = `<span class="when">${esc((hovered < 0 ? idle : '') + this.kind.name(d, s, e, this.g))}</span>${esc(v == null ? 'no data' : c.format(v, d, s, e))}`;
+      c.readout.innerHTML = `<span><span class="when">${esc((hovered < 0 ? idle : '') + this.kind.name(d, s, e, this.g))}</span>${esc(v == null ? 'no data' : c.format(v, d, s, e))}</span>`;
+    }
+    if (names) {
+      const idle = this.kind.busiest ? 'busiest ' : 'latest ';
+      const texts = groups.map(([s, e], i) => (values[i] == null ? 'no data' : c.format(values[i], d, s, e)));
+      c.readout.style.minWidth = `min(100%, ${Math.ceil(widest(c.readout, names.map((name) => idle + name), 'when') + widest(c.readout, texts))}px)`;
+      // For the one that may take several lines (storage), as many as the longest takes.
+      c.readout.dataset.longest = names.map((name, i) => `${idle}${name}  ${texts[i]}`).reduce((a, b) => (b.length > a.length ? b : a), '');
     }
     // The legend: each part's colour and name, with its share and count where pointed at
-    // (or the latest).
+    // (or the latest), and room for the longest these can be.
     if (c.legend) {
+      const longest = `100% · ${count(Math.max(0, ...values))}`;
       c.legend.innerHTML = d.parts.map((p, i) => {
         let numbers = '';
         if (j >= 0 && values[j]) {
           const n = parts[j][i];
           const share = (n / values[j]) * 100;
-          numbers = `<span class="legend-num">${share > 0 && share < 1 ? '<1' : Math.round(share)}% · ${count(n)}</span>`;
+          numbers = `${share > 0 && share < 1 ? '<1' : Math.round(share)}% · ${count(n)}`;
         }
-        return `<li><svg class="swatch" width="10" height="10" aria-hidden="true"><rect class="seg s${i}" width="10" height="10" rx="2"/></svg>${esc(p.value)}${numbers}</li>`;
+        return `<li><svg class="swatch" width="10" height="10" aria-hidden="true"><rect class="seg s${i}" width="10" height="10" rx="2"/></svg>${esc(p.value)}<span class="legend-num" data-longest="${longest}">${numbers}</span></li>`;
       }).join('');
     }
   }

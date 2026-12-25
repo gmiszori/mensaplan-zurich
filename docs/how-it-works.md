@@ -26,7 +26,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    file can't be read at start (cut short by a power cut, say), it is moved aside as
    `menus.json.broken-<time>` and the next refresh fills the store again. Past days stay in
    the store until their week is over (the week view of a canteen shows them), then go into
-   `data/archive/` (one gzipped file per day, about 15 KB), which nothing serves. The archive
+   `data/archive/` (one gzipped file per day, about 15 KB), which only the admin page shows. The archive
    keeps every day, for looking back later (about 5 MB a year). Read at start, it also tells
    which dishes a canteen served before: a dish it never did is marked "New", once the canteen's
    menus are known for eight weeks. And with the store, it tells which canteens usually serve
@@ -67,13 +67,13 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/sv/` | Reads the weights of the portions at ETH's canteens from SV Group's website, as a guest like every visitor there. `sv` in `canteens.json` has the ids. |
 | `internal/food2050/` | Reads FOOD2050 weekly pages and dish pages (prices, photo, nutrition values) by decoding the Next.js data in them. |
 | `internal/refresh/` | Runs both sources on a timer and writes into the store. |
-| `internal/archive/` | Keeps the menus of past days in `data/archive/`, never served, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
+| `internal/archive/` | Keeps the menus of past days in `data/archive/`, shown only on the admin page, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
 | `internal/photos/` | Downloads, resizes and caches dish photos. It serves only photos of dishes on the menus. |
 | `internal/monitor/` | Counts requests (by kind of route, status and duration), memory and CPU per minute for 7 days, and daily totals for 90 days, saved in `data/monitor.json`. Keeps the latest warnings and errors in memory, and those of the last 30 days in `data/logs/`. Nothing about visitors. |
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |
 | `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after six months unused. |
-| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), and the data its charts and rows of refreshes are drawn from (`/admin/data.json`). `app/` holds the parts of its `admin.js`. |
+| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), and the saved menus (`saved.go`). `app/` holds the parts of its `admin.js`. |
 | `internal/web/` | The web server: routes, all texts in English and German, the page templates, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments, the JavaScript also without its indentation, so no string in it may go over several lines (a test checks). |
 | `internal/script/` | Joins the parts of `app.js` and `admin.js`. |
 | `test/browser/` | Browser tests of `app.js` and `sw.js` in Chrome and WebKit, with Playwright, and the test site they run against. |
@@ -112,7 +112,7 @@ weeks. The route is public, so an outside uptime monitor can watch it too, and a
 contain `"stale": []` (or `"empty": []`).
 
 **Admin page.** `/admin` is behind a login (see [Admin page](deploying.md#admin-page)), updates itself
-every minute and has four parts:
+every minute and has six parts:
 
 - **Overview**: what needs a look, or that all is fine; the headline numbers with what led up to them;
   the browsers per day and this week, the latest refreshes, and the requests of the last 24 hours.
@@ -120,10 +120,14 @@ every minute and has four parts:
   seen: the red mark goes away, unless something fails right now or a new error comes. Menu pages
   without dishes, as over the holidays, stay acknowledged until they have some again.
 - **Visitors**: the anonymous usage statistics. Browsers and requests for up to 90 days, the weekdays
-  against their average, the settings and features in use (a click on one shows its history), the
-  number of sync chains, and where in the site's script errors happened.
-- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did, and the
-  photos whose download fails, and why. Buttons fetch the menus of one canteen, all that failed or
+  against their average, the number of sync chains, and where in the site's script errors happened.
+- **Features**: the settings and features in use, from the same statistics: a chart for each, with its
+  share per day.
+- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did (pointing
+  at one shows it, a click keeps it shown), and the photos whose download fails, and why. Buttons fetch the menus of one canteen, all that failed or
   everything again at once, and those photos: one refresh at a time, and only so many in a row.
+- **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of all
+  dishes that can be searched, with the days each was served (`/admin/saved.json`); and what else the
+  data directory holds.
 - **Server**: the latest warnings and errors, the load (requests, server errors, page time, memory and
   CPU, for up to 7 days), the storage the data directory takes, and totals per day.

@@ -46,7 +46,7 @@ const CHARTS = {
   errors: { kind: 'bars', value: sum('errors'), format: count, min: 2, className: 'critical' },
   page: { kind: 'line', value: p95, format: (v) => `≤ ${ms(v)}`, axis: ms, min: 50 },
   memory: { kind: 'line', value: highest('memory'), format: mib, min: 64 },
-  cpu: { kind: 'line', value: average('cpu'), format: pct, min: 5 },
+  cpu: { kind: 'line', value: average('cpu'), format: pct, min: 0.05 },
   // The usage reports' puzzle: the work it takes, as a multiple of the usual. Zoomed out, the
   // hardest of the minutes.
   puzzle: {
@@ -83,7 +83,8 @@ const CHARTS = {
     axis: count,
     min: 5,
   },
-  // The values of one field of the usage reports, each day's bar split by their shares.
+  // The values of one field of the usage reports, each day's bar split by their shares (its data
+  // is fieldData's).
   feature: {
     kind: 'stack',
     value: sum('total'),
@@ -95,3 +96,12 @@ const CHARTS = {
     }),
   },
 };
+
+// fieldData is the reports per day of one field of the usage reports, by its values, from those of
+// all fields (featureData in data.go).
+function fieldData(f, field) {
+  const parts = f.values[field].map((value) => ({ value, counts: f.counts[`${field}=${value}`] }));
+  // A day's total is its reports with any of the values: null where nothing was recorded.
+  const total = f.reports.map((_, i) => (parts.some((p) => p.counts[i] != null) ? parts.reduce((n, p) => n + (p.counts[i] ?? 0), 0) : null));
+  return { start: f.start, total, parts };
+}

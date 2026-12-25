@@ -28,7 +28,9 @@
     <nav class="tabs" aria-label="Parts of this page">
       <a href="#overview">Overview{{if .Problems}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
       <a href="#visitors">Visitors</a>
+      <a href="#features">Features</a>
       <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
+      <a href="#data">Data</a>
       <a href="#server">Server</a>
     </nav>
     <div class="header-actions">
@@ -157,40 +159,6 @@
       </div>
     </section>
   </div>
-  <section class="panel" aria-labelledby="h-usage">
-    <h2 id="h-usage">Features</h2>
-    <div class="features">
-      <div id="live-shares">
-        <p class="features-note muted">The share of yesterday's browsers ({{.Usage.Date}}: {{.Usage.Yesterday}} {{if eq .Usage.Yesterday 1}}report{{else}}reports{{end}}), and its change against the day before in percentage points. From anonymous reports, one per browser and day, unless turned off in the settings. Click one for its history.</p>
-        {{- range $i, $g := .Usage.Groups}}
-        <div class="feature-group g{{$i}}">
-          <h3 class="label">{{$g.Title}}</h3>
-          {{- range $g.Features}}
-          <button class="feature kind-{{.Kind}}" type="button" data-field="{{.Name}}" data-label="{{.Label}}" aria-pressed="false" title="{{.Title}}"><span class="feature-name">{{.Label}}</span>{{.Bar}}{{if eq .Kind "choice"}}<span class="feature-values">{{range .Values}}<span>{{.Value}} <b>{{.Percent}}</b></span> {{end}}</span>{{else}}<span class="feature-share">{{.Percent}}</span><span class="feature-change{{if .Flat}} flat{{end}}">{{.Change}}</span>{{end}}</button>
-          {{- end}}
-        </div>
-        {{- end}}
-      </div>
-  <div class="timeline shares-chart" data-timeline="days" data-source="features" data-initial="90">
-    <div class="tl-controls">
-      <div class="segmented" role="group" aria-label="Time range">
-        <button type="button" data-span="30">30 d</button>
-        <button type="button" data-span="90">90 d</button>
-      </div>
-      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
-      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
-      <p class="tl-info" aria-live="polite"></p>
-    </div>
-    <div class="charts one">
-      <figure class="chart" data-chart="feature">
-        <figcaption><span class="chart-title">Reports</span> <span class="chart-note">the share of each value, per day</span><span class="readout"></span></figcaption>
-        <div class="plot" tabindex="0" aria-label="Shares per day of the chosen feature"></div>
-        <ul class="legend" aria-live="polite"></ul>
-      </figure>
-    </div>
-  </div>
-    </div>
-  </section>
   <div class="pair">
     {{- if .Sync}}
     <section class="panel" aria-labelledby="h-sync">
@@ -240,6 +208,38 @@
   </div>
 </div>
 
+<div class="part" id="features" role="region" aria-labelledby="part-features">
+  <h1 class="sr-only" id="part-features">Features</h1>
+  <div class="timeline features" data-timeline="days" data-source="features" data-initial="30">
+    <p class="features-note muted" id="live-features-note">Beside each name: the share of yesterday's browsers ({{.Usage.Date}}: {{.Usage.Yesterday}} {{if eq .Usage.Yesterday 1}}report{{else}}reports{{end}}), and its change against the day before in percentage points. From anonymous reports, one per browser and day, unless turned off in the settings.</p>
+    <div class="tl-controls">
+      <div class="segmented" role="group" aria-label="Time range">
+        <button type="button" data-span="14">14 d</button>
+        <button type="button" data-span="30">30 d</button>
+        <button type="button" data-span="90">90 d</button>
+      </div>
+      <button class="icon-btn" type="button" data-zoom="0.5" aria-label="Zoom in" title="Zoom in"><svg><use href="#i-zoom-in"/></svg></button>
+      <button class="icon-btn" type="button" data-zoom="2" aria-label="Zoom out" title="Zoom out"><svg><use href="#i-zoom-out"/></svg></button>
+      <p class="tl-info" aria-live="polite"></p>
+    </div>
+    {{- range $i, $g := .Usage.Groups}}
+    <section class="panel" aria-labelledby="h-features{{$i}}">
+      <h2 id="h-features{{$i}}">{{$g.Title}}</h2>
+      <div class="feature-charts">
+        {{- range $g.Features}}
+        <figure class="chart kind-{{.Kind}}" data-chart="feature" data-field="{{.Name}}">
+          <figcaption><span class="chart-title">{{.Label}}</span> <span class="feature-now" id="now-{{.Name}}" title="{{.Title}}">{{with .Top}}<span class="muted">{{.}}</span> {{end}}<b>{{.Percent}}</b>{{if .Change}} <span class="feature-change{{if .Flat}} flat{{end}}">{{.Change}}</span>{{end}}</span><span class="readout"></span></figcaption>
+          <div class="plot" tabindex="0" aria-label="{{.Label}}: shares per day chart"></div>
+          <ul class="legend"></ul>
+        </figure>
+        {{- end}}
+      </div>
+    </section>
+    {{- end}}
+    <noscript><p class="empty">The charts need JavaScript.</p></noscript>
+  </div>
+</div>
+
 <div class="part" id="menus" role="region" aria-labelledby="part-menus">
   <h1 class="sr-only" id="part-menus">Menus</h1>
   <p class="manage-status" role="status"></p>
@@ -277,7 +277,7 @@
   </section>
   <div class="pair">
     <section class="panel" aria-labelledby="h-refresh">
-      <h2 id="h-refresh">Refreshes <small>the last 7 days, click one for its details</small></h2>
+      <h2 id="h-refresh">Refreshes <small>the last 7 days; point at one for its details, click to keep it shown</small></h2>
       <div id="refresh-days" class="run-days"></div>
       <ul class="legend"><li><i class="cell good"></i>ok</li><li><i class="cell warning"></i>no dishes, or no weights</li><li><i class="cell critical"></i>failed</li></ul>
       <div class="refresh-detail">
@@ -310,6 +310,44 @@
       </div>
     </section>
   </div>
+</div>
+
+<div class="part" id="data" role="region" aria-labelledby="part-data">
+  <h1 class="sr-only" id="part-data">Data</h1>
+  <section class="panel" id="saved" aria-labelledby="h-saved">
+    <h2 id="h-saved">Saved menus <small>of every day, also those the site no longer shows</small></h2>
+    <div class="tl-controls saved-controls">
+      <div class="segmented" role="group" aria-label="What to list">
+        <button type="button" data-list="day" aria-pressed="true">By day</button>
+        <button type="button" data-list="dishes" aria-pressed="false">All dishes</button>
+      </div>
+      <div class="saved-day">
+        <button class="icon-btn" type="button" data-day-step="-1" aria-label="The day before" title="The day before" disabled><svg><use href="#i-chevron-left"/></svg></button>
+        <input class="search" type="date" aria-label="Day">
+        <button class="icon-btn" type="button" data-day-step="1" aria-label="The day after" title="The day after" disabled><svg><use href="#i-chevron-right"/></svg></button>
+      </div>
+      <input class="search saved-find" type="search" placeholder="Name or ingredient, in English or German" aria-label="Search the dishes" autocomplete="off" spellcheck="false" hidden>
+      <select class="search saved-canteen" aria-label="Canteen">
+        <option value="">All canteens</option>
+        {{- range .Canteens}}
+        <option value="{{.ID}}">{{.Name}}</option>
+        {{- end}}
+      </select>
+    </div>
+    <p class="saved-note muted" role="status"></p>
+    <div class="saved-list"></div>
+    <noscript><p class="empty">The saved menus need JavaScript.</p></noscript>
+  </section>
+  <section class="panel" aria-labelledby="h-stored">
+    <h2 id="h-stored">Everything stored <small>in the server's data directory; its size over time is under <a href="#h-storage">Server</a></small></h2>
+    <div id="live-stored">
+      <ul class="stored">
+        {{- range .Stored}}
+        <li><span class="stored-name">{{.Name}}</span> <span class="mono muted">{{.Where}}</span> <span class="stored-holds">{{.Holds}}</span> <span class="stored-size">{{.Size}}</span></li>
+        {{- end}}
+      </ul>
+    </div>
+  </section>
 </div>
 
 <div class="part" id="server" role="region" aria-labelledby="part-server">

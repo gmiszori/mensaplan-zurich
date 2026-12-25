@@ -136,7 +136,7 @@ func (p *Page) data() chartData {
 		}
 		if min.Memory > 0 { // sampled
 			memory := round1(float64(min.Memory) / (1 << 20))
-			cpu := round1(min.CPU / 60 * 100)
+			cpu := cpuPercent(min.CPU)
 			m.Memory[i], m.CPU[i] = &memory, &cpu
 		}
 		if min.Puzzle > 0 {
@@ -326,3 +326,7 @@ func visitors(m monitor.Minute) int {
 func ptr[T any](v T) *T { return &v }
 
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
+
+// cpuPercent is the share of one core that so many CPU seconds in a minute are, in percent, to
+// three decimals: it is mostly well below 1.
+func cpuPercent(seconds float64) float64 { return math.Round(seconds/60*100*1000) / 1000 }

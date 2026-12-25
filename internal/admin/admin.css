@@ -1,11 +1,11 @@
 /* The admin page, on top of the site's own stylesheet (app.css): its colours (light and dark,
    following the theme set on the site), fonts, top bar, buttons and status dots. Charts are
    black on white (white on black), like the site; red only for server errors, blue for averages.
-   Only the features' bars have more colours, one for each value.
+   Only the features' charts have more colours, one for each value.
    Green, orange and red otherwise mean ok, warning and failed, always with a word, a symbol or
    another height beside them. */
 
-/* Beside app.css's: the parts of a feature's bar, in order (neighbours can be told apart when
+/* Beside app.css's: the parts of a feature's bars, in order (neighbours can be told apart when
    colour-blind, too, on white as on black), a rise and a fall (darker than the dots in light mode,
    to be readable), what isn't over yet, and the averages. */
 :root { --cat-0: #257de0; --cat-1: #f47230; --cat-2: #00b894; --cat-3: #f2a600; --cat-4: #ee7fac; --up: #0b7a4b; --down: #c62a2f; --old: #a3a3a3; --average: #257de0; }
@@ -33,12 +33,14 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
   flex: 1; padding: 8px 4px; border-radius: var(--radius-pill); color: var(--text-sub); font-size: 0.85rem; font-weight: 600;
   text-align: center; text-decoration: none; white-space: nowrap; transition: var(--transition);
 }
+@media (max-width: 479px) { .tabs a { flex: auto; padding: 8px 3px; font-size: 0.75rem; letter-spacing: -0.01em; } .tabs .dot { width: 6px; height: 6px; margin-left: 3px; } }
+@media (max-width: 359px) { .tabs a { font-size: 0.66rem; } }
 .tabs a:hover { color: var(--text); }
 .tabs a[aria-current] { background: var(--text); color: var(--bg); }
 .tabs .dot { margin: 0 0 0 6px; }
 #clock { font-size: 0.95rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .header-actions { gap: 14px; }
-@media (min-width: 800px) {
+@media (min-width: 900px) {
   :root { --pinned: 60px; }
   .site-header { flex-wrap: nowrap; gap: 20px; }
   .tabs { order: 0; width: auto; margin-right: auto; padding: 0; gap: 4px; background: none; }
@@ -148,6 +150,8 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .chart-title { font-weight: 700; letter-spacing: -0.01em; }
 .chart-note { color: var(--text-sub); font-size: 0.8rem; }
 .readout { margin-left: auto; font-size: 0.8rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.readout.probe { position: absolute; visibility: hidden; min-width: 0; }
+.charts .readout, .feature-charts .readout { text-align: right; } /* its least width is set by timeline.js */
 .readout .when { font-weight: 400; color: var(--text-sub); margin-right: 6px; }
 
 /* Dragging a chart scrolls it sideways; the page still scrolls up and down. */
@@ -185,57 +189,38 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
 #weekdays .legend { min-height: 1.5em; color: var(--text-sub); }
 #weekdays .legend-num { color: var(--text); }
 /* The storage's readout names what the directory holds, on phones over several lines. */
-[data-chart="storage"] .readout { white-space: normal; text-align: right; }
+[data-chart="storage"] .readout { display: grid; white-space: normal; text-align: right; }
+[data-chart="storage"] .readout > *, [data-chart="storage"] .readout::after { grid-area: 1 / 1; }
+[data-chart="storage"] .readout::after { content: attr(data-longest); visibility: hidden; }
 @media (min-width: 1000px) { [data-chart="storage"] .plot { height: 300px; } }
 .plot .hint { fill: var(--text-sub); font-size: 12px; }
 
 .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 0.8rem; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .legend li { display: inline-flex; align-items: center; gap: 6px; }
 .legend-num { font-weight: 600; }
+/* As wide as the longest number it may have, so that the others stay where they are. */
+.legend-num[data-longest]::after { content: attr(data-longest); display: block; height: 0; overflow: hidden; visibility: hidden; }
 .swatch { flex-shrink: 0; }
 
-/* The features: a line for each, with its share as a bar, and the chart of the one chosen. */
-.features { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px 36px; }
-#live-shares { display: contents; }
+/* The features: a small chart for each, all with the same window. */
+.features { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.features .tl-controls { margin-bottom: 0; }
 .features-note { font-size: 0.8rem; }
-.feature-group.g0 { order: 1; }
-.shares-chart { order: 2; min-width: 0; scroll-margin: calc(var(--pinned) + 12px) 0 16px; }
-.feature-group.g1 { order: 3; }
-.feature-group.g2 { order: 4; }
-.feature-group .label { margin-bottom: 4px; }
-.feature {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(40px, 1fr) 44px 30px; align-items: center; gap: 10px;
-  width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text);
-  font: inherit; font-size: 0.84rem; line-height: 1.25; text-align: left; cursor: pointer;
-}
-.feature:hover { background: var(--pill-bg); }
-.feature[aria-pressed='true'] { background: var(--pill-bg); box-shadow: inset 3px 0 0 var(--text); }
-.feature.kind-choice { grid-template-columns: 80px minmax(40px, 1fr); }
-.feature-values { grid-column: 1 / -1; margin-top: -4px; font-size: 0.78rem; color: var(--text-sub); }
-.feature-values span { white-space: nowrap; margin-right: 8px; }
-.feature-values b { color: var(--text); }
-.feature-share, .feature-change { text-align: right; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.feature-change { font-size: 0.78rem; }
+.feature-charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 22px 32px; }
+.feature-charts .plot { height: 110px; }
+.feature-charts .legend { gap: 2px 12px; margin-top: 2px; font-size: 0.75rem; min-height: 1.5em; }
+.feature-now { font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.feature-change { font-size: 0.78rem; font-weight: 600; }
 .feature-change.flat { font-weight: 400; color: var(--text-sub); }
-.share { display: block; width: 100%; height: 9px; border-radius: 3px; }
-.share .track { fill: var(--track); }
-@media (min-width: 1000px) {
-  .features { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto auto 1fr; }
-  .features-note { grid-column: 1 / -1; }
-  .feature-group.g0 { grid-area: 2 / 1; }
-  .shares-chart { grid-area: 3 / 1; }
-  .feature-group.g1 { grid-area: 2 / 2 / 4 / 3; }
-  .feature-group.g2 { grid-area: 2 / 3 / 4 / 4; }
-}
-/* The colours of a bar's parts, and of the same in the chart. What isn't used (a no, an amount of
-   none) is the track's grey; so an amount's first colour is its second part in the chart. Each
-   is named beside it, as some colours are pale against white. */
-.share .p0, .seg.s0, .kind-amount .s1 { fill: var(--cat-0); }
-.share .p1, .seg.s1, .kind-amount .s2 { fill: var(--cat-1); }
-.share .p2, .seg.s2, .kind-amount .s3 { fill: var(--cat-2); }
-.share .p3, .kind-amount .s4 { fill: var(--cat-3); }
-.share .p4, .kind-amount .s5 { fill: var(--cat-4); }
-.kind-yes .s1, .kind-amount .s0 { fill: var(--track); }
+/* The colours of a bar's parts. What isn't used (a no, an amount of none) is the track's grey; so
+   an amount's first colour is its second part. Each is named below the chart, as some colours are
+   pale against white. */
+.seg.s0, .kind-amount .seg.s1 { fill: var(--cat-0); }
+.seg.s1, .kind-amount .seg.s2 { fill: var(--cat-1); }
+.seg.s2, .kind-amount .seg.s3 { fill: var(--cat-2); }
+.kind-amount .seg.s4 { fill: var(--cat-3); }
+.kind-amount .seg.s5 { fill: var(--cat-4); }
+.kind-yes .seg.s1, .kind-amount .seg.s0 { fill: var(--track); }
 .plot .hovering .seg { opacity: 0.5; }
 .plot .hovering .seg.on { opacity: 1; }
 
@@ -250,11 +235,22 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
 .cell[data-at] { cursor: pointer; }
 .cell[data-at]::after { content: ''; position: absolute; inset: auto -1px 0; height: 24px; } /* easier to hit */
 .cell.on { box-shadow: 0 0 0 1px var(--bg), 0 0 0 2.5px var(--text); z-index: 1; }
+/* The one pointed at, wherever it is shown. */
+.cell.pointed { outline: 1.5px dashed var(--text); outline-offset: 1.5px; z-index: 1; }
+.cell-tip {
+  position: fixed; z-index: 60; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 12px; pointer-events: none;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-size: 0.78rem; line-height: 1.4;
+}
+.cell-tip[hidden] { display: none; }
+.cell-tip ul { list-style: none; margin-top: 2px; }
+.cell-tip li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.cell-tip .status { display: inline; font-size: inherit; }
 .legend .cell { flex: none; }
-.spark .cells { height: 34px; justify-content: flex-start; overflow: hidden; }
-.spark .cell { flex: 1 1 0; min-width: 0; height: 14px; }
-.spark .cell.warning { height: 24px; }
-.spark .cell.critical { height: 34px; }
+/* In the last refresh's tile, the bars are as high as the refreshes took. */
+.spark .run { fill: color-mix(in srgb, var(--green-mark) 60%, var(--bg)); }
+.spark .run.warning { fill: var(--orange-mark); }
+.spark .run.critical { fill: var(--red-mark); }
+.spark .hit { fill: transparent; }
 .run-day { display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: end; gap: 2px 12px; padding: 7px 0; font-size: 0.82rem; }
 .run-date { font-weight: 600; line-height: 1.1; }
 .run-text { font-size: 0.78rem; line-height: 1.35; overflow-wrap: anywhere; }
@@ -298,6 +294,43 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   .target-result { grid-column: auto; }
   .target .btn { grid-area: auto; }
 }
+
+/* ---------- The saved menus (saved.js) ---------- */
+.saved-controls [hidden] { display: none; }
+.saved-controls .search { width: auto; padding: 8px 14px; font-size: 0.85rem; }
+.saved-day { display: flex; align-items: center; gap: 8px; }
+.saved-controls .saved-find { flex: 1 1 240px; }
+.saved-controls .saved-canteen { max-width: 100%; min-width: 0; text-overflow: ellipsis; }
+.panel > .saved-note { min-height: 1.4em; }
+#saved { scroll-margin-top: calc(var(--pinned) + 8px); }
+#saved.loading .saved-list { opacity: 0.5; }
+.saved-list ul { list-style: none; }
+.saved-place { padding-bottom: 16px; }
+.saved-place h3 { font-size: 0.92rem; font-weight: 700; }
+.saved-place .label { margin-top: 6px; }
+.saved-list summary { display: flex; align-items: baseline; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 0.85rem; list-style: none; cursor: pointer; }
+.saved-list summary::-webkit-details-marker { display: none; }
+.saved-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.saved-end { font-weight: 600; font-variant-numeric: tabular-nums; }
+.saved-list summary:hover .saved-name { text-decoration: underline; text-underline-offset: 3px; }
+.saved-list details[open] summary .saved-name { font-weight: 600; }
+.saved-list dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 14px; padding: 2px 0 12px; font-size: 0.78rem; }
+.saved-list dt { color: var(--text-sub); }
+.saved-list dd { margin: 0; overflow-wrap: anywhere; }
+.saved-list details p { font-size: 0.78rem; }
+.served { padding: 4px 0 10px; font-size: 0.8rem; }
+.served button { padding: 3px 0; border: 0; background: none; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-variant-numeric: tabular-nums; }
+@media (max-width: 799px) { .saved-list summary { padding: 9px 0; } .served button { padding: 7px 0; } } /* fingers */
+/* Side by side on wide screens, in rows: what is opened moves nothing to another column. */
+.saved-list:has(.saved-place), .saved-dishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 0 40px; align-items: start; }
+.stored { list-style: none; font-size: 0.85rem; }
+.stored li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; padding: 7px 0; border-top: 1px solid var(--line); }
+.stored li:first-child { border-top: 0; }
+.stored-name { font-weight: 600; }
+.stored-size { font-variant-numeric: tabular-nums; }
+@media (max-width: 799px) { .stored-holds, .stored-size { grid-column: 1 / -1; color: var(--text-sub); } .stored-size:empty { display: none; } }
+@media (min-width: 800px) { .stored li { grid-template-columns: 200px 130px minmax(0, 1fr) auto; align-items: baseline; } }
+.panel h2 small a { color: inherit; }
 
 /* Buttons that do something on the server, and the table some are in. */
 .btn {

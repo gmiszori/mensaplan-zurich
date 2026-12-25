@@ -3,7 +3,6 @@ package admin
 import (
 	"cmp"
 	"fmt"
-	"html/template"
 	"math"
 	"slices"
 	"strconv"
@@ -53,11 +52,11 @@ type featureRow struct {
 	Name, Label string // the field, e.g. "theme", and what it is called on the page
 	Kind        string // "choice", "yes" (yes or no) or "amount" (how many)
 	Values      []featureValue
-	Percent     string        // the share of the browsers that have it; "" for a choice
-	Change      string        // that share's change against the day before, e.g. "+2"
-	Flat        bool          // no change, shown greyed out
-	Bar         template.HTML // the shares, as parts of a bar
-	Title       string        // all values with their shares, counts and changes
+	Top         string // for a choice, the value most browsers have; "" without reports
+	Percent     string // the share of the browsers that have it, or Top
+	Change      string // that share's change against the day before, e.g. "+2"
+	Flat        bool   // no change, shown greyed out
+	Title       string // all values with their shares, counts and changes
 }
 
 type featureValue struct {
@@ -161,7 +160,6 @@ func feature(f usageField, yesterday, before map[string]int) featureRow {
 	row := featureRow{Name: f.name, Label: f.label, Kind: fieldKind(values)}
 	reports, reportsBefore := reportsWith(yesterday, f.name), reportsWith(before, f.name)
 	var has, hadBefore int
-	var shares []float64
 	var title []string
 	for _, value := range values {
 		n, then := yesterday[f.name+"="+value], before[f.name+"="+value]
@@ -173,24 +171,19 @@ func feature(f usageField, yesterday, before map[string]int) featureRow {
 		}
 		row.Values = append(row.Values, v)
 		title = append(title, text)
-		if row.Kind != "choice" && (value == "no" || value == "0") {
-			continue // the rest of the bar
-		}
-		has += n
-		hadBefore += then
-		share := 0.0
-		if reports > 0 {
-			share = float64(n) / float64(reports)
-		}
-		shares = append(shares, share)
-	}
-	if row.Kind != "choice" {
-		row.Percent = percent(has, reports)
-		if p, ok := points(has, reports, hadBefore, reportsBefore); ok {
-			row.Change, row.Flat = signed(p), p == 0
+		switch {
+		case row.Kind == "choice" && n > has:
+			row.Top, has, hadBefore = value, n, then
+		case row.Kind != "choice" && value != "no" && value != "0":
+			has += n
+			hadBefore += then
 		}
 	}
-	row.Bar, row.Title = Bar(row.Kind, shares), strings.Join(title, "\n")
+	row.Percent = percent(has, reports)
+	if p, ok := points(has, reports, hadBefore, reportsBefore); ok {
+		row.Change, row.Flat = signed(p), p == 0
+	}
+	row.Title = strings.Join(title, "\n")
 	return row
 }
 
