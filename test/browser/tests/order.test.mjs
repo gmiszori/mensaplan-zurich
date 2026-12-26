@@ -1,9 +1,9 @@
 // The order of the canteens (rankCards in motion.js): favourites first; today, those open
-// before those closed; then the ones whose dishes were opened most in this browser, as the page
-// opened; then the catalog's order.
+// before those closed; then the ones the visitor usually looks at on this weekday (habits.js), as
+// the page opened; then the catalog's order.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inEachBrowser, launch, zurichAt } from './helpers.mjs';
+import { inEachBrowser, launch, switchTo, zurichAt } from './helpers.mjs';
 
 const ready = (page) => page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
 const order = (page) => page.$$eval('#canteens .canteen:not([hidden])', (cards) => cards.map((c) => c.dataset.id));
@@ -19,9 +19,12 @@ const day = (offset) => {
   date.setUTCDate(date.getUTCDate() + offset);
   return date.toISOString().slice(0, 10);
 };
+const weekday = (date) => ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date(`${date}T12:00:00Z`).getUTCDay()];
+const habits = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('mp-habits')));
+const near = (got, want) => assert.ok(Math.abs(got - want) < 0.001, `${got} instead of ${want}`);
 // openDish opens a dish of a canteen and closes it again, each time once the animation is over.
-async function openDish(page, id) {
-  const summary = page.locator(`.canteen[data-id="${id}"] .dishes:not([hidden]) > .dish:not([hidden]) summary`).first();
+async function openDish(page, id, nth = 0) {
+  const summary = page.locator(`.canteen[data-id="${id}"] .dishes:not([hidden]) > .dish:not([hidden]) summary`).nth(nth);
   for (const open of [true, false]) {
     await summary.click();
     await page.waitForFunction((o) => Boolean(document.querySelector('.dish details[open]')) === o, open);
@@ -32,52 +35,92 @@ async function openDish(page, id) {
 const known = { mp: { v: 2 }, 'mp-tips': { days: 5, last: '2000-01-01', done: ['welcome', 'fav', 'install'], shown: '', which: '' } };
 
 inEachBrowser((t) => {
-  test('the canteens whose dishes were opened most come first, from the next visit on', async () => {
+  test('the canteens usually looked at on a weekday come first on that weekday', async () => {
     const s = await launch(t);
     await s.context.clock.setFixedTime(zurichAt('10:00')); // lunch shown, every canteen closed
     try {
       await s.page.goto(`${t.site.url}/`);
       await ready(s.page);
-      const before = await order(s.page);
-      assert.ok(before.length >= 3, 'enough canteens to sort');
-      const [first, second, third] = before;
-      await store(s.page, { ...known, 'mp-opens': { at: day(0), counts: { [third]: 3, [second]: 1 } } });
+      const [first, second, third] = await order(s.page);
+      const [today, tomorrow] = [weekday(day(0)), weekday(day(1))];
+      const points = (p) => ({ days: 2, last: day(-7), points: p });
+      await store(s.page, { ...known, 'mp-habits': { v: 1, at: day(0), today: {}, canteens: {
+        [third]: points({ [`${today}-lunch`]: 2 }),
+        [second]: points({ [`${tomorrow}-lunch`]: 3 }),
+      } } });
       await s.page.reload();
       await ready(s.page);
-      assert.deepEqual((await order(s.page)).slice(0, 3), [third, second, first]);
-      // Opening a dish counts, but moves nothing until the next visit.
-      await openDish(s.page, first);
-      await openDish(s.page, first);
-      const counts = (await s.page.evaluate(() => JSON.parse(localStorage.getItem('mp-opens')))).counts;
-      assert.equal(counts[first], 2, 'two opens; closing doesn\'t count');
-      assert.deepEqual((await order(s.page)).slice(0, 3), [third, second, first], 'not while the page is open');
-      await s.page.reload();
-      await ready(s.page);
-      assert.deepEqual((await order(s.page)).slice(0, 3), [third, first, second]);
+      assert.deepEqual((await order(s.page)).slice(0, 3), [third, second, first], 'today');
+      await switchTo(s.page, day(1));
+      assert.deepEqual((await order(s.page)).slice(0, 3), [second, third, first], 'tomorrow');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
     }
   });
 
-  test('older opens count less, halving every 30 days', async () => {
+  test('a canteen counts once a day, a little more for more dishes, and from the second day on', async () => {
     const s = await launch(t);
     await s.context.clock.setFixedTime(zurichAt('10:00'));
     try {
       await s.page.goto(`${t.site.url}/`);
       await ready(s.page);
-      const [first, second] = await order(s.page);
-      // 60 days ago, 8 opens are 2 now: fewer than the 3 of today.
-      await store(s.page, { ...known, 'mp-opens': { at: day(-60), counts: { [first]: 8 } } });
+      const [first, second, third] = await order(s.page);
+      const key = `${weekday(day(0))}-lunch`;
+      await store(s.page, known);
       await s.page.reload();
       await ready(s.page);
-      for (let i = 0; i < 3; i++) await openDish(s.page, second);
-      const saved = await s.page.evaluate(() => JSON.parse(localStorage.getItem('mp-opens')));
+      await openDish(s.page, third);
+      await openDish(s.page, third);
+      near((await habits(s.page)).canteens[third].points[key], 1.2); // two canteens above it
+      await openDish(s.page, third, 1);
+      const saved = await habits(s.page);
+      near(saved.canteens[third].points[key], 1.32);
+      assert.equal(saved.canteens[third].days, 1);
+      assert.deepEqual((await order(s.page)).slice(0, 3), [first, second, third], 'not while the page is open');
+      await s.page.reload();
+      await ready(s.page);
+      assert.deepEqual((await order(s.page)).slice(0, 3), [first, second, third], 'a single day may be curiosity');
+      // A dish of tomorrow's menu counts half, for tomorrow's weekday.
+      await switchTo(s.page, day(1));
+      await openDish(s.page, second);
+      near((await habits(s.page)).canteens[second].points[`${weekday(day(1))}-lunch`], 0.55);
+      // The next day it is opened again: now it comes first.
+      await s.context.clock.setFixedTime(new Date(zurichAt('10:00').getTime() + 86400000));
+      await s.page.goto(`${t.site.url}/?day=${day(1)}`);
+      await ready(s.page);
+      await openDish(s.page, third);
+      assert.equal((await habits(s.page)).canteens[third].days, 2);
+      await s.page.reload();
+      await ready(s.page);
+      assert.equal((await order(s.page))[0], third);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('older points count less, halving every 30 days, and the counts of version 2.0 are kept', async () => {
+    const s = await launch(t);
+    await s.context.clock.setFixedTime(zurichAt('10:00'));
+    try {
+      await s.page.goto(`${t.site.url}/`);
+      await ready(s.page);
+      const [first, second, third] = await order(s.page);
+      await store(s.page, { ...known, 'mp-opens': { at: day(-60), counts: { [third]: 9, [second]: 1 } } });
+      await s.page.reload();
+      await ready(s.page);
+      assert.deepEqual((await order(s.page)).slice(0, 3), [third, second, first]);
+      await openDish(s.page, first);
+      const saved = await habits(s.page);
       assert.equal(saved.at, day(0));
-      assert.ok(Math.abs(saved.counts[first] - 2) < 0.01, `${saved.counts[first]} left of 8`);
+      near(saved.canteens[third].points.any, 2.25 / 4); // 2.25 of at most 3, a quarter of it left
+      assert.equal(await s.page.evaluate(() => localStorage.getItem('mp-opens')), null);
+      // Unreadable points don't break the page.
+      await s.page.evaluate(() => localStorage.setItem('mp-habits', '{"canteens":{"x":null}}'));
       await s.page.reload();
       await ready(s.page);
-      assert.deepEqual((await order(s.page)).slice(0, 2), [second, first]);
+      assert.deepEqual((await order(s.page)).slice(0, 3), [first, second, third]);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

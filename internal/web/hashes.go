@@ -26,14 +26,15 @@ func pageHash(p pageData) string {
 }
 
 // menusHash is a short hash of the menus a day's page shows (a photo that arrives later
-// included), the canteens listed as not serving, its notice and the days in the picker. Not the footer's time of the last refresh,
-// or the meal shown first, which depends on the time of day, and not the program: a deploy
-// leaves it as it is. Opening the site, sw.js compares it between the saved copy shown and a
+// included), the canteens listed as not serving and the days in the picker. Not its notice: the page
+// that shows this day instead of one without menus has the hash of this day, or it would take its own
+// menus for new ones (see checkMenus in saved.js). Nor the footer's time of the last refresh, or the
+// meal shown first, which depends on the time of day, nor the program: a deploy leaves it as it is. Opening the site, sw.js compares it between the saved copy shown and a
 // newer one, to tell new menus, which show at once, from a deploy, which waits for the next
 // start (see menusChanged in sw.js).
 func menusHash(p pageData) string {
 	sum := sha256.New()
-	_ = json.NewEncoder(sum).Encode([]any{p.Date, p.Notice, p.Calendar, p.Canteens, p.Idle})
+	_ = json.NewEncoder(sum).Encode([]any{p.Date, p.Calendar, p.Canteens, p.Idle})
 	return hex.EncodeToString(sum.Sum(nil)[:6])
 }
 

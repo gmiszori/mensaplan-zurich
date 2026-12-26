@@ -113,6 +113,7 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 			seen[it.ID] = true
 			if dish, ok := it.recipe().toDish(); ok {
 				dish.Line = menu.Same(menu.LineName(it.Category.Name))
+				dish.Per100g = menu.SoldByWeight(dish)
 				result[date] = append(result[date], Item{Dish: dish, DetailURL: it.DetailURL})
 			}
 		}

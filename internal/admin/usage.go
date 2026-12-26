@@ -74,6 +74,7 @@ var usageFields = []struct {
 	fields []usageField
 }{
 	{"Choices", []usageField{
+		{"device", "Phone or computer"},
 		{"lang", "Language"},
 		{"theme", "Theme"},
 		{"price", "Price group"},
@@ -89,6 +90,7 @@ var usageFields = []struct {
 		{"search", "Search bar"},
 		{"allergens", "Hides allergens"},
 		{"budget", "Budget limit"},
+		{"goals", "Dishes sorted by goals"},
 		{"protein", "Protein per franc"},
 		{"openAll", "Expanded dishes"},
 		{"hideNutrition", "Nutrition hidden"},

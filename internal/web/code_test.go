@@ -1,11 +1,13 @@
 package web
 
 import (
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 
+	"mensaplan/internal/catalog"
 	"mensaplan/internal/script"
 )
 
@@ -39,5 +41,44 @@ func TestAppCode(t *testing.T) {
 	code := slices.IndexFunc(app.parts[0].lines, func(l string) bool { return strings.TrimSpace(l) != "" }) + 1
 	if got := CodeLine("base:" + strconv.Itoa(code)); got == "" || got != strings.TrimSpace(app.parts[0].lines[code-1]) || CodeLine("nothing:1") != "" {
 		t.Errorf("CodeLine %q", got)
+	}
+}
+
+// The canteens the search knows by other names (PLACES in words.js) are all in the catalog, and
+// every canteen of ETH and UZH is found by its university.
+func TestSearchPlaces(t *testing.T) {
+	words, err := files.ReadFile("app/words.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(words), "const PLACES = [")
+	list, _, _ = strings.Cut(list, "];")
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := map[string]bool{}
+	for _, c := range cat.Canteens {
+		known[c.ID] = false
+	}
+	places := regexp.MustCompile(`'([^|']+)\| ([^']+)'`).FindAllStringSubmatch(list, -1)
+	if len(places) < 10 {
+		t.Fatalf("%d places read", len(places))
+	}
+	for _, place := range places {
+		for _, id := range strings.Fields(place[2]) {
+			if _, ok := known[id]; !ok {
+				t.Errorf("%s: no canteen %q", place[1], id)
+			}
+			if strings.HasPrefix(place[1], "eth ") || strings.HasPrefix(place[1], "uzh ") {
+				known[id] = true
+			}
+		}
+	}
+	others := []string{"molki", "bistro-tonino", "phzh", "sihlhof"}
+	for id, found := range known {
+		if !found && !slices.Contains(others, id) {
+			t.Errorf("%s is found by neither eth nor uzh", id)
+		}
 	}
 }

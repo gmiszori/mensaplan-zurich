@@ -75,12 +75,33 @@ function openWeek(card) {
   const mondays = weekMondays();
   const shown = mondayOf(body.dataset.date);
   weekMonday = mondays.includes(shown) ? shown : mondays[0] ?? mondayOf(zurichDate());
+  weekMoved = false;
   weekSheet.querySelector('#week-title').textContent = card.dataset.name;
   // Saved pages from before the address was in them have none.
   weekSheet.querySelector('.week-place').hidden = !card.dataset.address;
   Object.assign(weekSheet.querySelector('#week-address'), { href: card.dataset.map || '', textContent: card.dataset.address || '' });
-  showWeek();
   openSheet(weekSheet);
+  showWeek();
+}
+
+// The week opens at today, with the days that have passed above it: scrolled there again as the days
+// come in, until the visitor scrolls themselves. Not where the top of the window doesn't stay in
+// place, on a phone held sideways (see .week-top in app.css): its title would be out.
+let weekMoved = false;
+for (const type of ['touchmove', 'wheel', 'keydown', 'pointerdown']) {
+  weekSheet.addEventListener(type, () => { weekMoved = true; }, { passive: true });
+}
+// Another week or meal: from its first day, or from today again.
+function showWeekAgain() {
+  weekMoved = false;
+  weekSheet.scrollTop = 0;
+  showWeek();
+}
+function weekToToday() {
+  const top = weekSheet.querySelector('.week-top');
+  const day = weekList.querySelector('.week-day:not(.past)');
+  if (weekMoved || !day?.previousElementSibling || getComputedStyle(top).position !== 'sticky') return;
+  weekSheet.scrollTop = day.offsetTop - top.offsetHeight;
 }
 
 // Dates in the page's language, for "Mon 4 – Fri 8 January".
@@ -116,12 +137,14 @@ function showWeek() {
     return row;
   });
   weekList.replaceChildren(...rows);
+  weekToToday();
   Promise.all(rows.map(async (row) => {
     const doc = await weekPage(row.dataset.day);
     if (!row.isConnected) return; // another week or meal by now
     // Without menus at all (a day that has passed), or not a day the canteen serves the meal on.
     if (doc === false || (doc && !weekDishes(doc).length && !usuallyServes(doc))) row.remove();
     else fillWeekDay(row.querySelector('.week-dishes'), doc, row.dataset.day);
+    weekToToday();
   })).then(() => {
     const left = rows.filter((row) => row.isConnected);
     if (left.length) showWeekRange(left.map((row) => row.dataset.day));
@@ -185,10 +208,11 @@ function fillWeekDay(list, doc, day) {
       dish.querySelector('.name-text').cloneNode(true));
     const price = dish.querySelector('.price').cloneNode(true);
     price.querySelector('.price-value').textContent = dish.dataset[priceGroup()];
-    price.querySelector('.protein-value')?.remove(); // the day shown has them (see showProtein)
+    price.querySelectorAll('.goal-value, .protein-value').forEach((el) => el.remove()); // the day shown has them (see showPrices)
     price.querySelector('.dish-new')?.remove(); // the day shown marks it
     button.append(name, price);
     li.append(button);
+    if (!dish.dataset.allergens) li.append(noAllergens());
     return li;
   }));
   // Counted: what the diet or the budget hides. Not what the allergens do, which no one should
@@ -221,13 +245,13 @@ weekSheet.addEventListener('click', (e) => {
   if (step) {
     const mondays = weekMondays();
     weekMonday = mondays[mondays.indexOf(weekMonday) + Number(step.dataset.weekStep)] ?? weekMonday;
-    showWeek();
+    showWeekAgain();
     return;
   }
   const meal = e.target.closest('[data-week-meal]');
   if (meal) {
     weekMeal = meal.dataset.weekMeal;
-    showWeek();
+    showWeekAgain();
     return;
   }
   const dish = e.target.closest('button.week-dish');

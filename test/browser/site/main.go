@@ -18,6 +18,8 @@
 //	POST /__test/photo?day=YYYY-MM-DD    gives the dish of that day without a photo (the
 //	                                     third lunch dish of the first canteen) one, as when a
 //	                                     photo comes later; answers "photo <canteen> <day>"
+//	POST /__test/unknown?day=YYYY-MM-DD  the first canteen's first lunch dish of that day no
+//	                                     longer says its allergens
 //	POST /__test/fetched?at=unix         the menus were last fetched then, without a change
 //	POST /__test/mode?delay=ms           answers everything after that long
 //	POST /__test/mode?down=1             drops every connection, as if offline
@@ -291,7 +293,7 @@ func fill(store *menu.Store, cat *catalog.Catalog, zone *time.Location, photoSou
 			dish := func(meal string, n int) menu.Dish {
 				name := fmt.Sprintf("%s %s %d, day %d", canteen.ID, meal, n+1, d+1)
 				dish := menu.Dish{
-					Name: menu.Same(name), Description: menu.Same("With a side of test data"),
+					Name: menu.Same(name), Description: menu.Same(fmt.Sprintf("With a side of test data (day%d, %s%d)", d+1, meal, n+1)), // words that only this day has, and only these dishes
 					Diet: diets[(c+n)%len(diets)], Allergens: []string{"gluten"},
 					Prices: menu.Prices{Student: 6.5 + float64(n), Staff: 9, External: 11.5},
 				}
@@ -381,6 +383,13 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/__test/change":
 		c.change(w, r.URL.Query().Get("day"))
+		return
+	case "/__test/unknown":
+		day := r.URL.Query().Get("day")
+		c.edit(w, day, func(d *menu.Day) {
+			d.Lunch.Dishes = append([]menu.Dish{}, d.Lunch.Dishes...)
+			d.Lunch.Dishes[0].Allergens = nil
+		})
 		return
 	case "/__test/fetched":
 		at, _ := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
@@ -576,6 +585,20 @@ func (c *controls) change(w http.ResponseWriter, day string) {
 		c.store.Replace(canteen.ID, day, day, map[string]menu.Day{day: d})
 		fmt.Fprintln(w, "changed", canteen.ID, day)
 		return
+	}
+	http.Error(w, "no menus on "+day, http.StatusNotFound)
+}
+
+// edit changes a day of its first canteen.
+func (c *controls) edit(w http.ResponseWriter, day string, change func(*menu.Day)) {
+	menus := c.store.On(day)
+	for _, canteen := range c.catalog.Canteens {
+		if d, ok := menus[canteen.ID]; ok {
+			change(&d)
+			c.store.Replace(canteen.ID, day, day, map[string]menu.Day{day: d})
+			fmt.Fprintln(w, "changed", canteen.ID, day)
+			return
+		}
 	}
 	http.Error(w, "no menus on "+day, http.StatusNotFound)
 }

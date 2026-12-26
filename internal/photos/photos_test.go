@@ -183,6 +183,24 @@ func TestPrune(t *testing.T) {
 	}
 }
 
+// After a start, the photos already on disk are counted without waiting for a refresh, and all kept.
+func TestMeasure(t *testing.T) {
+	dir := t.TempDir()
+	for name, size := range map[string]int{"aa.jpg": 3, "aa" + LargeSuffix + ".jpg": 5, "bb.logo": 0, "cc.tmp": 7} {
+		if err := os.WriteFile(filepath.Join(dir, name), make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := &Handler{Dir: dir, Lookup: func(string) (string, bool) { return "", false }}
+	h.Measure()
+	if s := h.Status(); s.Files != 2 || s.Bytes != 8 {
+		t.Errorf("counted %d files, %d bytes; want 2 files, 8 bytes", s.Files, s.Bytes)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 4 {
+		t.Errorf("%d files left, want all 4", len(left))
+	}
+}
+
 // A photo saved before the large size changed has its thumbnail, but no large photo of the
 // current size: asking for that downloads the photo again, and both sizes are there after.
 func TestLargeOfAnEarlierSize(t *testing.T) {

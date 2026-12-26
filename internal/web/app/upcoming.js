@@ -13,9 +13,11 @@
 
 const upcomingBox = document.getElementById('upcoming');
 const UPCOMING_MAX = 30;
+const UPCOMING_BEST = 3; // of a meal, for a search that wishes for a value: a third of all dishes fit
 const UPCOMING_WAIT = 150; // ms after the last change of the search
 const fetchedMenus = new Map(); // day -> Promise<canteens, or null>, for the days sw.js hasn't saved
 let upcomingKey = ''; // what the list shows, see showUpcoming
+let upcomingNone = null; // the last search that found nothing on the coming days
 let upcomingTimer = 0;
 let workerAsked = null; // this search's question to sw.js for the saved days' menus
 
@@ -66,8 +68,9 @@ function menusOn(day) {
   return fetchedMenus.get(day);
 }
 
-// The matches of the coming days, in order: by day, lunch before dinner, favourite canteens
-// first. query is folded (see fold).
+// The matches of the coming days, in order: by day, lunch before dinner, in a meal what fits best,
+// then favourite canteens first; for a wish ("light") only the best. query is the search (see
+// readSearch).
 async function upcomingMatches(query) {
   const days = weekDaysAhead();
   const menus = await Promise.all(days.map(menusOn));
@@ -78,13 +81,11 @@ async function upcomingMatches(query) {
     canteens.sort((a, b) => fav(b) - fav(a));
     for (const meal of ['lunch', 'dinner']) {
       if (day === body.dataset.date && meal === state.meal) continue; // above
-      for (const canteen of canteens) {
-        if (mealOver(day, canteen, meal)) continue;
-        const nameHit = fold(canteen.name).includes(query);
-        for (const dish of canteen[meal] || []) {
-          if (dish.name && fitsSettings(dish) && (nameHit || fold(dish.text).includes(query))) found.push({ day, meal, canteen, dish });
-        }
-      }
+      const dishes = canteens.filter((canteen) => !mealOver(day, canteen, meal)).flatMap((canteen) => (canteen[meal] || [])
+        .filter((dish) => dish.name && fitsSettings(dish)).map((dish) => ({ day, meal, canteen, dish, data: dish, text: textOfDish(canteen, dish), hours: canteen.hours })));
+      const places = findDishes(dishes, query);
+      const matches = dishes.filter((dish) => places.has(dish)).sort((a, b) => byPlace(places.get(a), places.get(b)));
+      found.push(...(query.wishes.length ? matches.slice(0, UPCOMING_BEST) : matches));
     }
   });
   return found;
@@ -92,8 +93,7 @@ async function upcomingMatches(query) {
 
 // Called by apply, whenever what shows may have changed: the search, a setting, the day.
 function showUpcoming() {
-  const query = fold(state.query.trim());
-  if (query === '') {
+  if (readSearch().blank) {
     if (upcomingKey === '') return;
     clearTimeout(upcomingTimer);
     upcomingKey = '';
@@ -102,14 +102,14 @@ function showUpcoming() {
     forgetMenus();
     return;
   }
-  const key = JSON.stringify([query, body.dataset.date, state.meal, settings.diet, settings.hide, settings.campuses,
-    settings.budget, settings.overBelow, settings.price, settings.star, settings.fav]);
+  const key = JSON.stringify([state.query, body.dataset.date, state.meal, settings.diet, settings.hide, settings.campuses,
+    settings.budget, settings.overBelow, settings.price, settings.star, settings.fav, state.all, settings.hideNutrition]);
   if (key === upcomingKey) return;
   upcomingKey = key;
   clearTimeout(upcomingTimer);
   upcomingTimer = setTimeout(async () => {
     await askSavedMenus();
-    const found = await upcomingMatches(query);
+    const found = await upcomingMatches(readSearch()); // as the days just read have its words
     if (key === upcomingKey) fillUpcoming(found);
   }, UPCOMING_WAIT);
 }
@@ -130,6 +130,15 @@ function dietIconFor(diet) {
   svg.append(use);
   icon.append(svg);
   return icon;
+}
+
+// noAllergens marks a dish whose canteen declares no allergens, as the page does (see .no-allergens
+// in app.css): it shows only while some are filtered out.
+function noAllergens(before = '') {
+  const el = Object.assign(document.createElement('span'), { className: 'no-allergens' });
+  setText(el, 'noAllergenInfo');
+  el.prepend(before);
+  return el;
 }
 
 // A dish's name in both languages, as the page writes it.
@@ -163,6 +172,8 @@ function fillUpcoming(found) {
       const mealName = document.createElement('span');
       setText(mealName, meal);
       where.append(`${canteen.name} · `, mealName);
+      if (!dish.allergens) where.append(noAllergens(' · '));
+      price.append(...goalTexts(dish));
       button.append(name, price, where);
       li.append(button);
       return li;
@@ -174,6 +185,11 @@ function fillUpcoming(found) {
   more.hidden = found.length <= UPCOMING_MAX;
   if (!more.hidden) setText(more, 'upcomingMore', found.length - UPCOMING_MAX);
   upcomingBox.hidden = found.length === 0;
+  upcomingNone = found.length === 0 ? state.query : null;
+  if (upcomingNone !== null && isElsewhere(readSearch())) {
+    emptyBox.hidden = false;
+    showEmpty(readSearch());
+  }
 }
 
 upcomingBox.addEventListener('click', (e) => {

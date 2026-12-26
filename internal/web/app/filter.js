@@ -3,6 +3,8 @@
 const state = {
   meal: 'lunch', // "lunch" or "dinner"; start.js sets the first (firstMeal), once the filters can be read
   query: '',
+  all: false, // every dish shows for now, whatever the filters (see showAll)
+  mealPicked: false, // by the visitor, on the day shown (see followMeal)
 };
 
 // The meal in the link (the picker keeps it when switching days), otherwise as usualMeal
@@ -28,26 +30,33 @@ function usualMeal(today, canteens) {
   return ends.length === 0 || zurichClock() >= ends.at(-1) ? 'dinner' : 'lunch';
 }
 
-// Lowercase and without accents, so "creme" finds "Crème". In the Informatiker mode, which
-// writes ae for ä and _ between the words of a dish's name (see nerdText), "kürbis suppe" and
-// "Kuerbis_Suppe" are the same, whether the page's text was rewritten yet or not.
-const fold = (s) => (mode() ? asciiUmlauts(s).replaceAll('_', ' ') : s)
-  .normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+// followMeal has a page left open go on to dinner, in place, once the lunches are over, as opening
+// it then would. Not when the visitor picked the meal (or a link did), nor while they use the page:
+// it waits until they left it alone for MEAL_IDLE, or come back to it.
+const MEAL_IDLE = 60 * 1000;
+function followMeal() {
+  if (state.meal !== 'lunch' || state.mealPicked || !isToday || switching || updating || leaving || animating) return;
+  if (state.query.trim() !== '' || document.querySelector('dialog[open]') || pickerOpen()) return;
+  if (Date.now() - usedClock < MEAL_IDLE || new URLSearchParams(location.search).has('meal')) return;
+  if (firstMeal() !== 'dinner') return;
+  state.meal = 'dinner';
+  showMealLabel();
+  apply();
+  toTop();
+  fadeInMenus();
+}
 
-// What the search looks in: each dish's name and description, in both languages. Built here
-// from the page's text rather than sent by the server a second time.
-const bothLanguages = (el) => {
-  const spans = el.querySelectorAll('span[lang]');
-  return spans.length ? [...spans].map((span) => span.textContent).join(' ') : el.textContent;
-};
-const buildSearchText = () => new Map([...document.querySelectorAll('.dish')].map((dish) => [dish,
-  fold(`${bothLanguages(dish.querySelector('.name-text'))} ${bothLanguages(dish.querySelector('.dish-desc'))}`)]));
-let searchText = buildSearchText();
+// toTop goes to the top of the menus, whose first ones changed: a search or a filter would else
+// leave the visitor somewhere in the new list, or at its end.
+function toTop() {
+  if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'instant' });
+}
 
 // No campus selected in the settings means all campuses.
-const campusMatches = (campus) => settings.campuses.length === 0 || settings.campuses.includes(campus);
+const campusMatches = (campus) => state.all || settings.campuses.length === 0 || settings.campuses.includes(campus);
 
 function dietMatches(diet) {
+  if (state.all) return true;
   if (settings.diet === 'vegan') return diet === 'vegan';
   if (settings.diet === 'vegetarian') return diet === 'vegan' || diet === 'vegetarian';
   return true;
@@ -63,13 +72,17 @@ const BUDGET_OFF = 15.5; // the slider's right end
 const priceGroup = () => (['staff', 'external'].includes(settings.price) ? settings.price : 'student');
 const hasBudget = () => typeof settings.budget === 'number' && settings.budget < BUDGET_OFF;
 function tooDear(dish) {
-  if (!hasBudget() || dish.byWeight) return false;
+  if (state.all || !hasBudget() || dish.byWeight) return false;
   return parseFloat(dish[priceGroup()]) > settings.budget;
 }
 const overBudget = (dish) => tooDear(dish.dataset);
 
 // Whether a dish shows with the settings: its diet, its allergens and the budget.
+// The allergens filtered out are, always: nobody should meet them by showing everything.
 const fitsSettings = (dish) => !allergenHidden(dish) && dietMatches(dish.diet) && (!tooDear(dish) || settings.overBelow === true);
+
+// Whether only the canteens open now show, on a day that is today or not.
+const onlyOpen = (today) => settings.open === true && today && !state.all;
 
 // The dishes of a list, without its "Over budget" label.
 const dishesOf = (list) => list.querySelectorAll(':scope > .dish');
@@ -147,16 +160,41 @@ function showNotServing() {
   box.hidden = shown === 0 || state.query.trim() !== '';
 }
 
+// The dishes the search finds, with their place (see findDishes), of both meals; and what the menus
+// were last sorted by, and the values shown for it. null without a search.
+let searchPlaces = null;
+let shownGoals = '';
+function search(shows) {
+  const query = readSearch();
+  const before = searchPlaces;
+  searchPlaces = query.blank ? null : new Map();
+  if (searchPlaces) {
+    for (const meal of ['lunch', 'dinner']) {
+      const dishes = dishesOnPage(meal).filter(({ dish }) => shows(dish));
+      for (const [{ dish }, place] of findDishes(dishes, query)) searchPlaces.set(dish, place);
+    }
+  }
+  if (before || searchPlaces) sortAllDishes();
+  const goals = searchGoals(query).join();
+  if (goals !== shownGoals) {
+    shownGoals = goals;
+    for (const dish of document.querySelectorAll('.dish')) showGoalValue(dish);
+    lastLayout = '';
+  }
+  showSearchNote(query);
+  return query;
+}
+
 function apply() {
-  const query = fold(state.query.trim());
-  const openNow = settings.open === true && isToday;
+  // Dishes without allergens are marked while any is filtered out (see .no-allergens in app.css).
+  root.toggleAttribute('data-hides-allergens', settings.hide.length > 0);
+  const openNow = onlyOpen(isToday);
+  const open = new Map(cards.map((card) => [card, campusMatches(card.dataset.campus) && (!openNow || isOpen(card.dataset.hours))]));
+  const query = search((dish) => open.get(dish.closest('.canteen')) && fitsSettings(dish.dataset));
   let shown = 0;
   let starredHits = 0;
 
   for (const card of cards) {
-    const campusOk = campusMatches(card.dataset.campus);
-    const openOk = !openNow || isOpen(card.dataset.hours);
-    const nameHit = query !== '' && fold(card.dataset.name).includes(query);
     let visibleDishes = 0;
 
     for (const list of card.querySelectorAll('.dishes')) {
@@ -164,11 +202,12 @@ function apply() {
       list.hidden = !active;
       let overShown = false;
       for (const dish of dishesOf(list)) {
-        const allergenOk = !allergenHidden(dish.dataset);
-        if (campusOk && allergenOk && dish.hasAttribute('data-starred')) starredHits++;
+        const fits = fitsSettings(dish.dataset);
+        // Those of the other meal count too, but none that the settings hide.
+        if (open.get(card) && fits && dish.hasAttribute('data-starred')) starredHits++;
         const over = overBudget(dish);
-        const ok = fitsSettings(dish.dataset)
-          && (query === '' || nameHit || searchText.get(dish).includes(query));
+        const anyway = dish.hasAttribute('data-anyway'); // see showAnyway
+        const ok = anyway || (open.get(card) && fits && (!searchPlaces || searchPlaces.has(dish)));
         dish.hidden = !ok;
         if (ok && over) overShown = true;
         if (active && ok) visibleDishes++;
@@ -188,14 +227,13 @@ function apply() {
       span.hidden = span.dataset.forMeal !== state.meal;
     }
 
-    card.hidden = !(campusOk && openOk && visibleDishes > 0);
+    card.hidden = visibleDishes === 0;
     if (!card.hidden) shown++;
   }
 
-  document.getElementById('no-results').hidden = shown > 0 || cards.length === 0;
-  // It isn't the filters' doing if no canteen serves the meal that day.
-  const served = cards.some((card) => card.querySelector(`.dishes[data-meal="${state.meal}"] .dish`));
-  setText(document.getElementById('no-results-text'), served ? 'noResults' : state.meal === 'dinner' ? 'noneDinner' : 'noneLunch');
+  // What another day or meal has is looked for by showUpcoming, which says so if it finds nothing.
+  emptyBox.hidden = shown > 0 || cards.length === 0 || (isElsewhere(query) && upcomingNone !== state.query);
+  if (!emptyBox.hidden) showEmpty(query);
   notice('starred-hits', starredHits === 1 ? 'starredTodayOne' : 'starredToday', starredHits);
 
   for (const button of document.querySelectorAll('[data-meal-button]')) {
@@ -205,3 +243,73 @@ function apply() {
   showUpcoming();
   placeCards();
 }
+
+// ---- nothing to show ----
+
+const emptyBox = document.getElementById('no-results');
+const allShown = document.getElementById('all-shown');
+
+// showEmpty says why no dish shows: no canteen serves the meal that day, nothing is found for the
+// search, or nothing fits the filters. Then it lists those, with a button to the settings, and one
+// to show everything if that would bring any dish. A search that would leave something out finds
+// nothing: the menus don't always say what a dish has, so it leads to the allergen filter instead.
+function showEmpty(query) {
+  const dishes = dishesOnPage(state.meal);
+  const found = [...findDishes(dishes, query).keys()].map(({ dish }) => dish);
+  const filtered = found.length > 0;
+  setText(document.getElementById('no-results-text'), query.leavesOut ? 'cantLeaveOut' : filtered ? 'noFits' : dishes.length > 0 ? 'noFinds'
+    : state.meal === 'dinner' ? 'noneDinner' : 'noneLunch');
+  const names = emptyBox.querySelector('.empty-filters');
+  names.replaceChildren(...spansInLanguages((lang) => [...searchName(lang), ...(filtered ? filterNames(lang) : [])].join(', ')));
+  names.hidden = dishes.length === 0;
+  emptyBox.querySelector('.empty-buttons').hidden = !filtered && !query.leavesOut;
+  setText(document.getElementById('empty-settings'), query.leavesOut ? 'allergens' : 'settings');
+  document.getElementById('empty-all').hidden = !found.some((dish) => !allergenHidden(dish.dataset));
+}
+
+// What is searched for, and the filters that are on, in words: "vegan", "up to 9.00", "Zentrum".
+function searchName(lang) {
+  const query = state.query.trim();
+  return query === '' ? [] : [lang === 'de' ? `«${query}»` : `“${query}”`];
+}
+function filterNames(lang) {
+  const chosen = (key) => [...dialog.querySelectorAll(`[data-setting="${key}"] button[value]`)]
+    .filter((button) => settings[key].includes(button.value)).map((button) => shownText(button, lang));
+  const names = [];
+  if (!state.all) {
+    if (['vegan', 'vegetarian'].includes(settings.diet)) names.push(textIn(lang, settings.diet).toLowerCase());
+    if (hasBudget() && settings.overBelow !== true) names.push(textIn(lang, 'upTo').replace('%d', settings.budget.toFixed(2)));
+    names.push(...chosen('campuses'));
+    if (onlyOpen(isToday)) names.push(textIn(lang, 'onlyOpen'));
+  }
+  const without = chosen('hide').join(', ');
+  if (without) names.push(textIn(lang, 'without').replace('%d', lang === 'en' ? without.toLowerCase() : without));
+  return names;
+}
+
+// showAll shows every dish but those with an allergen filtered out, or, with on false, goes back to
+// the filters. The settings stay as they are: it lasts until the visitor turns the filters back on,
+// changes one of them, or leaves the page.
+function showAll(on) {
+  if (state.all === on) return;
+  state.all = on;
+  allShown.hidden = !on;
+  if (on) setText(allShown.firstElementChild, settings.hide.length > 0 ? 'allShownBut' : 'allShown');
+  sortAllDishes(); // those over the budget are last, or not
+  apply();
+  markUnmatchedDays();
+  toTop();
+  fadeInMenus();
+}
+document.getElementById('empty-all').addEventListener('click', () => showAll(true));
+document.getElementById('empty-settings').addEventListener('click', () => {
+  const { leavesOut, before } = readSearch();
+  document.getElementById('open-settings').click();
+  if (!leavesOut) return;
+  showPage('hide');
+  // The filter does it now: the search goes on with the rest, "pasta" of "pasta without nuts".
+  searchInput.value = before;
+  state.query = before;
+  apply();
+});
+allShown.querySelector('button').addEventListener('click', () => showAll(false));

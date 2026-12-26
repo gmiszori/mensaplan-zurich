@@ -85,10 +85,10 @@ inEachBrowser((t) => {
       assert.notEqual(colours.pale, colours.normal);
       await close();
 
-      // A search that only the third day's dishes match; their names end in "day 3".
+      // A search that only the third day's dishes match; their descriptions have "day3".
       await set({ search: true });
       await page.reload();
-      await page.fill('#search', 'day 3');
+      await page.fill('#search', 'day3');
       await marked(only(2));
       assert.match(await page.locator('.cal a').nth(1).textContent(), /Nothing matches your filters/);
       assert.doesNotMatch(await page.locator('.cal a').nth(2).textContent(), /Nothing matches/);
@@ -100,7 +100,7 @@ inEachBrowser((t) => {
       await close();
 
       // The meal counts: a search for a dish of one meal, with the other chosen.
-      await page.fill('#search', 'dinner 1');
+      await page.fill('#search', 'dinner1');
       await page.click('#when');
       await page.waitForSelector('#when.morphed', { state: 'attached' });
       await page.click('[data-meal-button="lunch"]');
@@ -621,6 +621,80 @@ inEachBrowser((t) => {
       assert.deepEqual(s.errors, []);
     } finally {
       await t.site.mode();
+      await s.close();
+    }
+  });
+
+  // The page asks the server every minute, and as soon as the visitor comes back.
+  test('new menus come into a page left open, without loading it again', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      await waitFor(page, () => Boolean(navigator.serviceWorker.controller));
+      await page.evaluate(() => {
+        window.samePage = true;
+        window.still = document.querySelectorAll('.canteen:not([hidden])')[1].querySelector('.dish');
+        window.scrollTo(0, 200);
+      });
+      const names = () => page.$$eval('.name-text', (all) => all.filter((n) => n.textContent.includes('(changed)')).length);
+      const before = await names();
+      await t.site.change(s.days[0]);
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await waitFor(page, (n) => [...document.querySelectorAll('.name-text')].filter((x) => x.textContent.includes('(changed)')).length > n
+        || document.querySelector('.name-text')?.textContent.endsWith('(changed) (changed)'), before);
+      await page.waitForTimeout(600);
+      const after = await page.evaluate(() => ({ same: window.samePage, still: window.still.isConnected, y: scrollY, opacity: getComputedStyle(document.getElementById('canteens')).opacity }));
+      assert.deepEqual(after, { same: true, still: true, y: 200, opacity: '1' });
+      // Then the page is current: it asks for no page again.
+      await t.site.log();
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.waitForTimeout(800);
+      assert.deepEqual((await t.site.log()).filter((entry) => entry.startsWith(`/?day=${s.days[0]}`)), []);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the message that a day has no menus stays, and the menus below it keep still', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      await waitFor(page, () => Boolean(navigator.serviceWorker.controller));
+      const notes = () => page.$$eval('main > p.notice:not([id])', (all) => all.map((n) => n.innerText.trim()));
+      const open = async (address) => {
+        await page.goto(`${t.site.url}${address}`);
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        await page.evaluate(() => { window.still = document.querySelectorAll('.canteen:not([hidden])')[1].querySelector('.dish'); });
+        const all = await notes();
+        assert.equal(all.length, 1, `${address}: ${all}`);
+        assert.match(all[0], /^No menus for .+\. Showing .+\.$/);
+        return all;
+      };
+      const stays = async (before) => {
+        await page.evaluate(() => {
+          window.lowest = 1;
+          const look = () => { window.lowest = Math.min(window.lowest, getComputedStyle(document.getElementById('canteens')).opacity); requestAnimationFrame(look); };
+          look();
+          document.dispatchEvent(new Event('visibilitychange')); // asks the server, as every few seconds
+        });
+        await page.waitForTimeout(1500);
+        assert.deepEqual(await notes(), before);
+        assert.deepEqual(await page.evaluate(() => [window.still.isConnected, window.lowest]), [true, 1], 'the menus were replaced');
+      };
+      // A day without menus: the last one that has some shows.
+      const far = await open('/?day=2099-01-01');
+      await stays(far);
+      // New menus change only their dish; the message is still true.
+      const shown = await page.evaluate(() => document.body.dataset.date);
+      await t.site.change(shown);
+      await stays(far);
+      assert.match(await page.locator('.name-text').first().textContent(), /\(changed\)/);
+      // Without a day in the address, on a day without menus: also when the saved copy opens.
+      await s.context.clock.setFixedTime(Date.now() - 24 * 60 * 60 * 1000);
+      await stays(await open('/'));
+      assert.deepEqual(s.errors, []);
+    } finally {
       await s.close();
     }
   });

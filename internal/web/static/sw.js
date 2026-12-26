@@ -31,6 +31,7 @@ const HOUR = 60 * 60 * 1000;
 const PAGES = 'mp-pages';
 const PAST = 'mp-past';
 const PHOTOS = 'mp-photos';
+const OFFLINE = 'mp-offline'; // the page for when no day is saved, see offlinePage
 const STATIC_PREFIX = 'mp-static-'; // + the static files' version, see staticVersion in static.go
 
 // Every download this worker makes for saving gets SAVE_WAIT at most, and is read to the end
@@ -231,6 +232,7 @@ async function save(days, past, version) {
     if (versions.get(day) && versions.get(day).version !== newest) await savePage(pages, day, true);
   }
   await removePages(days);
+  await saveOfflinePage(newest);
   await pruneStatic();
   await savePast(past);
   const { photos, wanted, have } = await prunePhotos();
@@ -253,6 +255,19 @@ async function savePage(pages, day, force = false, latest = null) {
   // A redirect means the day has passed.
   if (!response.ok || response.redirected) return;
   await storePage(pages, day, response);
+}
+
+// saveOfflinePage saves the page that says there is nothing saved, with its static files, again after
+// each deploy. It stays when the last saved day has passed.
+const offlineURL = new URL('/offline', self.location).href;
+const savedOfflinePage = async () => (await caches.open(OFFLINE)).match(offlineURL);
+async function saveOfflinePage(version) {
+  const saved = await savedOfflinePage();
+  if (saved && styleVersionOf(await saved.text()) === version) return;
+  const response = await fromServer(offlineURL, { cache: 'no-store', signal: AbortSignal.timeout(SAVE_WAIT) });
+  if (!response.ok || response.redirected) return; // a server from before this page
+  const html = await response.text();
+  if (await saveStatic(html)) await (await caches.open(OFFLINE)).put(offlineURL, new Response(html, { headers: pageHeaders(response.headers) }));
 }
 
 // savePast saves the pages of the days that have passed, as past=1 shows them, and deletes those of
@@ -357,6 +372,7 @@ async function savePhoto(photos, url) {
 // The version of the static files a page uses: the ?v= of its links, see staticVersion in
 // static.go.
 const versionOf = (html) => html.match(/\/static\/app\.js\?v=([0-9a-f]+)/)?.[1];
+const styleVersionOf = (html) => html.match(/\/static\/app\.css\?v=([0-9a-f]+)/)?.[1]; // of any page
 
 // pageVersions maps each saved day to the version of the static files its page uses and when
 // it was saved.
@@ -419,7 +435,7 @@ function menusIn(html) {
         const description = dish.match(/<span class="dish-desc">([\s\S]*?)<\/span>\s*<\/summary>/)?.[1] || '';
         return {
           diet: of.diet, allergens: of.allergens, student: of.student, staff: of.staff, external: of.external,
-          byWeight: of['by-weight'], name: of.name, nameDe: of['name-de'] || '', text: `${of.name} ${of['name-de'] || ''} ${plain(description.replace(/<[^>]*>/g, ' '))}`,
+          byWeight: of['by-weight'], portion: of.portion, name: of.name, nameDe: of['name-de'] || '', text: `${of.name} ${of['name-de'] || ''} ${plain(description.replace(/<[^>]*>/g, ' '))}`,
         };
       });
     }
@@ -430,7 +446,7 @@ function menusIn(html) {
 // saveStatic saves the CSS, JavaScript, icons and fonts the page uses, once per version of
 // the static files, and says whether all of them are saved now.
 async function saveStatic(html) {
-  const version = versionOf(html);
+  const version = styleVersionOf(html);
   if (!version) return false;
   const name = STATIC_PREFIX + version;
   const cache = await caches.open(name);
@@ -462,6 +478,8 @@ async function saveStatic(html) {
 // page still uses stay, so it keeps working offline until it is saved again.
 async function pruneStatic() {
   const used = new Set([...(await pageVersions()).values()].map((v) => STATIC_PREFIX + v.version));
+  const offline = await savedOfflinePage();
+  if (offline) used.add(STATIC_PREFIX + styleVersionOf(await offline.text()));
   for (const key of await caches.keys()) {
     if (key.startsWith(STATIC_PREFIX) && !used.has(key)) await caches.delete(key);
   }
@@ -578,6 +596,7 @@ async function photo(request) {
 // The saved days that have passed are deleted, with their photos, only once the page is
 // answered: opening the site waits for nothing else (savedDays leaves them out meanwhile).
 const NETWORK_WAIT = 3000;
+const NOTHING_WAIT = 10 * 1000; // then the page that says nothing is saved
 
 function page(e, url) {
   const answer = answerPage(e, url);
@@ -598,7 +617,9 @@ async function answerPage(e, url) {
     return Response.redirect(next.href, 302);
   }
   const day = url.searchParams.get('day') || days[0];
-  const offline = isOffline() || e.request.headers.get('X-Mensaplan-Offline') === '1';
+  // With nothing saved there is nothing to show instead, and no open page to notice that the server is
+  // back (see probe): so it is asked each time, unless the device itself says it is offline.
+  const offline = (days.length > 0 ? isOffline() : self.navigator.onLine === false) || e.request.headers.get('X-Mensaplan-Offline') === '1';
   if (days.includes(day)) {
     if (offline) return savedPage(day, false, days);
     return e.request.headers.get('X-Mensaplan-Page') === '1' ? checkedPage(e, day) : openedPage(e, day, days);
@@ -612,8 +633,13 @@ async function answerPage(e, url) {
     const meal = url.searchParams.get('meal');
     return Response.redirect(new URL(meal ? `/?meal=${encodeURIComponent(meal)}` : '/', self.location).href, 302);
   }
-  // Nothing saved: wait for the network after all.
-  return network.catch(() => Response.error());
+  // Nothing saved: wait for the network after all, but a visitor opening the site not for ever.
+  // In flight mode, iPhones never fail the request (see NETWORK_WAIT).
+  const answer = network.catch(() => null);
+  const opening = e.request.mode === 'navigate';
+  const late = new Promise((resolve) => setTimeout(resolve, NOTHING_WAIT - NETWORK_WAIT, null));
+  const response = await (opening ? Promise.race([answer, late]) : answer);
+  return response || (opening && await savedOfflinePage()) || Response.error();
 }
 
 // checkedPage answers app.js switching to a saved day. It asks the server for the hashes first

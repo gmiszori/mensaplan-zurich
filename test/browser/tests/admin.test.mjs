@@ -135,7 +135,7 @@ inEachBrowser((t) => {
         await s.page.waitForSelector('#features [data-field="errors"] .plot svg');
         const charts = s.page.locator('#features [data-chart="feature"]');
         const n = await charts.count();
-        assert.ok(n >= 26, `${n} features`);
+        assert.ok(n >= 28, `${n} features`);
         assert.equal(await s.page.locator('#features .plot svg').count(), n);
         const ids = await s.page.$$eval('#features clipPath', (all) => all.map((el) => el.id));
         assert.equal(new Set(ids).size, n, 'charts share a clip path');
@@ -147,7 +147,9 @@ inEachBrowser((t) => {
         assert.equal(await legend('lang'), 'en100% · 1 | de0% · 0');
         assert.equal((await legend('stars')).split(' | ').length, 6);
         // Each value of an amount has a colour of its own.
-        const colours = await feature('stars').locator('.legend rect').evaluateAll((all) => all.map((el) => getComputedStyle(el).fill));
+        // Found and read in one step: the page draws its charts again when new data comes, and a
+        // rect no longer on the page has no colour.
+        const colours = await s.page.evaluate(() => [...document.querySelectorAll('#features [data-field="stars"] .legend rect')].map((el) => getComputedStyle(el).fill));
         assert.equal(new Set(colours).size, 6, colours.join());
         if (device === DESKTOP) {
           const box = await feature('lang').locator('.plot').boundingBox();

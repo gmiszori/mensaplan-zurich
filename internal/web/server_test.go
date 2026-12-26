@@ -96,6 +96,12 @@ func TestPageIsSharedCache(t *testing.T) {
 	if redirect.Code != http.StatusFound {
 		t.Fatalf("past day: status = %d", redirect.Code)
 	}
+	if got := redirect.Header().Get("Location"); strings.Contains(got, "was=") {
+		t.Errorf("a link to a day moves on to %s, naming the day as only one to a dish does", got)
+	}
+	if got := get("/?day=2020-01-06&meal=lunch&dish=0a1b2c3d", "").Header().Get("Location"); !strings.Contains(got, "was=2020-01-06") || !strings.Contains(got, "dish=0a1b2c3d") {
+		t.Errorf("a shared dish of a past day moves on to %s, want the dish and the day it was for", got)
+	}
 	if got := redirect.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("redirect: Cache-Control = %q", got)
 	}
@@ -298,6 +304,10 @@ func TestDayHashes(t *testing.T) {
 		if page := get("/?day=" + day).Body.String(); !strings.Contains(page, `data-hash="`+hash+`"`) {
 			t.Errorf("the page of %s doesn't have data-hash=%q", day, hash)
 		}
+	}
+	// Shown in place of a day without menus, with a notice, it is the same day (see menusHash).
+	if page := get("/?day=2099-01-01").Body.String(); !strings.Contains(page, "No menus for") || !strings.Contains(page, `data-hash="`+before[tomorrow]+`"`) {
+		t.Errorf("shown in place of a day without menus, %s doesn't have data-hash=%q", tomorrow, before[tomorrow])
 	}
 	if again := hashes(); again[today] != before[today] {
 		t.Errorf("the hash changed without a change to the menus: %s, then %s", before[today], again[today])
@@ -621,6 +631,23 @@ func TestISODates(t *testing.T) {
 // Browsers get the JavaScript and CSS without comments, as the same types as before, and all
 // other files as they are.
 // An address that doesn't exist: a page with a way to the menus in a browser, else plain text.
+// The page sw.js shows when no day is saved: the same for everyone, and nothing of it in the way of
+// the offline copy (a redirect, or a file of another site).
+func TestOfflinePage(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	h := (&Server{Zone: zone, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/offline", nil))
+	if w.Code != http.StatusOK || w.Header().Get("Content-Security-Policy") == "" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("status %d, headers %v", w.Code, w.Header())
+	}
+	for _, want := range []string{"You&#39;re offline.", "Du bist offline.", `<a class="chip primary" href="">`, "/static/app.css?v="} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+}
+
 func TestNotFound(t *testing.T) {
 	zone, _ := time.LoadLocation("Europe/Zurich")
 	h := (&Server{Zone: zone, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()

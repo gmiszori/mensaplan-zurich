@@ -326,6 +326,60 @@ func TestSuddenlyEmptyPage(t *testing.T) {
 	}
 }
 
+// renamed answers like files, with every dish on the pages called name.
+type renamed struct {
+	files
+	name string
+}
+
+func (r renamed) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := r.files.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	body, _ := io.ReadAll(resp.Body)
+	for _, dish := range r.dishes(req.URL.Path) {
+		body = regexp.MustCompile("(?i)"+regexp.QuoteMeta(dish)).ReplaceAll(body, []byte(r.name)) // the page has some in capitals
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
+	return resp, nil
+}
+
+// dishes are the names of the dishes on a page, as they stand in its data.
+func (r renamed) dishes(path string) (names []string) {
+	client := food2050.New(&http.Client{Transport: r.files})
+	items, _ := client.Week(context.Background(), "https://app.food2050.ch"+path, time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC))
+	for _, list := range items {
+		for _, it := range list {
+			names = append(names, it.Dish.Name.DE)
+		}
+	}
+	return names
+}
+
+// A canteen that lists "Geschlossen" as its dish serves nothing that day. Its page did load, so that
+// is no empty page, whose menus from before would stay.
+func TestClosedDay(t *testing.T) {
+	site := files{"/a": "week-2026-10.html"}
+	r := newTestRefresher(t, site)
+	r.Catalog = &catalog.Catalog{Canteens: []catalog.Canteen{
+		{ID: "a", Lunch: "11:00-14:00", Food2050: []catalog.Food2050Page{{URL: "https://app.food2050.ch/a", Meal: "lunch"}}},
+	}}
+	monday := time.Date(2026, 10, 26, 0, 0, 0, 0, r.Zone)
+	r.refreshFood2050(context.Background(), monday)
+	if len(r.Store.On("2026-10-26")["a"].Lunch.Dishes) == 0 {
+		t.Fatal("the menus weren't stored")
+	}
+	r.Food2050 = food2050.New(&http.Client{Transport: renamed{site, "Geschlossen"}})
+	r.refreshFood2050(context.Background(), monday)
+	if day, ok := r.Store.On("2026-10-26")["a"]; ok {
+		t.Errorf("closed, but serves %+v", day.Lunch.Dishes)
+	}
+	if got := r.run.Pages; len(got) != 1 || got[0].Result != monitor.PageOK || r.run.Food2050 != "" {
+		t.Errorf("pages %+v, error %q; want the page to count as loaded", got, r.run.Food2050)
+	}
+}
+
 // newTestRefresher has three canteens on FOOD2050, whose pages come from site, and an empty
 // store.
 func newTestRefresher(t *testing.T, site files) *Refresher {

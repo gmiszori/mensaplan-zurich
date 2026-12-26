@@ -128,21 +128,39 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /admin/", s.Admin)
 		mux.Handle("POST /admin/", s.Admin) // the buttons under Manage
 	}
+	mux.HandleFunc("GET /offline", s.offlinePage())
 	mux.HandleFunc("GET /", missing) // every other address
 	return securityHeaders(mux)
+}
+
+// offlinePage is what sw.js saves to show when the site opens without a connection and it has no
+// saved day left to show.
+func (s *Server) offlinePage() http.HandlerFunc {
+	page := s.plainPage("templates/offline.html")
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(page)
+	}
+}
+
+// plainPage renders a page without menus, once.
+func (s *Server) plainPage(name string) []byte {
+	var page bytes.Buffer
+	err := template.Must(template.ParseFS(files, name)).Execute(&page, pageData{
+		Lang: pageLang, T: func(key string, args ...any) string { return translate(pageLang, key, args...) }, B: tr, Version: s.version,
+	})
+	if err != nil {
+		panic(err) // TestNotFound and TestOfflinePage keep them valid
+	}
+	return page.Bytes()
 }
 
 // notFoundPage answers for an address that doesn't exist: with a page that leads to the menus
 // for someone who opened it in a browser, and one line of text for anything else (scripts and
 // scanners). The page is always the same, so it is made once, and says nothing of the address.
 func (s *Server) notFoundPage() http.HandlerFunc {
-	var page bytes.Buffer
-	err := template.Must(template.ParseFS(files, "templates/notfound.html")).Execute(&page, pageData{
-		Lang: pageLang, T: func(key string, args ...any) string { return translate(pageLang, key, args...) }, B: tr, Version: s.version,
-	})
-	if err != nil {
-		panic(err) // TestNotFound keeps it valid
-	}
+	page := s.plainPage("templates/notfound.html")
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !strings.Contains(r.Header.Get("Accept"), "text/html") {
@@ -151,7 +169,7 @@ func (s *Server) notFoundPage() http.HandlerFunc {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write(page.Bytes())
+		_, _ = w.Write(page)
 	}
 }
 
@@ -197,6 +215,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 				q.Set("day", today)
 			} else {
 				q.Del("day")
+			}
+			if q.Get("dish") != "" {
+				q.Set("was", day) // a shared dish's link: app.js says that its day has passed (see share.js)
 			}
 			// Not kept by Cloudflare either: "today" changes at midnight.
 			w.Header().Set("Cache-Control", "no-store")

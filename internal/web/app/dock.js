@@ -1,4 +1,8 @@
-// ---------- the floating buttons on iPhones ----------
+// ---------- the floating buttons on phones ----------
+//
+// While the keyboard is open, they are away (html[data-typing], see app.css): an iPhone doesn't make
+// the page's window smaller for it but pushes the window up and down behind it, and the buttons,
+// fixed to that, go under the keyboard and back out. They return once it is gone (watchKeyboard).
 //
 // iOS sometimes draws what is fixed to the window (the day picker, "Back to today") where it was
 // for another window: far too high, after the keyboard closed or the page scrolled by itself, and
@@ -49,3 +53,50 @@ if (placesDocksWrong) {
     if (document.visibilityState === 'visible') soon(false);
   });
 }
+
+// ---- the keyboard ----
+
+// It comes with a text field that is tapped. Not on a computer, nor with a keyboard of its own on a
+// tablet: if the window hasn't become smaller after a while, the buttons come back. Android can put
+// it away and leave the field as it is: then the window is as large as before again.
+const KEYBOARD_LEAST = 120; // px it takes at least, more than a browser's own bars
+const KEYBOARD_WAIT = 1000; // ms until it is there
+const byFinger = window.matchMedia('(pointer: coarse)');
+function watchKeyboard() {
+  const view = window.visualViewport;
+  let full = 0; // the window's height without it
+  let seen = false;
+  let timer;
+  const buttonsBack = (after) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      root.removeAttribute('data-typing');
+      followScreen();
+    }, after);
+  };
+  document.addEventListener('focusin', () => {
+    if (!typing() || !byFinger.matches) return;
+    if (!root.hasAttribute('data-typing')) {
+      full = view?.height ?? 0;
+      seen = false;
+    }
+    clearTimeout(timer);
+    root.toggleAttribute('data-typing', true);
+    followScreen();
+    if (!isIPhone && !seen) buttonsBack(KEYBOARD_WAIT);
+  });
+  // A little after it has gone, once the buttons have been placed anew (see placeDocks).
+  document.addEventListener('focusout', () => {
+    if (root.hasAttribute('data-typing')) buttonsBack(DOCK_REST + 50);
+  });
+  view?.addEventListener('resize', () => {
+    if (!root.hasAttribute('data-typing')) return;
+    if (view.height < full - KEYBOARD_LEAST) {
+      seen = true;
+      if (typing()) clearTimeout(timer);
+    } else if (seen || !typing()) {
+      buttonsBack(DOCK_REST + 50);
+    }
+  });
+}
+watchKeyboard();

@@ -63,8 +63,10 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
     if (response.redirected && asked && new URL(response.url).searchParams.get('day') !== asked) throw new Error('not saved');
     url = response.url;
     html = await response.text();
-  } catch {
+  } catch (error) {
     if (!current()) return; // a newer switch took over
+    // sw.js tells when the server can't be reached. Without it, a request that failed does.
+    if (!hasWorker() && !/^(status|not saved)/.test(error.message)) setConnection('offline');
     switching = null;
     clearTimeout(giveUp);
     clearTimeout(slow);
@@ -182,12 +184,13 @@ document.addEventListener('load', (e) => {
 // With keep, it is newer menus of the same day: the meal shown and the scrolling stay.
 function showDay(doc, keep = false) {
   showPhotos(doc);
-  showAroundMenus(doc);
+  showAroundMenus(doc, keep);
   grid.replaceChildren(...doc.getElementById('canteens').children);
   cards = [...grid.querySelectorAll('.canteen')];
   isToday = body.dataset.date === zurichDate();
   searchText = buildSearchText();
   if (!keep) {
+    state.mealPicked = false; // the address has the meal, if one was picked
     state.meal = firstMeal();
     showMealLabel();
     if (new URLSearchParams(location.search).has('meal')) mealOnLinks();
@@ -205,8 +208,10 @@ function showDay(doc, keep = false) {
 }
 
 // showAroundMenus puts in what goes with the day of doc besides its menus: the notes above
-// them, the days in the picker, the day it names and the time of the last refresh.
-function showAroundMenus(doc) {
+// them, the days in the picker, the day it names and the time of the last refresh. With keep, doc has
+// newer menus of the same day: the notes are still true ("No menus for Saturday …"), unless there
+// were no menus at all before.
+function showAroundMenus(doc, keep = false) {
   // The canteens that serve nothing that day; a page saved before they were listed has none.
   const idle = doc.getElementById('not-serving');
   if (idle) document.getElementById('not-serving')?.replaceWith(document.importNode(idle, true));
@@ -218,8 +223,10 @@ function showAroundMenus(doc) {
   }
   // The server's note ("No menus for Saturday …") and the notes this script wrote for the
   // day before.
-  for (const note of document.querySelectorAll('main > p.notice:not([id])')) note.remove();
-  offlineNotice.after(...doc.querySelectorAll('main > p.notice:not([id])'));
+  if (!keep || cards.length === 0) {
+    for (const note of document.querySelectorAll('main > p.notice:not([id])')) note.remove();
+    offlineNotice.after(...doc.querySelectorAll('main > p.notice:not([id])'));
+  }
   // Offline, the notice stays, with the time of the menus now shown.
   if (!body.dataset.saved) shownAt = Date.now();
   if (connection === 'offline') showOffline();

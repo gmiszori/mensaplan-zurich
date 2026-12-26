@@ -81,6 +81,7 @@ document.addEventListener('keydown', (e) => {
 // Picking a meal or a day closes the picker.
 for (const button of document.querySelectorAll('[data-meal-button]')) {
   button.addEventListener('click', () => {
+    state.mealPicked = true;
     setMeal(button.dataset.mealButton);
     showPicker(false);
   });

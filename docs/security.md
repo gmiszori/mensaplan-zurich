@@ -15,6 +15,9 @@ What protects the site, its server and its visitors. To report a vulnerability, 
 - **No cookies, no readable settings on the server.** The page is the same for everyone; the
   language and all other settings are applied in the browser. There is nothing for the server to
   parse per visitor, and request headers are capped at 32 KB.
+- **Searches and habits stay in the browser.** The search runs on the page, so nothing typed is sent
+  anywhere. Which canteens someone usually opens is kept in the browser only, to sort them, and isn't
+  part of a sync chain either.
 - **Sync chains are encrypted and anonymous.** A visitor can keep their settings the same on
   their devices. The first device makes a random 256-bit secret, which the others get through a
   link (or its QR code) that has it after `#`, so it never reaches the server or Cloudflare. From
@@ -38,9 +41,11 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's
   own pages, and at most 10 a second overall. Counts (how often a week was opened since the last
   report, say) come in ranges; an error is named by its place in `app.js` alone, a part and a
-  line the server checks against its own script, never by its message. Each field, and the 10
-  minutes the report arrived in, is added to the day's totals on its own, never in combination;
-  nothing else about the request is kept. Totals are kept for 90 days.
+  line the server checks against its own script, never by its message. A report says whether dishes are
+  sorted by goals, never by which, as low salt, say, could hint at someone's health. Whether it comes
+  from a phone or a computer is told by the shape of the screen, not by the browser's name. Each
+  field, and the 10 minutes the report arrived in, is added to the day's totals on its own, never in
+  combination; nothing else about the request is kept. Totals are kept for 90 days.
 - **Made-up reports cost work.** Each report brings the solution of a puzzle from
   `GET /api/stats/challenge` (proof of work), which a phone solves in a background worker in
   about a second. Each puzzle counts once, for 10 minutes, and is signed with a key

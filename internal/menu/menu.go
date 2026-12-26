@@ -32,7 +32,7 @@ type Dish struct {
 	Diet        string     `json:"diet,omitempty"`      // vegan, vegetarian, meat, fish, or "" when unknown
 	Allergens   []string   `json:"allergens,omitempty"` // ids from the Allergens list
 	Prices      Prices     `json:"prices"`
-	Per100g     bool       `json:"per100g,omitempty"`   // buffets are sold by weight
+	Per100g     bool       `json:"per100g,omitempty"`   // buffets are sold by weight, some dishes too (see SoldByWeight)
 	Photo       string     `json:"photo,omitempty"`     // URL of the full-size photo at the source, "" if none
 	Nutrition   *Nutrition `json:"nutrition,omitempty"` // nil if the source published none
 }

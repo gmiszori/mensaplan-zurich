@@ -4,7 +4,7 @@
 // plays flight mode.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connection, forgetPhotos, inEachBrowser, noticeShown, openSite, switchTo, waitFor } from './helpers.mjs';
+import { connection, forgetPhotos, inEachBrowser, launch, noticeShown, openSite, switchTo, waitFor } from './helpers.mjs';
 
 inEachBrowser((t) => {
   test('the footer says when the menus were last fetched, also on a saved page whose menus stayed the same', async () => {
@@ -111,6 +111,104 @@ inEachBrowser((t) => {
       assert.ok(ms < 2500, `the menus took ${ms} ms`);
       await page.waitForFunction(() => !document.getElementById('offline').hidden, null, { timeout: 2000 });
       assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  // As in the browsers within other apps on iPhones.
+  test('without service workers, the days switch, and the connection is noticed all the same', async () => {
+    const s = await launch(t);
+    try {
+      const { page } = s;
+      await s.context.addInitScript(() => {
+        delete Navigator.prototype.serviceWorker;
+        localStorage.setItem('mp-tips', JSON.stringify({ done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+      });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      assert.equal(await page.evaluate(() => 'serviceWorker' in navigator), false);
+      const days = await page.$$eval('.cal a[data-day-link]', (links) => links.map((a) => new URL(a.href).searchParams.get('day')));
+      const visible = () => page.$eval('#canteens', (grid) => getComputedStyle(grid).opacity);
+      await switchTo(page, days[1]);
+      assert.equal(await visible(), '1', 'the menus stayed faded out');
+
+      // The connection goes, without the device saying so: a day picked doesn't come.
+      await t.site.mode('down=1');
+      await page.click('#when');
+      await page.waitForSelector('#when.morphed', { state: 'attached' });
+      await page.click(`.cal a[href="/?day=${days[2]}"]`);
+      await page.waitForFunction(() => !document.getElementById('offline').hidden);
+      assert.equal(await page.evaluate(() => document.body.dataset.date), days[1]);
+      assert.equal(await visible(), '1');
+      // Back: noticed within the next check.
+      await t.site.mode();
+      await page.waitForFunction(() => document.getElementById('offline').hidden
+        && document.querySelectorAll('.cal a.unsaved').length === 0, null, { timeout: 15000 });
+      await switchTo(page, days[2]);
+      assert.equal(await visible(), '1');
+
+      // New menus come into the page here too.
+      await page.evaluate(() => { window.samePage = true; });
+      await t.site.change(days[2]);
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await waitFor(page, () => [...document.querySelectorAll('.name-text')].some((n) => n.textContent.endsWith('(changed)')));
+      assert.equal(await page.evaluate(() => window.samePage), true);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  // As with "Block all cookies": reading localStorage throws.
+  test('with all site data blocked, the menus show and the settings work until the page closes', async () => {
+    const s = await launch(t, { isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await t.site.mode('release=1'); // with what's new to tell
+    try {
+      const { page } = s;
+      await s.context.addInitScript(() => {
+        Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Access is denied for this document.', 'SecurityError'); } });
+      });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'), null, { timeout: 3000 });
+      assert.equal(await page.locator('.dishes:not([hidden])[data-meal="lunch"]').count() > 0
+        && await page.locator('.dishes:not([hidden])[data-meal="dinner"]').count() > 0, false, 'lunch and dinner at once');
+      assert.equal(await page.locator('.canteen:not([hidden]) [data-status]:not([hidden])').count(), 4);
+      assert.equal(await page.locator('.tip:not([hidden])').count(), 0, 'a tip that would show on every visit');
+      assert.equal(await page.locator('dialog[open]').count(), 0, "what's new, on every visit");
+      await page.click('#open-settings');
+      await page.click('[data-setting="diet"] button[value="vegan"]');
+      assert.deepEqual(await page.$$eval('.dish', (dishes) => [...new Set(dishes.filter((d) => !d.hidden).map((d) => d.dataset.diet))]), ['vegan']);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('opened offline with no saved day left, the site says so, and opens once back', async () => {
+    const s = await openSite(t);
+    try {
+      let { page } = s;
+      // As after some weeks: every saved day has passed.
+      await waitFor(page, async () => Boolean(await (await caches.open('mp-offline')).match('/offline')));
+      await page.goto('about:blank');
+      await page.goto(`${t.site.url}/offline`); // a page that saves nothing
+      await page.evaluate(async () => { for (const name of ['mp-pages', 'mp-past', 'mp-photos']) await caches.delete(name); });
+      for (const mode of ['down=1', 'hang=1']) {
+        await t.site.mode(mode);
+        page = await s.reopen();
+        await page.goto(`${t.site.url}/`, { timeout: 20000 });
+        assert.equal(await page.locator('h1').innerText(), "You're offline.", mode);
+        assert.match(await page.locator('main p').innerText(), /No menus are saved/);
+        // In the site's own look.
+        assert.equal(await page.$eval('.chip', (chip) => getComputedStyle(chip).borderTopLeftRadius !== '0px'), true);
+      }
+      await t.site.mode();
+      await page.click('main .chip');
+      await page.waitForFunction(() => document.querySelectorAll('.canteen').length > 0);
     } finally {
       await t.site.mode();
       await s.close();

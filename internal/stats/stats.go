@@ -6,11 +6,11 @@
 // it also says how often a few things were done since the browser's last report (in ranges:
 // weeks opened, dishes shared, ...), and where in the site's own script an error happened, if
 // one did: the part of app.js and the line, never the error's message, which could hold text
-// of the page. It carries no identifier, and nothing about the request (address, headers) is
-// kept but the 10 minutes it arrived in. Each
-// field, and that time, is counted on its own into the day's totals (monitor.CountUsage),
-// never in combination with the others, so no one's set of answers can be pieced together
-// again.
+// of the page. Since version 4 it says whether the browser is on a phone or a computer, and
+// whether dishes are sorted by goals. It carries no identifier, and nothing about the request
+// (address, headers) is kept but the 10 minutes it arrived in. Each field, and that time, is
+// counted on its own into the day's totals (monitor.CountUsage), never in combination with the
+// others, so no one's set of answers can be pieced together again.
 //
 // Each report brings the solution of a puzzle the server set (see puzzle.go), which makes
 // sending many made-up ones cost computing time.
@@ -28,9 +28,9 @@ import (
 )
 
 // Version is the newest report format this code reads ("v"). Version 2 added the puzzle ("c"
-// and "n"), version 3 the fields of Since and the error's place. Reports of version 2 still
-// count: pages saved before an update send them until they are reloaded.
-const Version = 3
+// and "n"), versions 3 and 4 the fields of Since, and version 3 the error's place. Reports of
+// versions 2 and 3 still count: pages saved before an update send them until they are reloaded.
+const Version = 4
 
 // Fields lists every field of a report with the values it may have. A report must have
 // exactly the fields of its version (see Since), and, from version 3 on, "error".
@@ -47,7 +47,7 @@ var Fields = map[string][]string{
 	"near":         yesNo,                            // nearest first
 	"open":         yesNo,                            // open now only
 	"budget":       yesNo,                            // has a budget limit
-	"search":       yesNo,                            // the search bar is on
+	"search":       yesNo,                            // the search bar is open
 	"openAll":      yesNo,                            // expanded dishes
 	"noFooter":     yesNo,                            // footer removed
 	"informatiker": yesNo,                            // the hidden Informatiker mode is on
@@ -62,12 +62,16 @@ var Fields = map[string][]string{
 	"starsAdded":    amount, // dishes starred
 	"offline":       amount, // page views that went offline
 	"errors":        amount, // script errors
+	// Since version 4.
+	"device": {"phone", "computer"}, // by the screen's shape; tablets count as computers
+	"goals":  yesNo,                 // dishes sorted by what matters to the visitor, never by what
 }
 
 // Since is the report version that added a field; the others are in every version.
 var Since = map[string]int{
 	"protein": 3, "hideNutrition": 3, "news": 3, "weeks": 3, "shares": 3, "sharedOpens": 3,
 	"upcomingOpens": 3, "starsAdded": 3, "offline": 3, "errors": 3,
+	"device": 4, "goals": 4,
 }
 
 // ErrorField is the field, from version 3 on, of where the last script error since the
@@ -166,7 +170,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // parse checks a report and returns its fields, and its puzzle's challenge and nonce, or false
-// if it isn't exactly a report of version 2 or 3. place says whether an error's place is known.
+// if it isn't exactly a report of versions 2 to 4. place says whether an error's place is known.
 func parse(raw []byte, place func(string) bool) (fields map[string]string, token, nonce string, ok bool) {
 	var report map[string]json.RawMessage
 	if json.Unmarshal(raw, &report) != nil {

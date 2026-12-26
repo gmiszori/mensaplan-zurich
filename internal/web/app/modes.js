@@ -41,6 +41,7 @@ function showMode() {
   showPhotos();
   refreshStatus();
   if (!offlineNotice.hidden) showOffline(); // its time, written in the mode's way
+  showHint();
   document.getElementById('mode-switch').setAttribute('aria-checked', String(Boolean(mode())));
   if (mode() === 'informatiker') nerdText();
   else plainText();

@@ -58,6 +58,7 @@
   <symbol id="diet-fish" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4.6 8C6.1 5.3 8.1 4 10.1 4c2 0 3.6 1.4 4.6 4-1 2.6-2.6 4-4.6 4-2 0-4-1.3-5.5-4zm7.9-.9a.9.9 0 1 0 0 1.8.9.9 0 0 0 0-1.8z"/><path d="M5.6 8 1.3 4.7v6.6z"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.2" y2="16.2"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
   <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></symbol>
@@ -72,14 +73,15 @@
 </svg>
 
 <!-- The top bar follows the page out of the screen while scrolling down and back in while
-     scrolling up (see app.js). The search row shows only when the visitor turned it on in the
-     settings (boot.js sets html[data-search] before anything is drawn). The boxes around it let
-     the browser move it (see topbar.js). -->
+     scrolling up (see app.js). The search row shows once the visitor opens it with the button beside
+     the settings, until they close it again (boot.js sets html[data-search] before anything is
+     drawn). The boxes around it let the browser move it (see topbar.js). -->
 <div class="bar-track" id="bar-track"><div class="bar-run"><div class="bar-glass" aria-hidden="true"></div><div class="bar-place">
 <header class="topbar" id="topbar">
   <div class="container site-header">
     <h1 class="brand-title"><a class="brand" href="/">{{call .B "brand"}}</a></h1>
     <div class="header-actions">
+      <button class="icon-btn" type="button" id="open-search" aria-expanded="false" aria-controls="search" aria-label="{{call .T "search"}}" data-i18n="aria-label:search"><svg><use href="#i-search"/></svg></button>
       <button class="icon-btn" type="button" id="open-settings" aria-label="{{call .T "settings"}}" data-i18n="aria-label:settings"><svg><use href="#i-settings"/></svg></button>
     </div>
   </div>
@@ -87,8 +89,8 @@
     <!-- The hint is a span rather than a placeholder, so it shows in the visitor's language
          right away (see html[lang] in app.css). -->
     <label class="search-box">
-      <input class="search" id="search" type="search" placeholder=" " autocomplete="off" aria-label="{{call .T "search"}}" data-i18n="aria-label:search">
-      <span class="search-hint" aria-hidden="true">{{call .B "search"}}</span>
+      <input class="search" id="search" type="search" placeholder=" " autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="{{call .T "search"}}" data-i18n="aria-label:search">
+      <span class="search-hint" aria-hidden="true">{{call .B "searchHint"}}<span class="search-try"></span></span>
     </label>
   </div>
 </header>
@@ -135,6 +137,9 @@
   <p class="notice offline" id="offline" hidden><svg aria-hidden="true"><use href="#i-wifi-off"/></svg><span id="offline-text"></span></p>
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   <p class="notice" id="starred-hits" hidden></p>
+  <!-- While every dish shows, whatever the filters (see showAll in app.js). -->
+  <p class="notice" id="search-note" aria-live="polite" hidden></p>
+  <p class="notice" id="all-shown" hidden><span></span> <button class="link" type="button">{{call .B "filtersBack"}}</button></p>
 
   <!-- Tips for new visitors, each shown until dismissed (see tips.js). -->
   <!-- Each card: an icon, its title and text, and "Later" (again tomorrow) beside its button. -->
@@ -212,6 +217,10 @@
               <img class="photo" data-src="{{largePhoto .Photo}}" alt="" hidden>{{end}}
               <span class="dish-name"><span class="starred-mark" aria-hidden="true">★ </span>{{.DietIcon}}<span class="name-text">{{.Name}}</span>{{if .Line}} {{.Line}}{{end}}</span>
               <span class="price"><span class="price-value">{{price .Prices.Student}}</span>{{if .Per100g}}<small>/100g</small>{{end}}{{if .New}}<span class="dish-new">{{call $.B "newDish"}}</span>{{end}}</span>
+              {{- /* Shows below the description, which has to come last here: see menusIn in sw.js. */}}
+              {{- if not .AllergenIDs}}
+              <span class="no-allergens">{{call $.B "noAllergenInfo"}}</span>
+              {{- end}}
               <span class="dish-desc">{{.Description}}</span>
             </summary>
             <!-- Built by app.js the first time the dish opens (see addDetail), so the page
@@ -258,13 +267,21 @@
       </dl>
     </dd>
   </template>
-  <!-- An empty plate, set with a fork and a knife: nothing served. -->
-  <p class="empty" id="no-results" hidden><svg class="empty-plate" viewBox="0 0 80 56" aria-hidden="true">
+  <!-- An empty plate, set with a fork and a knife: nothing served, or nothing that fits the filters.
+       Then it says which ones are on, and leads to the settings or to every dish (see showEmpty in
+       app.js). -->
+  <div class="empty" id="no-results" hidden><svg class="empty-plate" viewBox="0 0 80 56" aria-hidden="true">
     <circle class="plate" cx="40" cy="28" r="19"/>
     <circle class="rim" cx="40" cy="28" r="12.5"/>
     <path class="cutlery" d="M7 10v8M10 10v8M13 10v8M7 18a3 3 0 0 0 6 0M10 21v25"/>
     <path class="cutlery" d="M70 46V10c3 1 4.5 7 4 15h-4"/>
-  </svg><span id="no-results-text">{{call .B "noResults"}}</span></p>
+  </svg><span id="no-results-text">{{call .B "noResults"}}</span>
+    <p class="empty-filters" hidden></p>
+    <div class="empty-buttons" hidden>
+      <button class="chip" type="button" id="empty-settings">{{call .B "settings"}}</button>
+      <button class="chip primary" type="button" id="empty-all">{{call .B "showAll"}}</button>
+    </div>
+  </div>
 
   <!-- While searching, the matches of the coming days, after the day's own (see upcoming.js). -->
   <section class="upcoming" id="upcoming" aria-labelledby="upcoming-title" hidden>
@@ -322,8 +339,17 @@
          choices. Where the buttons don't fit, app.js shows a dropdown in their place (see
          fitControls). -->
     <section class="setting-group">
-      <h3 class="group-title">{{call .B "groupSorting"}}</h3>
-      <button class="setting nav-row" type="button" data-open-page="campuses"><span class="nav-title">{{call .B "setCampuses"}}</span><span class="nav-value" data-summary="campuses"></span></button>
+      <h3 class="group-title">{{call .B "groupFood"}}</h3>
+      <div class="setting">
+        <div class="setting-head">
+          <h4>{{call .B "setPrices"}}</h4>
+          <div class="segmented" data-setting="price">
+            <button type="button" value="student" aria-pressed="true">{{call .B "student"}}</button>
+            <button type="button" value="staff" aria-pressed="false">{{call .B "staff"}}</button>
+            <button type="button" value="external" aria-pressed="false">{{call .B "external"}}</button>
+          </div>
+        </div>
+      </div>
       <div class="setting">
         <div class="setting-head">
           <h4>{{call .B "setDiet"}}</h4>
@@ -335,20 +361,6 @@
         </div>
       </div>
       <button class="setting nav-row" type="button" data-open-page="hide"><span class="nav-title">{{call .B "setAllergens"}}</span><span class="nav-value" data-summary="hide"></span></button>
-      <button class="setting nav-row" type="button" data-open-page="star"><span class="nav-title">{{call .B "setStarred"}}</span><span class="nav-value" data-summary="star"></span></button>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-near">{{call .B "setNear"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-near" data-setting="near"></button>
-        </div>
-        <p class="setting-error" id="near-error" hidden></p>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-open">{{call .B "setOpenNow"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-open" data-setting="open"></button>
-        </div>
-      </div>
       <div class="setting">
         <h4 id="budget-title">{{call .B "setBudget"}}</h4>
         <div class="budget">
@@ -358,72 +370,31 @@
         </div>
         <label class="check"><input type="checkbox" id="over-below">{{call .B "setOverBelow"}}</label>
       </div>
+      <button class="setting nav-row" type="button" data-open-page="star"><span class="nav-title">{{call .B "setStarred"}}</span><span class="nav-value" data-summary="star"></span></button>
     </section>
-    <!-- The features that can be turned on and off. -->
     <section class="setting-group">
-      <h3 class="group-title">{{call .B "groupFeatures"}}</h3>
+      <h3 class="group-title">{{call .B "groupSorting"}}</h3>
+      <button class="setting nav-row" type="button" data-open-page="goals"><span class="nav-title">{{call .B "setGoals"}}</span><span class="nav-value" data-summary="goals"></span></button>
+    </section>
+    <section class="setting-group">
+      <h3 class="group-title">{{call .B "groupCanteens"}}</h3>
+      <button class="setting nav-row" type="button" data-open-page="campuses"><span class="nav-title">{{call .B "setCampuses"}}</span><span class="nav-value" data-summary="campuses"></span></button>
       <div class="setting">
         <div class="setting-head">
-          <h4 id="set-search">{{call .B "setSearch"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-search" data-setting="search"></button>
+          <h4 id="set-open">{{call .B "setOpenNow"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-open" data-setting="open"></button>
         </div>
       </div>
       <div class="setting">
         <div class="setting-head">
-          <h4 id="set-protein">{{call .B "setProtein"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-protein" data-setting="protein"></button>
+          <h4 id="set-near">{{call .B "setNear"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-near" data-setting="near"></button>
         </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-cheapest">{{call .B "setCheapest"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-cheapest" data-setting="cheapest"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-openAll">{{call .B "setOpenAll"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-openAll" data-setting="openAll"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-hideNutrition">{{call .B "setNoNutrition"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-hideNutrition" data-setting="hideNutrition"></button>
-        </div>
-      </div>
-      <!-- Only in the Informatiker mode, which it turns off (see setMode in app.js). -->
-      <div class="setting" data-mode-text="informatiker">
-        <div class="setting-head">
-          <h4 id="set-mode"><code>{{call .B "setMode"}}</code></h4>
-          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-mode" id="mode-switch"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-news">{{call .B "setNews"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-news" data-setting="news" data-default="on"></button>
-        </div>
-      </div>
-      <div class="setting">
-        <div class="setting-head">
-          <h4 id="set-noFooter">{{call .B "setNoFooter"}}</h4>
-          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-noFooter" data-setting="noFooter"></button>
-        </div>
+        <p class="setting-error" id="near-error" hidden></p>
       </div>
     </section>
     <section class="setting-group">
-      <h3 class="group-title">{{call .B "groupApp"}}</h3>
-      <div class="setting">
-        <div class="setting-head">
-          <h4>{{call .B "setPrices"}}</h4>
-          <div class="segmented" data-setting="price">
-            <button type="button" value="student" aria-pressed="true">{{call .B "student"}}</button>
-            <button type="button" value="staff" aria-pressed="false">{{call .B "staff"}}</button>
-            <button type="button" value="external" aria-pressed="false">{{call .B "external"}}</button>
-          </div>
-        </div>
-      </div>
+      <h3 class="group-title">{{call .B "groupDisplay"}}</h3>
       <!-- Stays where it is on screen when the language changes, although the texts above it
            change length (see keepInPlace in app.js). -->
       <div class="setting" id="lang-setting">
@@ -445,6 +416,55 @@
           </div>
         </div>
       </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-openAll">{{call .B "setOpenAll"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-openAll" data-setting="openAll"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-protein">{{call .B "setProtein"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-protein" data-setting="protein"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-hideNutrition">{{call .B "setNoNutrition"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-hideNutrition" data-setting="hideNutrition"></button>
+        </div>
+      </div>
+      <!-- Only in the Informatiker mode, which it turns off (see setMode in app.js). -->
+      <div class="setting" data-mode-text="informatiker">
+        <div class="setting-head">
+          <h4 id="set-mode"><code>{{call .B "setMode"}}</code></h4>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-mode" id="mode-switch"></button>
+        </div>
+      </div>
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-noFooter">{{call .B "setNoFooter"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="set-noFooter" data-setting="noFooter"></button>
+        </div>
+      </div>
+    </section>
+    {{- if .Sync}}
+    <section class="setting-group">
+      <h3 class="group-title">{{call .B "groupSync"}}</h3>
+      <button class="setting nav-row" type="button" data-open-page="sync"><span class="nav-title">{{call .B "setSync"}}</span><span class="nav-value" id="sync-summary"></span></button>
+    </section>
+    {{- end}}
+    <section class="setting-group">
+      <h3 class="group-title">{{call .B "groupAbout"}}</h3>
+      {{- with .Changes}}
+      <button class="setting nav-row" type="button" data-open-page="changes"><span class="nav-title">{{call $.B "changes"}}</span><span class="nav-value">{{$.Release}}</span></button>
+      {{- end}}
+      <div class="setting">
+        <div class="setting-head">
+          <h4 id="set-news">{{call .B "setNews"}}</h4>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="set-news" data-setting="news" data-default="on"></button>
+        </div>
+      </div>
       {{- if .Stats}}
       <!-- On unless turned off (data-default): see sendStats in app.js. -->
       <div class="setting">
@@ -457,18 +477,6 @@
           </div>
         </div>
       </div>
-      {{- end}}
-    </section>
-    {{- if .Sync}}
-    <section class="setting-group">
-      <h3 class="group-title">{{call .B "groupSync"}}</h3>
-      <button class="setting nav-row" type="button" data-open-page="sync"><span class="nav-title">{{call .B "setSync"}}</span><span class="nav-value" id="sync-summary"></span></button>
-    </section>
-    {{- end}}
-    <section class="setting-group">
-      <h3 class="group-title">{{call .B "groupFeedback"}}</h3>
-      {{- with .Changes}}
-      <button class="setting nav-row" type="button" data-open-page="changes"><span class="nav-title">{{call $.B "changes"}}</span><span class="nav-value">{{$.Release}}</span></button>
       {{- end}}
       <div class="setting">
         <p>{{call .B "feedbackHelp"}} {{email "mensa@miszori.dev"}}. {{call .B "feedbackReply"}}</p>
@@ -495,6 +503,26 @@
     <div class="choice-list" data-setting="hide">
       {{range .Allergens}}<button class="choice" type="button" value="{{.ID}}" aria-pressed="false">{{.Name}}</button>{{end}}
     </div>
+    <p class="choice-note">{{call .B "allergensNote"}}</p>
+  </div>
+  <!-- What the dishes are sorted by (see goals.js): the chosen ones show their place, 1 or 2. -->
+  <div class="sheet-page" data-page="goals" hidden>
+    <div class="sheet-head">
+      <button class="icon-btn sheet-back" type="button" aria-label="{{call .T "back"}}" data-i18n="aria-label:back"><svg><use href="#i-chevron-left"/></svg></button>
+      <h2 class="sheet-title">{{call .B "setGoals"}}</h2>
+      <button class="icon-btn sheet-close" type="button" aria-label="{{call .T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
+    </div>
+    <div class="choice-list" data-setting="goals">
+      <button class="choice" type="button" value="price" aria-pressed="false">{{call .B "goalPrice"}}</button>
+      <button class="choice" type="button" value="protein" aria-pressed="false">{{call .B "goalProtein"}}</button>
+      <button class="choice" type="button" value="lessEnergy" aria-pressed="false">{{call .B "goalLessEnergy"}}</button>
+      <button class="choice" type="button" value="moreEnergy" aria-pressed="false">{{call .B "goalMoreEnergy"}}</button>
+      <button class="choice" type="button" value="fat" aria-pressed="false">{{call .B "goalFat"}}</button>
+      <button class="choice" type="button" value="carbs" aria-pressed="false">{{call .B "goalCarbs"}}</button>
+      <button class="choice" type="button" value="sugar" aria-pressed="false">{{call .B "goalSugar"}}</button>
+      <button class="choice" type="button" value="salt" aria-pressed="false">{{call .B "goalSalt"}}</button>
+    </div>
+    <p class="choice-note">{{call .B "goalsNote"}}</p>
   </div>
   <div class="sheet-page" data-page="star" hidden>
     <div class="sheet-head">
@@ -617,6 +645,8 @@
 
 <!-- A canteen's week: each day's dishes, one line each (see week.js). -->
 <dialog class="sheet" id="week" aria-labelledby="week-title" tabindex="-1" autofocus>
+  <!-- Stays in place while the days scroll. -->
+  <div class="week-top">
   <div class="sheet-head">
     <h2 class="sheet-title" id="week-title"></h2>
     <button class="icon-btn sheet-close" type="button" id="close-week" aria-label="{{call .T "close"}}" data-i18n="aria-label:close"><svg><use href="#i-x"/></svg></button>
@@ -631,6 +661,7 @@
   <div class="segmented week-meal" role="group" aria-label="{{call .T "meal"}}" data-i18n="aria-label:meal">
     <button type="button" data-week-meal="lunch">{{call .B "lunch"}}</button>
     <button type="button" data-week-meal="dinner">{{call .B "dinner"}}</button>
+  </div>
   </div>
   <div class="week-days"></div>
 </dialog>

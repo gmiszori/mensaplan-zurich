@@ -46,7 +46,7 @@ const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 // never thrown away. To change the format: add a step to MIGRATIONS and raise
 // SETTINGS_VERSION. boot.js reads lang and theme before this runs, so those two keep their
 // meaning in every version.
-const SETTINGS_VERSION = 2;
+const SETTINGS_VERSION = 3;
 const MIGRATIONS = {
   // 0, settings saved before they had a version: the same format as version 1, which added
   // the nutrition setting (off unless set).
@@ -54,6 +54,12 @@ const MIGRATIONS = {
   // 1: the "always show nutrition" setting is gone.
   1: (s) => {
     delete s.nutrition;
+    return s;
+  },
+  // 2: "Cheapest first" became one of the goals (see goals.js).
+  2: (s) => {
+    if (s.cheapest === true) s.goals = ['price'];
+    delete s.cheapest;
     return s;
   },
 };
@@ -89,6 +95,32 @@ const settings = readSettings();
 for (const key of ['campuses', 'hide', 'fav', 'star']) {
   settings[key] = Array.isArray(settings[key]) ? settings[key].filter((value) => typeof value === 'string') : [];
 }
+// What the dishes can be sorted by (see goals.js): the place of the value in data-portion (see
+// nutrients in page.go), or the price; whether less of it is better; and the text for a value.
+const GOALS = {
+  price: { less: true },
+  protein: { at: 6, text: 'goalProteinValue' },
+  lessEnergy: { at: 0, less: true, text: 'goalEnergyValue' },
+  moreEnergy: { at: 0, text: 'goalEnergyValue' },
+  fat: { at: 1, less: true, text: 'goalFatValue' },
+  carbs: { at: 3, less: true, text: 'goalCarbsValue' },
+  sugar: { at: 4, less: true, text: 'goalSugarValue' },
+  salt: { at: 7, less: true, text: 'goalSaltValue' },
+  // Only for the search ("high fat"), not in the settings:
+  lessProtein: { at: 6, less: true, text: 'goalProteinValue', searched: true },
+  moreFat: { at: 1, text: 'goalFatValue', searched: true },
+  lessSatFat: { at: 2, less: true, text: 'goalSatFatValue', searched: true },
+  moreCarbs: { at: 3, text: 'goalCarbsValue', searched: true },
+  moreSugar: { at: 4, text: 'goalSugarValue', searched: true },
+  moreSalt: { at: 7, text: 'goalSaltValue', searched: true },
+  lessFibre: { at: 5, less: true, text: 'goalFibreValue', searched: true },
+  moreFibre: { at: 5, text: 'goalFibreValue', searched: true },
+};
+const MAX_GOALS = 2;
+// Those this version knows, each once, however the list came here.
+const cleanGoals = (list) => (Array.isArray(list)
+  ? list.filter((goal, i) => typeof goal === 'string' && Object.hasOwn(GOALS, goal) && !GOALS[goal].searched && list.indexOf(goal) === i).slice(0, MAX_GOALS) : []);
+settings.goals = cleanGoals(settings.goals);
 // The language is saved only once the visitor picks one; until then it follows the browser
 // (boot.js has set <html lang> to it), so other settings don't save it in passing.
 if (settings.lang !== 'de' && settings.lang !== 'en') delete settings.lang;

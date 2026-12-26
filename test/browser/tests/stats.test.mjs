@@ -3,7 +3,7 @@
 // browser asks sites not to track.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inEachBrowser, launch } from './helpers.mjs';
+import { DESKTOP, PHONE, inEachBrowser, launch } from './helpers.mjs';
 
 // The report goes out a few seconds after the menus are up (STATS_DELAY in app.js).
 const afterReport = () => new Promise((resolve) => setTimeout(resolve, 4500));
@@ -91,6 +91,51 @@ inEachBrowser((t) => {
       assert.deepEqual(s.errors, ['broken on purpose']);
     } finally {
       await s.close();
+    }
+  });
+
+  test('the report says whether dishes are sorted by goals, never by which', async () => {
+    for (const [goals, want] of [[['salt', 'sugar'], 'yes'], [[], 'no']]) {
+      const s = await launch(t);
+      try {
+        await t.site.stats();
+        await withSettings(s.page, { v: 3, goals });
+        await s.page.goto(`${t.site.url}/`);
+        await afterReport();
+        const { counted, posted } = await t.site.stats();
+        assert.deepEqual(counted.map((r) => r.goals), [want]);
+        assert.ok(!posted.some((body) => /salt|sugar/.test(body)), 'the goals were sent');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('the report tells a phone from a computer by its screen', async () => {
+    const [width, height] = [PHONE.viewport.width, PHONE.viewport.height];
+    for (const [name, device, screen, angle, want] of [
+      ['a phone', PHONE, { width, height }, 0, 'phone'],
+      ['an iPhone SE', PHONE, { width: 375, height: 667 }, 0, 'phone'],
+      ['an iPhone held sideways, its screen still upright', PHONE, { width, height }, 90, 'phone'],
+      ['another phone held sideways', PHONE, { width: height, height: width }, 90, 'phone'],
+      ['a computer', DESKTOP, { width: 1920, height: 1080 }, 0, 'computer'],
+      ['a small window on a computer', PHONE, { width: 1920, height: 1080 }, 0, 'computer'],
+      ['a tablet', PHONE, { width: 820, height: 1180 }, 0, 'computer'],
+    ]) {
+      const s = await launch(t, { ...device, screen });
+      try {
+        await t.site.stats();
+        await s.page.addInitScript((values) => {
+          for (const [key, value] of Object.entries(values)) Object.defineProperty(Screen.prototype, key, { get: () => value });
+        }, { ...screen, orientation: { angle } });
+        await s.page.goto(`${t.site.url}/`);
+        await afterReport();
+        assert.deepEqual((await t.site.stats()).counted.map((r) => r.device), [want], name);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 

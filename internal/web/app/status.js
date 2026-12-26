@@ -89,6 +89,7 @@ function leavePage(go) {
 // stop or slow the timers of a page out of sight, so also at once when it is back.
 function showTime() {
   refreshStatus(); // goes to the current menus once the day has passed
+  followMeal();
   markCalendar();
   showOtherDay();
 }

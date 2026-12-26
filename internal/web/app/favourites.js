@@ -3,6 +3,14 @@
 searchInput.addEventListener('input', (e) => {
   state.query = e.target.value;
   apply();
+  toTop();
+  // Safari then scrolls for the cursor, as if the search bar were still where it was on the page.
+  requestAnimationFrame(toTop);
+});
+// The matches show while typing: Enter only puts the phone's keyboard away. (Not the one that ends
+// writing a word with an input method.)
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing) searchInput.blur();
 });
 
 // Favourite canteens and starred dishes are saved right away and move into place.

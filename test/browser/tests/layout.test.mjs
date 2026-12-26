@@ -652,6 +652,68 @@ inEachBrowser((t) => {
     }
   });
 
+  test('a closed dish shows two lines of its description, an opened one all of it', async () => {
+    const s = await openSite(t, PHONE, '10:00');
+    try {
+      const { page } = s;
+      const dish = page.locator('.dishes:not([hidden]) > .dish:not([hidden])').first();
+      // How many lines show, and how many the text takes without a limit.
+      const lines = () => dish.evaluate((el) => {
+        const description = el.querySelector('.dish-desc');
+        const copy = description.cloneNode(true);
+        copy.style.cssText = `display: block; position: absolute; -webkit-line-clamp: none; line-clamp: none; width: ${description.clientWidth}px`;
+        description.after(copy);
+        const line = parseFloat(getComputedStyle(copy).lineHeight);
+        const all = Math.round(copy.offsetHeight / line);
+        copy.remove();
+        return { shown: Math.round(description.offsetHeight / line), all };
+      });
+      await dish.evaluate((el) => {
+        for (const text of el.querySelectorAll('.dish-desc [lang]')) text.textContent = 'Jasmine rice, teriyaki, sweet corn, tamarind sauce, '.repeat(4);
+        if (!el.querySelector('.dish-desc [lang]')) el.querySelector('.dish-desc').textContent = 'Jasmine rice, teriyaki, sweet corn, tamarind sauce, '.repeat(4);
+      });
+      const closed = await lines();
+      assert.equal(closed.shown, 2);
+      assert.ok(closed.all > 3, `${closed.all} lines`);
+      await dish.locator('summary').click();
+      await dish.locator('.dish-detail').waitFor();
+      await page.waitForTimeout(600);
+      const open = await lines();
+      assert.equal(open.shown, open.all);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('the note about starred dishes counts none that the settings hide', async () => {
+    const s = await openSite(t, PHONE, '10:00');
+    try {
+      const { page } = s;
+      // A meat dish for 8.50, of the third canteen's lunch.
+      const name = await page.evaluate(() => {
+        const dish = [...document.querySelectorAll('.dishes[data-meal="lunch"] > .dish')].find((d) => d.dataset.diet === 'meat' && Number(d.dataset.student) === 8.5);
+        return dish.dataset.name;
+      });
+      const noteWith = async (settings) => {
+        await page.evaluate((value) => localStorage.setItem('mp', JSON.stringify(value)), { star: [name], lang: 'en', ...settings });
+        await page.reload();
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+        return await page.isVisible('#starred-hits') ? (await page.locator('#starred-hits').innerText()).trim() : '';
+      };
+      const one = "★ 1 starred dish on this day's menus.";
+      assert.equal(await noteWith({}), one);
+      assert.equal(await noteWith({ diet: 'vegan' }), '');
+      assert.equal(await noteWith({ budget: 7 }), '');
+      assert.equal(await noteWith({ budget: 7, overBelow: true }), one, 'shown below the others');
+      assert.equal(await noteWith({ hide: ['gluten'] }), '');
+      assert.equal(await noteWith({ open: true }), '', 'closed until 11:00');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('on a narrow phone, the settings fit, and small controls can be tapped beside them', async () => {
     const s = await openSite(t, { ...PHONE, viewport: { width: 320, height: 640 }, locale: 'de-CH' }, '10:00');
     try {
@@ -855,6 +917,187 @@ inEachBrowser((t) => {
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
+    }
+  });
+
+  // No keyboard comes up here: its size is made up, as the window tells it.
+  test('while the keyboard is open, the floating buttons are away, and then back in their place', async () => {
+    for (const kind of ['iPhone', 'Android', 'tablet with a keyboard', 'computer']) {
+      const options = kind === 'computer' ? DESKTOP : { ...PHONE, ...(kind === 'iPhone' ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1' } : {}) };
+      const s = await openSite(t, options, '10:00');
+      try {
+        const { page } = s;
+        assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), kind !== 'computer');
+        await switchTo(page, s.days[1]); // "Back to today" floats, too
+        await page.waitForTimeout(500);
+        const seen = () => page.$$eval('#when, #back-today', (list) => list.map((b) => b.checkVisibility({ visibilityProperty: true, opacityProperty: true })));
+        const keyboard = (px) => page.evaluate((px) => {
+          Object.defineProperty(visualViewport, 'height', { value: innerHeight - px, configurable: true });
+          visualViewport.dispatchEvent(new Event('resize'));
+        }, px);
+        const before = await page.locator('#when').boundingBox();
+        assert.deepEqual(await seen(), [true, true]);
+        await page.click('#open-search');
+        await page.waitForTimeout(200);
+        assert.deepEqual(await seen(), kind === 'computer' ? [true, true] : [false, false], kind);
+        if (kind === 'iPhone' || kind === 'Android') {
+          await keyboard(300);
+          await page.keyboard.type('day');
+          await page.waitForTimeout(1500);
+          assert.deepEqual(await seen(), [false, false], `${kind}, as long as it is open`);
+          if (kind === 'iPhone') await page.keyboard.press('Enter'); // else put away by the system, the field stays as it is
+          await keyboard(0);
+        } else {
+          await page.waitForTimeout(1200);
+        }
+        await page.waitForTimeout(800);
+        assert.deepEqual(await seen(), [true, true], `${kind}, afterwards`);
+        assert.deepEqual(await page.locator('#when').boundingBox(), before);
+        // Away again for the next search, and the picker still opens after it.
+        await page.click('#open-search');
+        await page.waitForTimeout(900);
+        assert.deepEqual(await seen(), [true, true]);
+        await page.click('#when');
+        await page.waitForFunction(() => document.getElementById('when').classList.contains('morphed'));
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('on iPhones, a tap on the search bar gives it the keyboard without Safari scrolling to it', async () => {
+    const s = await launch(t, { ...PHONE });
+    try {
+      const { page } = s;
+      await s.context.addInitScript(() => {
+        Object.defineProperty(Navigator.prototype, 'standalone', { value: false, configurable: true });
+        localStorage.setItem('mp-tips', JSON.stringify({ days: 0, last: '', done: ['welcome', 'fav', 'install'], shown: '', which: '' }));
+        localStorage.setItem('mp', JSON.stringify({ v: 3, search: true }));
+        window.focused = [];
+        const { focus } = HTMLElement.prototype;
+        HTMLElement.prototype.focus = function (options) {
+          window.focused.push([this.id, options?.preventScroll === true]);
+          focus.call(this, options);
+        };
+      });
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      if (await page.evaluate(() => document.getElementById('news').open)) await page.evaluate(() => document.getElementById('news').close());
+      await page.evaluate(() => { window.focused = []; });
+      await page.tap('#search');
+      assert.deepEqual(await page.evaluate(() => window.focused), [['search', true]]);
+      await page.keyboard.type('pasta');
+      await page.tap('#search'); // for the cursor: the browser's own
+      assert.equal(await page.evaluate(() => window.focused.length), 1);
+      assert.equal(await page.inputValue('#search'), 'pasta');
+      await page.keyboard.press('Enter');
+      await page.tap('#search');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+      await page.keyboard.type('s');
+      assert.equal(await page.inputValue('#search'), 'pastas', 'the cursor is where it was');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('a swipe over the page puts the keyboard away and moves nothing; the next one scrolls', { skip: t.engine !== 'chromium' }, async () => { // only Chrome has a way to swipe here
+    for (const kind of ['iPhone', 'Android', 'tablet with a keyboard']) {
+      const s = await openSite(t, { ...PHONE, ...(kind === 'iPhone' ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' } : {}) }, '10:00');
+      try {
+        const { page } = s;
+        const cdp = await s.context.newCDPSession(page);
+        const swipe = async (x, y, by) => {
+          const finger = (type, moved) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y - moved }] });
+          await finger('touchStart', 0);
+          for (let step = 1; step <= 10; step++) await finger('touchMove', by * step / 10);
+          await page.waitForTimeout(100);
+          await finger('touchEnd');
+        };
+        const keyboard = (px) => page.evaluate((px) => {
+          Object.defineProperty(visualViewport, 'height', { value: innerHeight - px, configurable: true });
+          visualViewport.dispatchEvent(new Event('resize'));
+        }, px);
+        const now = () => page.evaluate(() => ({ y: Math.round(scrollY), bar: Math.round(document.querySelector('.topbar').getBoundingClientRect().top), typing: document.activeElement.id === 'search', query: document.querySelector('#search').value }));
+        await page.click('#open-search');
+        if (kind !== 'tablet with a keyboard') await keyboard(300);
+        await page.keyboard.type('a');
+        await page.waitForTimeout(1200);
+        if (kind === 'tablet with a keyboard') { // nothing to put away
+          await swipe(200, 350, 200);
+          assert.ok((await now()).y > 100, kind);
+          continue;
+        }
+        await swipe(200, 100, 40); // on the search bar: the text's own
+        await swipe(200, 350, 200);
+        assert.deepEqual(await now(), { y: 0, bar: 0, typing: false, query: 'a' }, kind);
+        await keyboard(0);
+        await page.waitForTimeout(600);
+        await swipe(200, 500, 300);
+        await page.waitForTimeout(200);
+        const after = await now();
+        assert.ok(after.y > 200 && after.bar < -40, `${kind}: ${JSON.stringify(after)}`);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  // The keyboard covers the page's window, and what is left of the screen moves in it (its offsetTop).
+  test('while the keyboard is open, the top bar stays at the top of the screen, however it is scrolled', async () => {
+    for (const openAll of [false, true]) {
+      const s = await openSite(t, { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1' }, '10:00');
+      try {
+        const { page } = s;
+        if (openAll) {
+          await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2, openAll: true })));
+          await page.reload();
+          await page.waitForFunction(() => document.documentElement.hasAttribute('data-open-all') && !document.documentElement.classList.contains('loading'));
+        }
+        const screen = (offsetTop, height, rest = 300) => page.evaluate(([offsetTop, height]) => {
+          Object.defineProperty(visualViewport, 'offsetTop', { value: offsetTop, configurable: true });
+          Object.defineProperty(visualViewport, 'height', { value: height || innerHeight, configurable: true });
+          for (const type of ['resize', 'scroll']) visualViewport.dispatchEvent(new Event(type));
+        }, [offsetTop, height]).then(() => page.waitForTimeout(rest));
+        const barTop = () => page.evaluate(() => Math.round(document.querySelector('.topbar').getBoundingClientRect().top));
+        await page.click('#open-search');
+        await page.waitForTimeout(700); // opened: that measures the bar again
+        for (const [offset, y] of [[0, 0], [120, 0], [300, 0], [300, 400], [300, 900], [180, 700], [300, 700], [0, 0]]) {
+          await page.evaluate((y) => scrollTo(0, y), y);
+          await screen(offset, 400);
+          assert.equal(await barTop(), offset, `${offset} px into the window, page at ${y}, every dish open: ${openAll}`);
+        }
+        // Moved up and back at once, as Safari does it for a tap: the bar doesn't go along.
+        for (const offset of [80, 160, 60, 0]) {
+          await screen(offset, 400, 30);
+          assert.equal(await barTop(), 0);
+        }
+        // A title, with every dish open, sticks right under it.
+        if (openAll) {
+          await page.evaluate(() => scrollTo(0, 500));
+          await screen(300, 400);
+          const { bar, heads } = await page.evaluate(() => ({
+            bar: document.querySelector('.topbar').getBoundingClientRect().bottom,
+            heads: [...document.querySelectorAll('.canteen-head')].map((head) => head.getBoundingClientRect().top),
+          }));
+          assert.ok(heads.some((top) => Math.abs(top - bar) <= 2.5), `${bar}: ${heads}`);
+        }
+        // Typing goes on from there, and once the keyboard is away the bar goes with the page again.
+        await page.evaluate(() => scrollTo(0, 500));
+        await screen(300, 400);
+        await page.keyboard.press('Enter');
+        await screen(0);
+        await page.waitForTimeout(600);
+        assert.equal(await barTop(), 0);
+        await page.evaluate(() => scrollTo(0, 1100));
+        await page.waitForTimeout(300);
+        assert.ok(await barTop() < -50);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 
@@ -1283,6 +1526,93 @@ inEachBrowser((t) => {
       } finally {
         await s.close();
       }
+    }
+  });
+
+  test('a link to a dish the settings hide says so and can show it anyway; one of a passed day says that', async () => {
+    const s = await openSite(t, undefined, '10:00');
+    try {
+      const { page } = s;
+      const { url, id } = await page.evaluate(() => {
+        const dish = document.querySelector('.canteen:not([hidden]) .dish[data-diet="meat"]');
+        const card = dish.closest('.canteen').dataset.id;
+        // The id as the page makes it (see dishID in share.js).
+        let h = 0x811c9dc5;
+        for (const b of new TextEncoder().encode(`${card}\n${dish.dataset.nameDe}\n${dish.dataset.name}`)) h = Math.imul(h ^ b, 0x01000193);
+        window.wanted = dish.dataset.name;
+        return { id: card, url: `/?day=DAY&meal=${dish.closest('.dishes').dataset.meal}&dish=${(h >>> 0).toString(16).padStart(8, '0')}#${card}` };
+      });
+      await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2, diet: 'vegan' })));
+      // The days' links have the meal now, as the address does.
+      const nextDay = async () => {
+        await page.click('#when');
+        await page.click(`.cal a[href*="day=${s.days[1]}"]`);
+        await page.waitForFunction((day) => document.body.dataset.date === day && !document.documentElement.classList.contains('loading'), s.days[1]);
+      };
+      const go = async (day) => {
+        await page.goto(t.site.url + url.replace('DAY', day));
+        await page.waitForFunction(() => !document.documentElement.classList.contains('loading') && !location.hash);
+      };
+      await go(s.days[0]);
+      const note = page.locator('.shared-note');
+      assert.equal(await note.innerText(), 'Your settings hide the dish of this link. Show it anyway');
+      assert.equal(await page.locator('.dish details[open]').count(), 0);
+      await note.locator('button').click();
+      await page.waitForSelector(`.canteen[data-id="${id}"] .dish[data-diet="meat"] details[open]`);
+      assert.equal(await note.count(), 0);
+      assert.deepEqual(await page.$$eval('.dish', (d) => d.filter((x) => !x.hidden && x.dataset.diet !== 'vegan').length), 1, 'only that one more');
+      // Another day: the settings count again.
+      await nextDay();
+      assert.equal(await page.$$eval('.dish', (d) => d.filter((x) => !x.hidden && x.dataset.diet !== 'vegan').length), 0);
+
+      // A link of a day that has passed.
+      await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2 })));
+      await go('2026-01-05');
+      assert.match(await note.innerText(), /^This link was for Monday,? 5 January\. Showing \w+,? \d+ \w+\.$/);
+      assert.equal(await page.evaluate(() => /was=|dish=/.test(location.search)), false);
+      await nextDay();
+      assert.equal(await note.count(), 0);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('sorting by distance stays on when the location is not found just now, and goes off when refused', async () => {
+    const s = await openSite(t);
+    try {
+      const { page } = s;
+      for (const [code, stays, text] of [[3, true, /tried again/], [2, true, /tried again/], [1, false, /turned off/]]) {
+        await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2, near: true })));
+        await page.addInitScript((c) => {
+          navigator.geolocation.getCurrentPosition = (_, failed) => setTimeout(() => failed({ code: c, PERMISSION_DENIED: 1 }), 50);
+        }, code);
+        await page.reload();
+        await page.waitForFunction(() => !document.getElementById('near-error').hidden);
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.mp).near), stays, `code ${code}`);
+        assert.match(await page.locator('#near-error').evaluate((el) => el.textContent), text);
+      }
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('on a phone, a star tapped twice looks as before', async () => {
+    const s = await openSite(t);
+    try {
+      const star = s.page.locator('.canteen:not([hidden]) [data-favourite]').first();
+      const colour = () => star.evaluate((el) => getComputedStyle(el).color);
+      const before = await colour();
+      for (const on of ['true', 'false']) {
+        await star.tap();
+        await s.page.waitForTimeout(700); // the canteens move, the colour fades
+        assert.equal(await star.getAttribute('aria-pressed'), on);
+      }
+      assert.equal(await colour(), before);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
     }
   });
 });

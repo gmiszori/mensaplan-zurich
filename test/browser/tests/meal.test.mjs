@@ -41,4 +41,45 @@ inEachBrowser((t) => {
       await s.close();
     }
   });
+
+  test('a page left open goes on to dinner once the lunches are over, unless the visitor picked lunch', async () => {
+    const s = await launch(t, { ...PHONE, serviceWorkers: 'block' });
+    try {
+      const { page } = s;
+      const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      const openAt = async (clock) => {
+        await s.context.clock.setFixedTime(zurichAt(clock));
+        await page.goto(`${t.site.url}/`);
+        await page.evaluate((k) => { for (const [key, value] of Object.entries(k)) localStorage.setItem(key, JSON.stringify(value)); }, known);
+        await page.reload();
+        await ready(page);
+        assert.equal(await meal(page), 'lunch');
+      };
+      await openAt('10:00');
+      await page.evaluate(() => { window.samePage = true; });
+      await s.context.clock.setFixedTime(zurichAt('13:30'));
+      await back();
+      assert.equal(await meal(page), 'lunch', 'lunch is still on');
+      await s.context.clock.setFixedTime(zurichAt('17:45'));
+      await page.touchscreen.tap(5, 300); // they are using it: not under their finger
+      await back();
+      assert.equal(await meal(page), 'lunch');
+      await s.context.clock.setFixedTime(zurichAt('17:47'));
+      await back();
+      assert.equal(await meal(page), 'dinner');
+      assert.equal(await page.locator('.dishes[data-meal="lunch"]:not([hidden])').count(), 0);
+      assert.equal(await page.evaluate(() => window.samePage), true);
+
+      await openAt('10:00');
+      await page.click('#when');
+      await page.click('[data-meal-button="lunch"]');
+      await page.waitForFunction(() => document.getElementById('when-panel').hidden);
+      await s.context.clock.setFixedTime(zurichAt('17:45'));
+      await back();
+      assert.equal(await meal(page), 'lunch', 'the visitor picked it');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
 });
