@@ -41,9 +41,9 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function checkSaved() {
-  const saved = Number(body.dataset.saved);
-  if (!saved) return false;
   showSavedDayNotice();
+  const saved = Number(body.dataset.saved); // not on a saved copy sw.js has just checked
+  if (!saved) return false;
   showSavedDays();
   const showSoon = setTimeout(() => { if (connection !== 'online') showOffline(); }, OFFLINE_AFTER);
   if (offlineNow()) setConnection('offline');
@@ -65,34 +65,56 @@ function checkSaved() {
     }
     if (answer.reload) leavePage(() => location.reload()); // the day has passed
     // Unless the visitor went to another day meanwhile.
-    else if (body.dataset.date === date && !switching) updateMenus(answer.before);
+    else if (body.dataset.date === date && !switching) updateMenus({ before: answer.before });
   });
   recheck = ask;
   ask().then(() => { if (!answered) showOffline(); }); // the server couldn't be reached
   return true;
 }
 
-// updateMenus shows the newer menus of the day shown that sw.js found (see checkSaved), given
-// the copy shown (before): only what changed, where the visitor is (see mergeMenus). A dish
-// opening or closing finishes first. Without the copy shown, all the menus fade in anew, as
-// switching days does, the visitor staying where they were (see rememberPlace). Menus built for
-// other CSS and JavaScript (a deploy just now) wait, see updateWaiting.
-async function updateMenus(before) {
+// checkMenus is called with the server's hashes, which the page asks for every minute while it is
+// in view, and as soon as the visitor comes back to it (see probe): when that of the day shown
+// changed, the newer menus come into the page (see updateMenus). A deploy changes every hash, but
+// the page then waits for the next start (see updateWaiting).
+let updating = false;
+async function checkMenus(days) {
+  const day = body.dataset.date;
+  const hash = days[day];
+  if (!hash || hash === body.dataset.hash || recheck || updating || switching || leaving) return;
+  updating = true;
+  try {
+    // sw.js saves the new page, and answers with the one it had before.
+    const answer = await askWorker({ refresh: day });
+    if (answer && !answer.online) return; // asked again in a minute
+    await updateMenus({ before: answer?.before, hash });
+  } finally {
+    updating = false;
+  }
+}
+
+// updateMenus shows the newer menus of the day shown (see checkSaved and checkMenus), given the
+// page as the server sent it before: only what changed, where the visitor is (see mergeMenus). A
+// dish opening or closing finishes first. Without that page, all the menus fade in anew, as
+// switching days does, the visitor staying where they were (see rememberPlace). hash is that of the
+// new page, if known: Cloudflare may keep the old one for a minute, but not under an address with
+// the hash. Menus built for other CSS and JavaScript (a deploy just now) wait, see updateWaiting.
+async function updateMenus({ before, hash }) {
   while (animating) await new Promise((resolve) => setTimeout(resolve, 50));
-  const doc = await fetch(location.href, { headers: { 'X-Mensaplan-Page': '1' } })
-    .then((response) => (response.ok ? response.text() : null))
-    .then((html) => html && new DOMParser().parseFromString(html, 'text/html'))
-    .catch(() => null);
-  if (!doc || body.dataset.date !== doc.body.dataset.date || switching) return; // another day meanwhile
+  const day = body.dataset.date;
+  const url = `/?day=${day}${hash ? `&h=${hash}` : ''}`;
+  const parse = (html) => html && new DOMParser().parseFromString(html, 'text/html');
+  const doc = await fetch(url, { headers: { 'X-Mensaplan-Page': '1' } })
+    .then((response) => (response.ok ? response.text() : null)).then(parse).catch(() => null);
+  if (!doc || switching || ![doc.body.dataset.date, day].every((d) => d === body.dataset.date)) return; // another day meanwhile
   if (versionOf(doc) !== versionOf(document)) {
     updateWaiting = true;
     return;
   }
-  if (!before) {
-    switchDay(location.href, false, () => {}, true);
-    return;
-  }
-  await mergeMenus(new DOMParser().parseFromString(before, 'text/html'), doc);
+  if (doc.body.dataset.hash === body.dataset.hash) return; // not there yet
+  // The page before counts only if it is the one shown: sw.js may have saved another since.
+  const old = parse(before);
+  if (old?.body.dataset.hash === body.dataset.hash) await mergeMenus(old, doc);
+  else await switchDay(url, false, () => {}, true);
 }
 
 // mergeMenus puts the newer menus of doc in place of those shown, which came as old, but only
@@ -197,7 +219,7 @@ async function mergeMenus(old, doc) {
   }
   for (const el of [...cardsOut, ...dishesOut]) el.remove();
   for (const [live, order] of orders) live.dataset.order = order;
-  showAroundMenus(doc);
+  showAroundMenus(doc, true);
   markPending();
 
   const added = coming.flatMap((el) => (el.matches('.dish') ? [el] : [...el.querySelectorAll('.dish')]));
@@ -215,7 +237,7 @@ async function mergeMenus(old, doc) {
   showPrices(added);
   markStarred(added);
   const lists = new Set([...added, ...orders.map(([live]) => live)].map((dish) => dish.parentElement));
-  for (const list of lists) sortDishes(list);
+  sortLists(lists);
   if (settings.openAll === true) {
     for (const dish of added) openFully(dish.querySelector('details'));
     watchHeads();
@@ -425,6 +447,7 @@ function offerDay(link, on) {
 // day and today has no menus ("No menus for Saturday 31 October. Showing Monday 2 November.").
 function showSavedDayNotice() {
   if (new URL(location.href).searchParams.has('day') || body.dataset.date === zurichDate()) return;
+  if (document.querySelector('main > p.notice:not([id])')) return; // the server's
   const long = (lang, date) => (mode() ? isoDate(date) : new Intl.DateTimeFormat(lang === 'de' ? 'de-CH' : 'en-GB', {
     timeZone: 'Europe/Zurich', weekday: 'long', day: 'numeric', month: 'long',
   }).format(date));
@@ -446,6 +469,8 @@ let savedVersion = versionOf(document);
 // Saved for offline use: every day offered, and this week's days that have passed, for the week
 // of a canteen (see week.js).
 function saveDays() {
+  // Browsers within other apps on iPhones have no service workers: nothing is saved there.
+  if (!navigator.serviceWorker) return;
   const days = dayLinks.map(dayOf).filter((day) => day >= zurichDate());
   const message = { save: days, past: weekDaysPassed(), version: savedVersion };
   navigator.serviceWorker.ready.then((registration) => registration.active?.postMessage(message));

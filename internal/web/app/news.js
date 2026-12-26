@@ -21,8 +21,10 @@ function compareVersions(a, b) {
 }
 const isVersion = (v) => typeof v === 'string' && /^\d+\.\d+\.\d+$/.test(v);
 
+// With all site data blocked, nothing can be remembered: every release counts as seen, or the window
+// would open on each visit.
 function readNewsSeen() {
-  try { return localStorage.getItem(NEWS_KEY); } catch { return null; }
+  try { return localStorage.getItem(NEWS_KEY); } catch { return body.dataset.release; }
 }
 function saveNewsSeen(version) {
   try { localStorage.setItem(NEWS_KEY, version); } catch { /* told again */ }

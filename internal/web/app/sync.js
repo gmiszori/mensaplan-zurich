@@ -31,7 +31,7 @@
 // changed since.
 
 const SYNC_KEY = 'mp-sync';
-const SYNCED = ['diet', 'hide', 'campuses', 'price', 'budget', 'overBelow', 'open', 'lang', 'mode', 'search', 'noFooter', 'hideNutrition', 'news', 'protein', 'cheapest'];
+const SYNCED = ['diet', 'hide', 'campuses', 'price', 'budget', 'overBelow', 'open', 'lang', 'mode', 'search', 'noFooter', 'hideNutrition', 'news', 'protein', 'goals'];
 const PUSH_WAIT = 300;
 const LISTEN_WAIT = 70 * 1000; // the server answers within 50 s (chains.WaitFor); later, the connection is gone
 const RETRY_FIRST = 5 * 1000; // after a failure, doubled with each one after it
@@ -57,7 +57,15 @@ let retryTimer = 0;
 function readChain() {
   try {
     const c = JSON.parse(localStorage.getItem(SYNC_KEY));
-    if (c && typeof c.secret === 'string' && c.items && c.times) return c;
+    if (c && typeof c.secret === 'string' && c.items && c.times) {
+      // From before the goals: what they are now came from "Cheapest first" (see MIGRATIONS), and
+      // is as old as that. As a new change, it would win over goals chosen on another device.
+      if (c.base && !('goals' in c.base)) {
+        c.base.goals = settings.goals;
+        c.times.goals = c.times.cheapest || 0;
+      }
+      return c;
+    }
   } catch { /* none */ }
   return null;
 }
@@ -159,6 +167,7 @@ function applyDoc(doc) {
   for (const key of SYNCED) {
     let value = doc.s[key]?.[0] ?? null;
     if (['hide', 'campuses'].includes(key) && value !== null && !Array.isArray(value)) value = null;
+    if (key === 'goals') value = cleanGoals(value);
     if (value === null) delete settings[key];
     else settings[key] = value;
     chain.times[key] = doc.s[key]?.[1] || 0;

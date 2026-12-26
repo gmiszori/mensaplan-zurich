@@ -202,4 +202,53 @@ inEachBrowser((t) => {
       await s.close();
     }
   });
+
+  test('a dish that a search hides opens from the week, which ends the search', async () => {
+    const s = await openSite(t, undefined, '10:00'); // lunch shown
+    try {
+      const { page } = s;
+      await page.evaluate(() => localStorage.setItem('mp', JSON.stringify({ v: 2, search: true })));
+      await page.reload();
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await page.fill('#search', 'lunch1');
+      await page.locator('.canteen:not([hidden]) .canteen-name').first().click();
+      await loaded(page);
+      const dish = page.locator(`#week .week-day[data-day="${s.days[0]}"] button.week-dish`).nth(1);
+      const name = await dish.locator('.name-text').innerText();
+      await dish.click();
+      await page.waitForSelector('.dish details[open]');
+      assert.equal(await page.locator('.dish details[open] .name-text').innerText(), name);
+      assert.equal(await page.inputValue('#search'), '');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  // On a Monday no day has passed yet.
+  test('the week opens at today, with its title in place and the days before above', async () => {
+    const s = await openSite(t, { viewport: { width: 390, height: 600 }, isMobile: true, hasTouch: true }, '10:00');
+    try {
+      const { page } = s;
+      const passed = mondayOf(s.days[0]) < s.days[0];
+      await page.locator('.canteen:not([hidden]) .canteen-name').first().click();
+      await loaded(page);
+      await page.waitForTimeout(500); // it slides in
+      const at = await page.evaluate((today) => {
+        const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+        const sheet = document.getElementById('week');
+        return { day: box(`#week .week-day[data-day="${today}"]`), head: box('#week .week-top'), sheet: box('#week'),
+          scrolled: sheet.scrollTop, end: sheet.scrollHeight - sheet.clientHeight };
+      }, s.days[0]);
+      assert.equal(at.scrolled > 0, passed);
+      assert.ok(Math.abs(at.head.top - at.sheet.top) <= 2, `the title is at ${at.head.top}, its window at ${at.sheet.top}`);
+      assert.ok(Math.abs(at.day.top - at.head.bottom) <= 2 || at.scrolled >= at.end - 1, `today is at ${at.day.top}, below ${at.head.bottom}`);
+      assert.ok(at.day.top >= at.head.bottom - 2 && at.day.top < 600, `today is at ${at.day.top}`);
+      await page.click('#close-week');
+      await page.waitForFunction(() => !document.getElementById('week').open);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
 });

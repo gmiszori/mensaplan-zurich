@@ -86,6 +86,8 @@ The program reads three optional environment variables: `ADDR` (default `:8080`)
 (default `./data`) and `DOMAIN`, the public domain used for absolute links in link previews
 (default: the address of each request).
 
+`STATS=on` also turns on the anonymous usage report.
+
 For the [admin page](docs/deploying.md#admin-page), start it with `ADMIN_DEV=1 go run .`.
 
 ### Browser tests
@@ -137,6 +139,26 @@ go test ./internal/catalog
 ```
 
 Then start the app and look whether the menus show up.
+
+## Teaching the search a word
+
+The search didn't understand you, or found the wrong dish? This needs hardly any programming either.
+All the words it knows are in [`internal/web/app/words.js`](internal/web/app/words.js), a group per
+line:
+
+```
+names | also found | related
+```
+
+Whoever searches for one of the names finds the names and what the second part lists; what the third
+lists comes last, as it only usually fits: a pizza has tomatoes. Write words without accents, ä as a, and
+`_` for a space or where a word begins or ends (`_reis` isn't in "Preis"). The top of the file explains the
+rest. Then start the app and search for it, in English and German, and check that no other dish
+comes along: "fish" once found a chicken bowl because of its sushi rice.
+
+What people call a canteen besides its name ("polymensa") goes into `PLACES` in the same file.
+
+A search that should keep working is a line in `test/browser/tests/search.test.mjs`.
 
 ## Good to know
 

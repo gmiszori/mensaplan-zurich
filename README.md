@@ -7,7 +7,7 @@ then rewritten from scratch. The code was written with AI under my direction.
 
 [![Open mensa.miszori.dev](https://img.shields.io/badge/open-mensa.miszori.dev-19c37d?style=for-the-badge)](https://mensa.miszori.dev)
 
-![Opening a dish, starring a canteen so it moves to the top, then picking another day in the calendar](docs/images/demo.gif)
+![Opening a dish, searching for high protein, starring a canteen so it moves to the top, then picking another day in the calendar](docs/images/demo.gif)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Go](https://img.shields.io/badge/server-Go-00ADD8)
@@ -20,6 +20,10 @@ then rewritten from scratch. The code was written with AI under my direction.
 - **All about a dish.** Tap it for a large photo, the ingredients, the allergens and the nutrition
   values.
 - **Only what you eat.** Show only vegetarian or vegan dishes, hide your allergens, and set a budget.
+- **Smart search.** Type what you feel like: "noodles", "high protein", "under 8 francs" or "pizza
+  tomorrow".
+- **Smart sorting.** Pick what matters to you, such as protein, price or calories, and the best dishes
+  come first. The canteens you usually go to move up on their own.
 - **Your canteens first.** Star your favourites, sort by distance, or show only your campuses. Star
   a dish, and it is marked whenever it is on a menu; the settings say when it is next served.
 - **Any day, lunch or dinner.** Look up to three weeks ahead. Once the lunches you'd see are over, the
@@ -34,7 +38,8 @@ your devices have). Visits are counted without cookies, and the page may send on
 anonymous report a day about the settings in use: whether you filter by diet or hide allergens, for
 example, but never which allergens or dishes you picked. It also says roughly how often you used a
 few features since the last report (opened a canteen's week, shared a dish, ...), never which
-canteen or dish, and where in the site's code an error happened, if one did, never what it said.
+canteen or dish, whether you use a phone or a computer, and where in the site's code an error
+happened, if one did, never what it said.
 You can turn the report off in the settings.
 
 ## Why Mensaplan Zürich

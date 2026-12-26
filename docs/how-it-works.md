@@ -20,7 +20,8 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    canteens. A weight is used only if canteen, day, meal and the dish's name match and the energy
    per 100 g is about the same. If SV can't be read, the weights known from before stay, and
    dishes without one show their values per 100 g. The admin page shows how many dishes have a
-   weight, or why SV couldn't be read.
+   weight, or why SV couldn't be read. Some prices are for 100 g, which a few canteens say only in
+   a dish's text; `SoldByWeight` in `internal/menu/` finds those.
 2. **Storing.** Menus live in memory and are saved to `data/menus.json` after every refresh. A
    few weeks of menus for ~35 canteens is well under a megabyte, so there is no database. If the
    file can't be read at start (cut short by a power cut, say), it is moved aside as
@@ -42,6 +43,20 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    matches of the coming days below the day's own; both know what the days serve from the pages
    `sw.js` saved in the browser (and fetch a day it hasn't saved).
 
+   The search understands more than the letters typed, all in the browser. `words.js` lists what means
+   the same on the menus in both languages ("noodles" finds penne, "tomato" also pizza) and what asks for
+   a value, little or much of it: `search.js` answers "light with a lot of protein", "low fat" or "under
+   8 francs" from the nutrition values and prices, and corrects typing errors. "Low", "high" and "light"
+   compare a dish with the others of that meal: the best third fits, or with two wishes those in the
+   better half for both. A line above the menus says how such a search was understood. It never
+   guesses what a dish does not contain: "without nuts" finds nothing and leads to the allergen filter.
+   Only nutrition values are known, so "no sugar" shows the dishes with the least. Of two wishes
+   or prices that contradict each other ("high fat low fat"), the last typed counts. A day or a meal in
+   the search ("pizza tomorrow") looks only there, and so does "this week", "next week" or "weekend";
+   "open now" finds what canteens open now serve. Canteens are also found by what people call them
+   ("polymensa", "eth zentrum"), and an emoji counts as its word. The empty search bar shows what can be searched
+   for, another example each time it opens (`hint.js`).
+
    The top bar goes out of the screen and back with the scrolling. The browser moves it on its own
    (sticky positioning in `app.css`); `topbar.js` only says where it stands when the scrolling
    turns or stops. The sticky boxes themselves are invisible, and the bar shows inside them:
@@ -56,7 +71,23 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 5. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
    photos in the browser, and opens them from there when the server doesn't answer in time. After
    an update of the site, the new version comes when the site is opened, or once the visitor
-   returns to it after a while, never while they are using it.
+   returns to it after a while, never while they are using it. New menus, though, come into an open
+   page, which asks for the days' hashes every minute.
+6. **The order of the canteens.** Favourites first, then, today, the open ones. After that,
+   `app/habits.js` puts those first whose dishes the visitor usually opens on that weekday. What it
+   learns stays in the browser. Sorted by distance, the nearest come first instead, and among
+   favourites those with more starred dishes come before the usual ones.
+
+   The first dish opened of a canteen's menu gives it a point for that weekday and meal, each further
+   one a tenth, up to five dishes. A menu of a coming day gives half, a canteen further down up to half
+   more. Points of the same weekday and meal count three times, those of the same meal on other days
+   once, all others 0.3 times. They halve every 30 days, so a new habit takes over, and a canteen
+   counts only once it was opened on two days.
+7. **The order of a canteen's dishes.** Within the budget first, then starred ones, then by up to
+   two goals from the settings, such as high protein and a low price (`app/goals.js`). For each goal
+   a dish gets the number of the day's dishes it beats; the first goal counts three times, the second
+   twice. Dishes under 300 kcal come after the others, and those without the values last. The goals
+   sync between devices; the usage reports say whether there are any, never which.
 
 | Directory | What |
 |-----------|------|
@@ -85,10 +116,12 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 |-------|------|
 | `GET /` | The page. `?day=YYYY-MM-DD` and `?meal=lunch` or `dinner` choose what it shows; without them, today and the meal that is next. A past day moves on to today. |
 | `GET /?day=tomorrow` | A shortcut of the app on the home screen (`manifest.json`): moves on to the next day with menus. Offline, `sw.js` opens the next saved day. |
-| `GET /?day=...&meal=...&dish=<id>` | A link to a dish. Shared in a message, it shows that dish: its name, canteen, day, price and photo (`&lang=de` in German). |
+| `GET /?day=...&meal=...&dish=<id>` | A link to a dish. Shared in a message, it shows that dish: its name, canteen, day, price and photo (`&lang=de` in German). Once that day has passed, it moves on to today with `&was=` that day, and the page says so. |
 | `GET /?day=...&past=1` | A past day of this week, for a canteen's week view. The days ahead it fetches like any page. |
 | `GET /photos/<key>.jpg`, `/photos/<key>-large3.jpg` | A dish's photo, small and large. |
+| `GET /photos/<key>-ascii2.png`, `/photos/<key>-ascii2-large.png` | The same photo drawn as ASCII art, for the Informatiker mode. |
 | `GET /api/days` | A short hash of each offered day's page, which changes whenever its menus or photos do. The offline copies use it to see with one small request which saved days are current. |
+| `GET /offline` | What `sw.js` saves to show when the site opens offline with no saved day left. |
 | `POST /api/sync/pull`, `/api/sync/push`, `/api/sync/wait` | Sync chains, see below. A new one needs the puzzle of `GET /api/sync/challenge`. |
 | `POST /api/stats` | Receives the daily usage report (with `STATS=on`), with the solution of the puzzle that `GET /api/stats/challenge` set (see [Security](security.md)). |
 | `GET /healthz` | For health checks, see below. |

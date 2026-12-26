@@ -32,63 +32,31 @@ function flip(elements, change, anchor) {
 }
 
 // Dishes within the budget first, then the "Over budget" label and the others. In each part
-// starred dishes first, otherwise in the source's order (data-order).
-function sortDishes(list) {
+// those a search fits best (see findDishes in search.js), then starred dishes, then by what matters
+// to the visitor (scores, see scoreDishes in goals.js), otherwise in the source's order (data-order).
+function sortDishes(list, scores) {
+  const place = (dish) => scores?.get(dish) ?? { group: 0, score: 0 };
   const order = [...dishesOf(list)].sort((a, b) =>
     (Number(overBudget(a)) - Number(overBudget(b)))
+    || (searchPlaces ? Number(searchPlaces.has(b)) - Number(searchPlaces.has(a)) || (searchPlaces.has(a) && byPlace(searchPlaces.get(a), searchPlaces.get(b))) : 0)
     || (Number(b.hasAttribute('data-starred')) - Number(a.hasAttribute('data-starred')))
-    || (settings.cheapest === true ? sortPrice(a) - sortPrice(b) : 0)
+    || (place(a).group - place(b).group)
+    || (place(b).score - place(a).score)
     || (a.dataset.order - b.dataset.order));
   const label = list.querySelector(':scope > .over-budget');
   const firstOver = order.findIndex(overBudget);
   if (firstOver < 0) order.push(label);
   else order.splice(firstOver, 0, label);
-  list.append(...order);
+  if (order.some((item, i) => item !== list.children[i])) list.append(...order);
 }
-// With "Cheapest first" on, a dish's place by its price for the visitor's price group. Dishes
-// sold by weight (a price per 100 g) and those without a price can't be compared: they go last.
-function sortPrice(dish) {
-  const price = parseFloat(dish.dataset[priceGroup()]);
-  return dish.dataset.byWeight || !(price > 0) ? Infinity : price;
+function sortLists(lists) {
+  const scores = { lunch: scoreDishes('lunch'), dinner: scoreDishes('dinner') };
+  for (const list of lists) sortDishes(list, scores[list.dataset.meal]);
 }
-const sortAllDishes = () => { for (const list of document.querySelectorAll('.dishes')) sortDishes(list); };
+const sortAllDishes = () => sortLists(document.querySelectorAll('.dishes'));
 
 const isFavourite = (card) => card.querySelector('[data-favourite]').getAttribute('aria-pressed') === 'true';
 const starredCount = (card) => card.querySelectorAll(`.dishes[data-meal="${state.meal}"] .dish[data-starred]`).length;
-
-// How often a dish of each canteen was opened in this browser, in localStorage "mp-opens"
-// ({ at: the day, counts: { canteen id: opens } }): never sent anywhere, nor synced. Older
-// opens count less, the counts halving every OPENS_HALF_LIFE days, so a new habit takes over.
-// The order uses the counts the page opened with (openedBefore): a canteen doesn't move while
-// the visitor opens its dishes.
-const OPENS_KEY = 'mp-opens';
-const OPENS_HALF_LIFE = 30; // days
-const OPENS_MIN = 0.05; // less is forgotten
-const opens = readOpens();
-const openedBefore = { ...opens.counts };
-
-function readOpens() {
-  const today = zurichDate();
-  const counts = {};
-  try {
-    const saved = JSON.parse(localStorage.getItem(OPENS_KEY));
-    const days = (Date.parse(today) - Date.parse(saved?.at)) / 86400000;
-    const factor = days > 0 ? 0.5 ** (days / OPENS_HALF_LIFE) : 1;
-    for (const [id, n] of Object.entries(saved?.counts ?? {})) {
-      if (typeof n === 'number' && n * factor >= OPENS_MIN) counts[id] = n * factor;
-    }
-  } catch { /* none yet, or unreadable: start again */ }
-  return { at: today, counts };
-}
-
-function countOpened(card) {
-  const id = card?.dataset.id;
-  if (!id) return;
-  opens.counts[id] = (opens.counts[id] ?? 0) + 1;
-  try {
-    localStorage.setItem(OPENS_KEY, JSON.stringify(opens));
-  } catch { /* storage full or off: the order just doesn't learn */ }
-}
 
 // Which canteens are open, for the order: as the day and meal were first shown, not as the
 // labels change, so no canteen moves while the page is open. Today only.
@@ -103,12 +71,12 @@ function openNowForOrder() {
 
 // Favourite canteens first, then the others; in each part, today, those open before those
 // closed. Then, sorted by distance, the nearest first. Otherwise favourites with more starred
-// dishes in this meal first, then the canteens whose dishes were opened most (see
-// openedBefore), then the catalog's order.
+// dishes in this meal first, then the canteens the visitor usually looks at on this weekday (see
+// habits.js), then the catalog's order.
 function rankCards() {
   const near = settings.near === true && here;
   const open = openNowForOrder();
-  const opened = (card) => openedBefore[card.dataset.id] ?? 0;
+  const usual = usualCanteens(body.dataset.date, state.meal);
   return [...cards].sort((a, b) => {
     const fa = isFavourite(a);
     const fb = isFavourite(b);
@@ -117,7 +85,7 @@ function rankCards() {
     const ob = open.has(b.dataset.id);
     if (oa !== ob) return oa ? -1 : 1;
     if (near) return distance(a) - distance(b);
-    return (fa ? starredCount(b) - starredCount(a) : 0) || opened(b) - opened(a) || (a.dataset.order - b.dataset.order);
+    return (fa ? starredCount(b) - starredCount(a) : 0) || usual(b.dataset.id) - usual(a.dataset.id) || (a.dataset.order - b.dataset.order);
   });
 }
 
@@ -217,7 +185,8 @@ function showSummaries() {
       else setText(el, 'none');
       continue;
     }
-    const chosen = [...document.querySelectorAll(`#settings [data-setting="${key}"] button[aria-pressed="true"]`)];
+    const chosen = [...document.querySelectorAll(`#settings [data-setting="${key}"] button[aria-pressed="true"]`)]
+      .sort((a, b) => (a.dataset.place || 0) - (b.dataset.place || 0)); // the goals have an order
     if (chosen.length === 0) {
       setText(el, key === 'campuses' ? 'dietAll' : 'none'); // no campus chosen means all
       continue;
@@ -242,7 +211,7 @@ function setStarred(name, on, keys = [starKey(name)], anchor = undefined) {
   const lists = new Set(dishes.map((d) => d.parentElement));
   flip([...cards, ...[...lists].flatMap((list) => [...list.children])], () => {
     markStarred(dishes);
-    for (const list of lists) sortDishes(list);
+    sortLists(lists);
     apply(); // also moves canteens whose number of starred dishes changed
   }, anchor);
   showStarredList();

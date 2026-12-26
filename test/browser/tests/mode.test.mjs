@@ -88,9 +88,8 @@ inEachBrowser((t) => {
         await s.page.waitForFunction(() => document.getElementById('settings').open);
         const settings = await s.page.evaluate(() => ({
           starred: document.querySelector('[data-open-page="star"] .nav-title').innerText,
-          search: document.getElementById('set-search').innerText,
           budget: document.getElementById('budget-title').innerText,
-          sorting: document.querySelector('#settings .group-title').innerText,
+          sorting: document.querySelector('[data-open-page="goals"]').closest('.setting-group').querySelector('.group-title').innerText,
           near: document.getElementById('set-near').innerText,
           language: document.querySelector('#lang-setting h4').innerText,
           theme: document.querySelector('[data-setting="theme"]').closest('.setting-head').querySelector('h4').innerText,
@@ -98,17 +97,16 @@ inEachBrowser((t) => {
           switches: [...document.querySelectorAll('#settings .switch')].map((el) => (getComputedStyle(el, '::before').content + getComputedStyle(el, '::after').content).replace(/["']/g, '')),
         }));
         assert.equal(settings.starred, 'Markierte Knoten');
-        assert.equal(settings.search, 'Binaerer Suchbaum');
         assert.equal(settings.near, 'Dijkstra verwenden');
         assert.deepEqual([settings.sorting, settings.language, settings.theme, settings.app], ['Comparator', 'Σ*', 'Theme', 'npm install mensaplan']);
         assert.match(settings.budget, /^max\s*g ∈ angezeigteGerichte\s*c\(g\)$/);
         assert.ok(settings.switches.length > 0 && settings.switches.every((c) => /^=(true|false)$/.test(c)), JSON.stringify(settings.switches));
         // A tap flips a switch, and it reads the other value then.
-        const search = s.page.locator('[data-setting="search"]');
-        const before = await search.getAttribute('aria-checked');
-        await search.click();
-        assert.notEqual(await search.getAttribute('aria-checked'), before);
-        await search.click();
+        const flipped = s.page.locator('[data-setting="protein"]');
+        const before = await flipped.getAttribute('aria-checked');
+        await flipped.click();
+        assert.notEqual(await flipped.getAttribute('aria-checked'), before);
+        await flipped.click();
         if (reload) break;
         await s.page.keyboard.press('Escape');
         await s.page.waitForFunction(() => !document.getElementById('settings').open);
@@ -120,7 +118,10 @@ inEachBrowser((t) => {
       const texts = () => s.page.evaluate(() => {
         const out = [];
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) if (walker.currentNode.data.trim()) out.push(walker.currentNode.data);
+        while (walker.nextNode()) {
+          // The example in the search bar is another one each time.
+          if (walker.currentNode.data.trim() && !walker.currentNode.parentElement.closest('.search-try')) out.push(walker.currentNode.data);
+        }
         return out;
       });
       await s.page.evaluate(() => { window.samePage = true; });

@@ -80,6 +80,31 @@ func LineName(s string) string {
 	return dinnerSuffix.ReplaceAllString(CleanText(s), "")
 }
 
+// Closed reports whether a dish's name only says that the canteen is closed: some canteens list
+// "Geschlossen" as the one dish of a holiday, with a price and a photo.
+func Closed(name string) bool {
+	name = strings.ToLower(strings.Trim(CleanText(name), " .!-–*"))
+	return name == "geschlossen" || name == "closed"
+}
+
+// perWeight finds a price for 100 g in a text ("pro 100 gr.", "per 100g"), and weightName in the name
+// of a counter ("Hot & Cold 100g"). A weight alone in a dish's text may be an ingredient's.
+var (
+	perWeight  = regexp.MustCompile(`(?i)(\b(pro|per|je)\s*|/\s*)100\s*(g|gr|gramm?|grams)\b`)
+	weightName = regexp.MustCompile(`(?i)\b100\s*(g|gr|gramm?|grams)\b`)
+)
+
+// SoldByWeight reports whether a dish's texts say that its price is for 100 g. Some canteens say so
+// only there, and in one language only, not where the source has a field for it.
+func SoldByWeight(d Dish) bool {
+	for _, t := range []string{d.Name.EN, d.Name.DE, d.Description.EN, d.Description.DE} {
+		if perWeight.MatchString(t) {
+			return true
+		}
+	}
+	return weightName.MatchString(d.Line.EN) || weightName.MatchString(d.Line.DE)
+}
+
 // smallWords stay lowercase inside a title, e.g. "Pasta with Red Pesto".
 var smallWords = map[string]bool{
 	"a": true, "an": true, "and": true, "at": true, "for": true, "in": true, "of": true, "on": true,

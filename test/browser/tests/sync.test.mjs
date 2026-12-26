@@ -257,7 +257,7 @@ inEachBrowser((t) => {
       await s.page.route('**/api/sync/**', (r) => r.fulfill({ status: 503, body: 'down' }));
       await s.page.click('#settings .sheet-page:not([hidden]) .sheet-back');
       const tried = s.page.waitForResponse('**/api/sync/push');
-      await s.page.click('[data-setting="search"]');
+      await s.page.click('[data-setting="protein"]');
       await tried;
       await s.page.click('[data-open-page="sync"]');
       await s.page.waitForTimeout(300);

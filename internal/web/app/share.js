@@ -74,26 +74,73 @@ async function shareDish(button) {
 
 // showSharedDish scrolls to the canteen a shared link names (#<canteen>), once the menus show,
 // and opens the dish (&dish=<id>). The canteen and the dish are then
-// taken out of the address, so that loading the page again doesn't jump there again. A canteen
-// or dish the visitor's settings hide (another campus, say) stays hidden, and the page stays at
-// the top. A dish that isn't on the menu any more leaves the canteen closed.
+// taken out of the address, so that loading the page again doesn't jump there again. A dish that only
+// a search hides ends the search. One the visitor's settings hide (another campus, say) stays hidden, and
+// a note at the top says so, with a button to show it anyway. A dish that isn't on the menu any
+// more leaves the canteen closed. When the link's day has passed, the server sends it on to today
+// with that day in &was, and a note says so.
 function showSharedDish() {
   let id = '';
   try { id = decodeURIComponent(location.hash.slice(1)); } catch { /* a broken link: no canteen */ }
   if (id.startsWith('sync=')) return; // a sync chain's link (see sync.js)
   const url = new URL(location.href);
   const dishParam = url.searchParams.get('dish');
+  const was = url.searchParams.get('was');
   if (!id && !dishParam) return;
   if (dishParam) countUse('sharedOpens');
   url.hash = '';
   url.searchParams.delete('dish');
   url.searchParams.delete('lang');
+  url.searchParams.delete('was');
   history.replaceState(history.state, '', url.pathname + url.search);
+  removeSharedNotes();
   const card = cards.find((c) => c.dataset.id === id);
-  if (!card || card.hidden || !card.offsetParent) return;
+  const dish = card && dishParam && [...card.querySelectorAll(`.dishes[data-meal="${state.meal}"] > .dish`)]
+    .find((d) => dishID(id, d) === dishParam);
+  if (dish?.hidden && state.query !== '') {
+    clearSearch();
+    apply();
+  }
+  if (dish?.hidden) showHiddenNote(dish);
+  if (was) showPassedNote(was); // above the other
+  if (card && !dish?.hidden) openShared(card, dish);
+}
+
+function openShared(card, dish) {
+  if (card.hidden || !card.offsetParent) return;
   window.scrollTo(0, Math.max(0, window.scrollY + card.getBoundingClientRect().top - 12));
-  const dish = dishParam && [...card.querySelectorAll('.dish')]
-    .find((d) => d.offsetParent && dishID(id, d) === dishParam); // shown: of the meal shown, not filtered out
   const details = dish?.querySelector('details');
   if (details && !details.open) toggleDish(details); // scrolls the dish to the middle
+}
+
+// The notes go above the menus, like the server's (see .notice), and leave with the day shown.
+function removeSharedNotes() {
+  for (const note of document.querySelectorAll('.shared-note')) note.remove();
+}
+function addSharedNote(...content) {
+  const note = Object.assign(document.createElement('p'), { className: 'notice shared-note' });
+  note.append(...content);
+  offlineNotice.after(note);
+  toTop();
+  return note;
+}
+function showHiddenNote(dish) {
+  const text = document.createElement('span');
+  setText(text, 'sharedHidden');
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'link' });
+  setText(button, 'showAnyway');
+  const note = addSharedNote(text, ' ', button);
+  button.addEventListener('click', () => {
+    note.remove();
+    if (!dish.isConnected) return; // the menus changed meanwhile
+    dish.toggleAttribute('data-anyway', true); // until another day shows
+    apply();
+    openShared(dish.closest('.canteen'), dish);
+  });
+}
+function showPassedNote(was) {
+  const day = body.dataset.date;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(was) || Number.isNaN(Date.parse(was)) || was >= day) return;
+  const long = (lang, date) => (mode() ? date : weekDate(lang, date, { weekday: 'long', day: 'numeric', month: 'long' }));
+  addSharedNote(...spansInLanguages((lang) => textIn(lang, 'sharedPassed').replace('%s', long(lang, was)).replace('%s', long(lang, day))));
 }

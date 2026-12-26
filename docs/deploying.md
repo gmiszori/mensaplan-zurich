@@ -50,7 +50,9 @@ wouldn't find on their own, like a gesture or a setting (a calendar reaching fur
 itself). A big release (2.1.0) also has a `title` of a few words; the small ones after it (2.1.1)
 are listed under it, without a title or date. Write a change's entries under the next version, the
 one `VERSION` will be raised to: the site lists only the releases up to its own version, so they show
-once `VERSION` reaches it.
+once `VERSION` reaches it. A big release's `date` is the day it goes live. If it replaces something an
+earlier release highlighted, take the `highlight` off there: visitors who skipped that version would
+otherwise be told of something that is gone.
 After the update, a visitor who opens the site is shown the highlights since their last visit in
 a window, once (they can turn it off in the settings), and the settings list every release. `go
 test` checks the file.
@@ -79,6 +81,9 @@ docker compose cp mensaplan:/data/logs ./logs
 To try the production setup locally, start the proxy first with `PUBLIC_BIND_IP=127.0.0.1` and
 `MENSA_DOMAIN=localhost` in its `.env`. Without a `.env` here, Caddy then serves https://localhost
 with a local certificate.
+
+With `STATS=on`, a release that adds something to the usage report needs the privacy policy updated
+before it goes live.
 
 ## Configuration (`.env`)
 

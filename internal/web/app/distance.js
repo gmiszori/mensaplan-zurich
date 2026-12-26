@@ -40,12 +40,18 @@ function reorderCards() {
   });
 }
 
-function locationFailed() {
-  settings.near = false;
-  saveSettings();
+// Refused, or in a browser that knows no location, the setting goes off. A location that couldn't be
+// found just now (indoors, say) leaves it on, for the next visit, with the canteens in their usual
+// order until then.
+function locationFailed(error) {
+  const later = error !== undefined && error.code !== error.PERMISSION_DENIED;
+  if (!later) {
+    settings.near = false;
+    saveSettings();
+    showSettingsSheet();
+  }
   here = null;
-  showSettingsSheet();
-  setText(nearError, 'nearFailed');
+  setText(nearError, later ? 'nearNotNow' : 'nearFailed');
   nearError.hidden = false;
   reorderCards();
 }

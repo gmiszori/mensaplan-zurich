@@ -79,7 +79,10 @@ inEachBrowser((t) => {
       assert.deepEqual(await cards.evaluateAll((all) => all.map((c) => c.open)), bigs.map((_, i) => i === 0));
       assert.deepEqual(await cards.evaluateAll((all) => all.map((c) => c.querySelector('.change').dataset.version)), bigs);
       assert.match(await cards.last().locator('summary').first().innerText(), /^1\.0 · The first release\s+30 October 2026$/);
-      const updates = s.page.locator('.updates').first();
+      // A new big release has none yet: then they are in the one before, still closed.
+      const withUpdates = cards.filter({ has: s.page.locator('.updates') }).first();
+      if (!await withUpdates.evaluate((card) => card.open)) await withUpdates.locator('summary').first().click();
+      const updates = withUpdates.locator('.updates');
       const small = await updates.locator('.change').evaluateAll((all) => all.map((c) => c.dataset.version));
       assert.deepEqual(small, releases.filter((v) => !v.endsWith('.0') && v.startsWith(small[0].replace(/\d+$/, ''))).sort((a, b) => b.localeCompare(a, 'en', { numeric: true })));
       assert.equal(await updates.locator('.change').first().isVisible(), false);

@@ -61,6 +61,13 @@ func TestMenus(t *testing.T) {
 		t.Error("Saturday should have no menu")
 	}
 
+	// The buffet's price is for 100 g, which only its counter's name says.
+	for _, d := range day.Lunch.Dishes {
+		if d.Per100g != (d.Line.EN == "Hot & Cold 100g") {
+			t.Errorf("%q at %q: sold by weight %v", d.Name.EN, d.Line.EN, d.Per100g)
+		}
+	}
+
 	// Clausiusbar (3) and Tannenbar (11) have a menu only in German that week: their dishes
 	// are kept, with the German texts in English too.
 	for _, facility := range []int{3, 11} {

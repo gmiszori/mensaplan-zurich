@@ -257,7 +257,7 @@ grid.addEventListener('click', (e) => {
   e.preventDefault(); // the browser would open it instantly; toggleDish animates instead
   if (settings.openAll === true) return; // every dish is open already
   const details = summary.parentElement;
-  if (!details.open && !animating) countOpened(details.closest('.canteen')); // see rankCards
+  if (!details.open && !animating) countHabit(details.closest('.dish')); // see rankCards
   toggleDish(details);
 });
 

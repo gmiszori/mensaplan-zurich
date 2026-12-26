@@ -23,6 +23,37 @@ func TestTidyName(t *testing.T) {
 	}
 }
 
+func TestClosed(t *testing.T) {
+	for name, want := range map[string]bool{
+		"Geschlossen": true, "GESCHLOSSEN!": true, " closed ": true, "- Geschlossen -": true,
+		"": false, "Geschlossene Ravioli": false, "Dieses Angebot kommt bald wieder": false,
+	} {
+		if got := Closed(name); got != want {
+			t.Errorf("Closed(%q) = %v", name, got)
+		}
+	}
+}
+
+func TestSoldByWeight(t *testing.T) {
+	for _, c := range []struct {
+		dish Dish
+		want bool
+	}{
+		{Dish{Description: Text{EN: "Tomatensauce, Safran Risotto, Broccoli", DE: "Tomatensauce, Gnocchi, Broccoli, pro 100 gr."}}, true},
+		{Dish{Description: Same("Kartoffeln, Erbsen, pro 100g")}, true},
+		{Dish{Name: Same("Salad buffet per 100 g")}, true},
+		{Dish{Description: Same("2.20 / 100 g")}, true},
+		{Dish{Line: Same("Hot & Cold 100g")}, true},
+		{Dish{Description: Same("Burger with 100 g beef")}, false},
+		{Dish{Description: Same("Steak, 1100 g, pro 1000 g")}, false},
+		{Dish{Name: Same("Soup"), Line: Same("Street")}, false},
+	} {
+		if got := SoldByWeight(c.dish); got != c.want {
+			t.Errorf("SoldByWeight(%+v) = %v", c.dish, got)
+		}
+	}
+}
+
 func TestLineName(t *testing.T) {
 	for in, want := range map[string]string{
 		"STREET ABEND":          "STREET",

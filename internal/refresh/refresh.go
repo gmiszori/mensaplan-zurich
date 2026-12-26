@@ -363,12 +363,10 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 			if days != nil {
 				loaded++
 				results = append(results, result{c.ID, weekStart, days})
-				for _, day := range days {
-					dishes += len(day.Lunch.Dishes) + len(day.Dinner.Dishes)
-				}
 			}
 			for page, n := range pageDishes {
 				perPage[page] += n
+				dishes += n
 			}
 		}
 		// A page that loads but has no dishes in any week has most likely moved: FOOD2050
@@ -508,7 +506,9 @@ func (r *Refresher) suddenlyEmpty(c catalog.Canteen, weekStart time.Time, pageDi
 }
 
 // food2050Week builds one canteen's menus for one week, and counts the dishes on each of its
-// pages (by URL). It returns nil, nil, nil for canteens that are not on FOOD2050.
+// pages (by URL). A day whose dishes only say that the canteen is closed (see menu.Closed) has no
+// menu; they count nevertheless, as the page did load. It returns nil, nil, nil for canteens that
+// are not on FOOD2050.
 func (r *Refresher) food2050Week(ctx context.Context, c catalog.Canteen, weekStart time.Time) (map[string]menu.Day, map[string]int, error) {
 	if len(c.Food2050) == 0 {
 		return nil, nil, nil
@@ -520,8 +520,12 @@ func (r *Refresher) food2050Week(ctx context.Context, c catalog.Canteen, weekSta
 		if err != nil {
 			return nil, nil, err
 		}
-		for _, list := range items {
+		for date, list := range items {
 			dishes[page.URL] += len(list)
+			list = slices.DeleteFunc(list, func(it food2050.Item) bool { return menu.Closed(it.Dish.Name.DE) })
+			if items[date] = list; len(list) == 0 {
+				delete(items, date)
+			}
 		}
 		now := time.Now().In(r.Zone)
 		r.addDetails(ctx, items, now.Format(time.DateOnly), now.AddDate(0, 0, 1).Format(time.DateOnly))

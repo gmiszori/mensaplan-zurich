@@ -92,6 +92,7 @@ function swipeCloses(sheet) {
   let startY = null;
   let startTime = 0;
   let pulled = 0;
+  let scrolled = 0; // how far the sheet was when the pull started
   // Closed otherwise while a finger is on it: it isn't moved any more, or it would open there.
   const isClosing = () => closingSheets.has(sheet) || !sheet.open;
   const springBack = () => {
@@ -104,11 +105,14 @@ function swipeCloses(sheet) {
   sheet.addEventListener('touchstart', (e) => {
     if (startY !== null && !isClosing()) springBack(); // a second finger ends the pull
     startY = null;
-    if (sheetIsCentred.matches || e.touches.length !== 1 || sheet.scrollTop > 0 || isClosing()) return;
+    // Scrolled down, it can still be pulled by a top that stays in place (see .week-top).
+    if (sheetIsCentred.matches || e.touches.length !== 1 || isClosing()) return;
+    if (sheet.scrollTop > 0 && !e.target.closest('.week-top')) return;
     if (e.target.closest('input, select, textarea')) return;
     startY = e.touches[0].clientY;
     startTime = e.timeStamp;
     pulled = 0;
+    scrolled = Math.max(0, sheet.scrollTop);
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {
     if (startY === null || isClosing()) return;
@@ -121,10 +125,10 @@ function swipeCloses(sheet) {
     // A tap's jitter is not a pull: the first PULL_START pixels pass as a tap.
     if (pulled === 0 && dy < PULL_START) return;
     // The sheet moves, not its content. Safari may have started to scroll that during the first
-    // pixels, and then doesn't stop: it stays at its top (the bounce there is off, see app.css).
+    // pixels, and then doesn't stop: it stays where it was (the bounce there is off, see app.css).
     if (e.cancelable) e.preventDefault();
     pulled = Math.max(0, dy);
-    if (sheet.scrollTop !== 0) sheet.scrollTop = 0;
+    if (sheet.scrollTop !== scrolled) sheet.scrollTop = scrolled;
     sheet.style.transform = `translateY(${pulled}px)`;
   }, { passive: false });
   const end = (e) => {
@@ -211,6 +215,7 @@ function showPrices(dishes = document.querySelectorAll('.dish')) {
   const group = priceGroup();
   for (const dish of dishes) {
     dish.querySelector('.price-value').textContent = dish.dataset[group];
+    showGoalValue(dish);
     showProtein(dish, group);
   }
 }

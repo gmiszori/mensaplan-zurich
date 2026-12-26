@@ -92,7 +92,7 @@ type Handler struct {
 	drawSoon chan struct{}        // tells DrawASCII that undrawn has some; nil unless it runs
 	inFlight map[string]*download // photos being downloaded right now, by key
 	failed   map[string]Failure   // the last failed download of a photo, by key
-	files    int                  // photo files on disk after the last Prune
+	files    int                  // photo files on disk, as counted last (see Measure)
 	bytes    int64                // their size
 	slots    chan struct{}        // one per running download, at most maxDownloads
 	resizing *budget              // memory used for resizing, at most maxResizing
@@ -166,7 +166,7 @@ type Failure struct {
 
 // Status is what the admin page shows about the photos.
 type Status struct {
-	Files    int       // photo files on disk after the last Prune (two per photo)
+	Files    int       // photo files on disk, as counted last (two per photo)
 	Bytes    int64     // their size
 	Failures []Failure // photos on the menus whose last download failed, newest first
 }
@@ -233,7 +233,6 @@ func (h *Handler) Prune() (removed int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	files, size := 0, int64(0)
 	for _, e := range entries {
 		name := e.Name()
 		stale := false
@@ -257,17 +256,10 @@ func (h *Handler) Prune() (removed int, err error) {
 		}
 		if stale && os.Remove(filepath.Join(h.Dir, name)) == nil {
 			removed++
-			continue
-		}
-		if strings.HasSuffix(name, ".jpg") {
-			if info, err := e.Info(); err == nil {
-				files++
-				size += info.Size()
-			}
 		}
 	}
+	h.Measure()
 	h.mu.Lock()
-	h.files, h.bytes = files, size
 	for key := range h.failed {
 		if _, known := h.Lookup(key); !known {
 			delete(h.failed, key) // no longer on any menu
@@ -275,6 +267,25 @@ func (h *Handler) Prune() (removed int, err error) {
 	}
 	h.mu.Unlock()
 	return removed, nil
+}
+
+// Measure counts the photo files on disk and their size, for Status. Prune does it after every
+// refresh; at the start it is called on its own, as the first refresh may be an hour away.
+func (h *Handler) Measure() {
+	entries, _ := os.ReadDir(h.Dir) // no folder: no photos
+	files, size := 0, int64(0)
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".jpg") {
+			continue
+		}
+		if info, err := e.Info(); err == nil {
+			files++
+			size += info.Size()
+		}
+	}
+	h.mu.Lock()
+	h.files, h.bytes = files, size
+	h.mu.Unlock()
 }
 
 // validKey accepts only lowercase hex, so a key can never escape the cache folder.

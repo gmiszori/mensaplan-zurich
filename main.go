@@ -135,6 +135,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	}
 	// The photos of the hidden Informatiker mode, drawn as ASCII art in the background (DrawASCII).
 	photoHandler.ASCII = ascii.Draw
+	photoHandler.Measure()
 
 	// The menus of past days; what they served marks the dishes new on the menus.
 	past := &archive.Archive{Dir: filepath.Join(dataDir, "archive")}

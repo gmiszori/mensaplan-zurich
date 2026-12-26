@@ -311,6 +311,7 @@ func buildDay(en, de *rota, date time.Time) menu.Day {
 			}
 			if dish, ok := toDish(line.Meal, germanByLine[line.Meal.LineID], untranslated); ok {
 				dish.Line = lineName(line.Name, germanLines[line.Meal.LineID])
+				dish.Per100g = dish.Per100g || menu.SoldByWeight(dish)
 				target.Dishes = append(target.Dishes, dish)
 			}
 		}
@@ -374,7 +375,7 @@ func toDish(en, de *meal, untranslated map[string]bool) (menu.Dish, bool) {
 	if name.DE == "" {
 		name.DE, desc.DE = name.EN, desc.EN
 	}
-	if name.EN == "" {
+	if name.EN == "" || menu.Closed(name.EN) || menu.Closed(name.DE) {
 		return menu.Dish{}, false
 	}
 	name.EN, name.DE = uncut(name.EN, name.DE)

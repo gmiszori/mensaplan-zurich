@@ -141,4 +141,58 @@ inEachBrowser((t) => {
       await s.close();
     }
   });
+
+  test('a search takes its words in any order, with the diet, and "ue" for "ü"', async () => {
+    const s = await openSite(t, undefined, '10:00'); // lunch shown
+    try {
+      const { page } = s;
+      await page.route(`${t.site.url}/`, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()).replaceAll('With a side of test data', 'With Gemüse from Zürich') });
+      });
+      await page.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); });
+      await withSearch(page);
+      const all = (await cardDishes(page)).length;
+      const diets = () => page.$$eval('.canteen:not([hidden]) .dishes:not([hidden]) > .dish:not([hidden])', (d) => [...new Set(d.map((x) => x.dataset.diet))].sort());
+      for (const query of ['Gemüse', 'gemuese', 'gemuse', 'zuerich gemüse', 'GEMUESE  lunch']) {
+        await search(page, query);
+        assert.equal((await cardDishes(page)).length, all, query);
+      }
+      await search(page, 'gemuese vegan');
+      assert.deepEqual(await diets(), ['vegan']);
+      await search(page, 'vegetarisch lunch');
+      assert.deepEqual(await diets(), ['vegan', 'vegetarian']);
+      await search(page, 'vegan nothing');
+      assert.equal((await cardDishes(page)).length, 0);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('a search and a filter from far down go to the first match, and Enter ends typing', async () => {
+    const s = await openSite(t, undefined, '10:00'); // lunch shown
+    try {
+      const { page } = s;
+      await withSearch(page);
+      const down = () => page.evaluate(() => { window.scrollTo(0, 99999); return scrollY; });
+      assert.ok(await down() > 200);
+      await page.focus('#search');
+      await page.keyboard.type('lunch');
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'search');
+      await page.keyboard.press('Enter');
+      assert.notEqual(await page.evaluate(() => document.activeElement.id), 'search');
+      assert.equal(await page.inputValue('#search'), 'lunch');
+      await search(page, '');
+      assert.ok(await down() > 200);
+      await page.click('#open-settings');
+      await page.click('[data-setting="diet"] button[value="vegetarian"]');
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
 });

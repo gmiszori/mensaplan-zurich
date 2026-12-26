@@ -28,7 +28,7 @@
   if (settings.theme === 'light' || settings.theme === 'dark') root.dataset.theme = settings.theme;
   // A hidden mode, once the visitor found it (see setMode in app.js).
   if (settings.mode === 'informatiker') root.dataset.mode = settings.mode;
-  // The search bar shows only for visitors who turned it on.
+  // The search bar shows only for visitors who left it open.
   if (settings.search === true) root.dataset.search = '';
   // So does the footer, unless the visitor removed it.
   if (settings.noFooter === true) root.dataset.noFooter = '';

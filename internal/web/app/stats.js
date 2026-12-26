@@ -2,11 +2,12 @@
 //
 // Once a day (Zurich time) per browser, the page tells the server which features are on, so
 // the operator sees what is used. Only whether each is on, never its contents: whether
-// allergens are hidden, not which (that would be health data); how many canteens and dishes
-// are starred, in ranges, not which. With it go how often a few things were done since the
-// last report, in ranges, and where in this script the last error happened (see countUse in
-// base.js). No identifier is sent, and the server only adds the report to the day's totals
-// (see internal/stats). It is sent only when the server asks for reports (data-stats), and
+// allergens are hidden, not which (that would be health data); whether dishes are sorted by
+// goals, not by which (low salt, say, could hint at one's health); how many canteens and dishes
+// are starred, in ranges, not which. With it go how often a few things were done since the last
+// report, in ranges, where in this script the last error happened (see countUse in base.js), and
+// whether this is a phone or a computer (see device). No identifier is sent, and the server only
+// adds the report to the day's totals (see internal/stats). It is sent only when the server asks for reports (data-stats), and
 // never when the visitor turned the setting off, or the browser asks sites not to track
 // (Global Privacy Control, Do Not Track). The day of the last report is kept in its own
 // localStorage key, apart from the settings; without storage, no report is sent, so a
@@ -39,7 +40,8 @@ async function sendStats() {
   try { counts = JSON.parse(localStorage.getItem(COUNTS_KEY) || '{}') || {}; } catch { /* none */ }
   const counted = (name) => amount(Math.max(0, Number(counts[name]) || 0));
   const report = {
-    v: 3,
+    v: 4,
+    device: device(),
     app: yesNo(runsAsApp),
     lang: language(),
     theme: ['light', 'dark'].includes(settings.theme) ? settings.theme : 'system',
@@ -52,6 +54,7 @@ async function sendStats() {
     near: yesNo(settings.near === true),
     open: yesNo(settings.open === true),
     budget: yesNo(hasBudget()),
+    goals: yesNo(settings.goals.length > 0),
     search: yesNo(settings.search === true),
     openAll: yesNo(settings.openAll === true),
     noFooter: yesNo(settings.noFooter === true),
@@ -77,6 +80,18 @@ async function sendStats() {
   }
   // Sent: what was counted since is kept for the next report.
   if (outcome === 'sent') forgetCounted(counts);
+}
+
+// device tells a phone from a computer by the screen's shape alone, not by what the browser says
+// it is: a phone's is long and narrow, and upright (iPhones 16:9 and longer, Android's mostly
+// 20:9), a computer's lies flat, and a tablet's is wider (4:3 to 16:10), so it counts as a
+// computer. A phone held sideways: iPhones still give the screen as upright, the others say it
+// is turned.
+const PHONE_SHAPE = 1.65;
+function device() {
+  const { width, height, orientation } = window.screen;
+  const upright = height > width || Math.abs(orientation?.angle ?? 0) % 180 === 90;
+  return upright && Math.max(width, height) / Math.min(width, height) > PHONE_SHAPE ? 'phone' : 'computer';
 }
 
 // forgetCounted takes what a report sent off the counts.

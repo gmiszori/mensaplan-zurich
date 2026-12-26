@@ -189,14 +189,76 @@ function restSoon() {
   }, BAR_REST);
 }
 
+// ---- while the search has the keyboard ----
+
+// A phone's keyboard covers the page's window instead of making it smaller, and what is left of the
+// screen can be moved up and down in it, away from the window's top, where the bar sticks. The page is
+// told of that too late to have the bar follow without a tremble. So while the search has the keyboard,
+// nothing moves (touch-action in app.css), and a swipe over the page puts the keyboard away instead.
+function swipeWhileTyping(e) {
+  if (e.touches.length > 1 || e.target === searchInput || !root.hasAttribute('data-typing') || document.querySelector('dialog[open]')) return;
+  if (e.cancelable) e.preventDefault();
+  if (document.activeElement === searchInput) searchInput.blur();
+}
+// Only from when the search has the keyboard until that is gone: scrolling would wait for it.
+searchInput.addEventListener('focus', () => {
+  if (byFinger.matches) document.addEventListener('touchmove', swipeWhileTyping, { passive: false });
+});
+
+// If the browser itself has moved the screen and it stays there, the bar sticks that much further down.
+const SCREEN_REST = 200;
+let screenTimer = 0;
+function screenMoved() {
+  clearTimeout(screenTimer);
+  screenTimer = setTimeout(followScreen, SCREEN_REST);
+}
+function followScreen() {
+  const view = window.visualViewport;
+  const above = root.hasAttribute('data-typing') && view && Math.abs(view.scale - 1) < 0.01 ? Math.max(0, view.offsetTop) : 0;
+  if (!root.hasAttribute('data-typing') && document.activeElement !== searchInput) document.removeEventListener('touchmove', swipeWhileTyping);
+  const top = `${above}px`;
+  if ((root.style.getPropertyValue('--screen-top') || '0px') !== top) root.style.setProperty('--screen-top', top);
+  if (above > 0 && document.activeElement === searchInput) holdBar(0);
+}
+window.visualViewport?.addEventListener('scroll', screenMoved);
+window.visualViewport?.addEventListener('resize', screenMoved);
+
+// For a text field that is tapped, Safari on iPhones moves the whole page up and down again to show it,
+// though the bar is in its place. It doesn't if the page gives it the keyboard, within the tap.
+if ('standalone' in navigator) { // only iPhones and iPads know it
+  const box = searchInput.parentElement;
+  let began = null;
+  box.addEventListener('touchstart', (e) => {
+    began = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, at: e.timeStamp } : null;
+  }, { passive: true });
+  box.addEventListener('touchend', (e) => {
+    const end = e.changedTouches[0];
+    const tapped = began && e.cancelable && e.timeStamp - began.at < 500 && Math.hypot(end.clientX - began.x, end.clientY - began.y) < 10;
+    // Once it has the keyboard, a tap is for the cursor.
+    if (!tapped || document.activeElement === searchInput) return;
+    e.preventDefault();
+    searchInput.focus({ preventScroll: true });
+  });
+}
+
 searchInput.addEventListener('focus', () => holdBar());
 searchInput.addEventListener('blur', restSoon);
 
+// measureBar doesn't wait for the observer below, for a change that has to be seen at once.
+function measureBar() {
+  barHeight = topbar.getBoundingClientRect().height;
+  barResized();
+}
+// barResized has the bar as far out as it was, and still if the search has the keyboard.
+function barResized() {
+  if (barHeld && document.activeElement === searchInput) drawBar();
+  else setShift(Math.min(shift, furthestOut()));
+}
 new ResizeObserver(([entry]) => {
   barHeight = entry.borderBoxSize?.[0]?.blockSize ?? topbar.getBoundingClientRect().height;
-  setShift(Math.min(shift, furthestOut()));
+  barResized();
 }).observe(topbar, { box: 'border-box' }); // its whole height, padding included
-upright.addEventListener('change', () => setShift(Math.min(shift, furthestOut())));
+upright.addEventListener('change', barResized);
 
 // The day picker shows today with a dot and the days before it greyed out, by the visitor's
 // clock, so a page saved days ago still shows them right.

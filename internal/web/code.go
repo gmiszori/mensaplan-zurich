@@ -21,19 +21,23 @@ import (
 var appParts = []string{
 	"base",       // the page's elements, and the visitor's settings in this browser
 	"texts",      // the texts in both languages, and in the modes
-	"filter",     // search, diet, allergens, campuses, meal: what shows
+	"words",      // the words the search knows
+	"search",     // what a search means, and which dishes fit it
+	"filter",     // diet, allergens, campuses, meal: what shows
 	"status",     // open and closed labels, today's date
+	"habits",     // which canteens the visitor usually looks at on which weekday
 	"motion",     // cards and dishes glide to their new places; the columns
 	"distance",   // nearest canteens first
 	"dish",       // opening and closing a dish
 	"nutrition",  // an opened dish's nutrition values
 	"picker",     // the day and meal picker
-	"dock",       // the floating buttons, kept in their place on iPhones
+	"dock",       // the floating buttons: kept in their place on iPhones, away while typing
 	"days",       // in it, the days nothing matches the filters on
 	"switching",  // another day, in place
 	"topbar",     // the bar that scrolls away and back
 	"favourites", // starred canteens and dishes
 	"share",      // sharing a dish, and opening a shared link
+	"goals",      // what matters to the visitor, which sorts the dishes
 	"settings",   // the settings sheet, and the prices shown
 	"budget",     // the budget, which puts dearer dishes last
 	"selects",    // dropdowns where buttons don't fit
@@ -46,6 +50,7 @@ var appParts = []string{
 	"news",       // what's new, after an update
 	"week",       // a canteen's week
 	"upcoming",   // searching the coming days
+	"hint",       // what can be searched for, in the empty search bar
 	"qr",         // QR codes, for the sync links
 	"sync",       // sync chains: the same settings on the visitor's devices
 	"start",      // sets the page up

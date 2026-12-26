@@ -37,13 +37,15 @@ const tipInWindow = window.matchMedia('(min-width: 900px)'); // a computer, as i
 
 const tips = (() => {
   let t = null;
-  try { t = JSON.parse(localStorage.getItem(TIPS_KEY)); } catch { /* none */ }
-  if (!t || !Array.isArray(t.done)) {
-    t = { done: [], shown: '', which: '' };
-    if (['mp', 'mp-sync', 'mp-stats'].some((key) => localStorage.getItem(key) !== null)) {
-      t.done.push('welcome', 'fav'); // a visitor from before
-    }
+  let before = false; // a visitor from before
+  try {
+    before = ['mp', 'mp-sync', 'mp-stats'].some((key) => localStorage.getItem(key) !== null);
+    t = JSON.parse(localStorage.getItem(TIPS_KEY));
+  } catch (error) {
+    // All site data is blocked: nothing can be remembered, so every tip would show on each visit.
+    if (error.name === 'SecurityError') return { done: ['install', 'welcome', 'fav'], shown: '', which: '' };
   }
+  if (!t || !Array.isArray(t.done)) t = { done: before ? ['welcome', 'fav'] : [], shown: '', which: '' };
   return t;
 })();
 

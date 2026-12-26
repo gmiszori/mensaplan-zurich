@@ -108,7 +108,8 @@ func TestHandler(t *testing.T) {
 		"error not a string":   report(t, h, map[string]any{ErrorField: 3}),
 		"error too long":       report(t, h, map[string]any{ErrorField: strings.Repeat("x", 41)}),
 		"version 2, new field": report(t, h, map[string]any{"v": 2}),
-		"version 4":            report(t, h, map[string]any{"v": 4}),
+		"version 3, new field": report(t, h, map[string]any{"v": 3}),
+		"version 5":            report(t, h, map[string]any{"v": 5}),
 	} {
 		if code := post(t, h, body, ""); code < 400 {
 			t.Errorf("%s: status %d, want an error", name, code)
@@ -281,25 +282,31 @@ func TestRateLimitOnlySolved(t *testing.T) {
 func base64Decode(s string) ([]byte, error) { return base64.RawURLEncoding.DecodeString(s) }
 func base64Encode(b []byte) string          { return base64.RawURLEncoding.EncodeToString(b) }
 
-// Pages saved before version 3 send version 2 reports: without the new fields, and counted.
-// A version 3 report's error place counts if the site knows it, as "other" if not.
+// Pages saved before an update send reports of the version before: without the new fields, and
+// counted. A report's error place counts if the site knows it, as "other" if not.
 func TestVersions(t *testing.T) {
 	var counted []map[string]string
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	h := newHandler(&counted, &now)
 	h.Place = func(at string) bool { return at == "filter:12" }
 
-	old := map[string]any{"v": 2, ErrorField: nil}
-	for name, v := range Since {
-		if v > 2 {
-			old[name] = nil
+	for version, newest := range map[int]string{2: "weeks", 3: "device"} {
+		counted = nil
+		old := map[string]any{"v": version}
+		if version < 3 {
+			old[ErrorField] = nil
 		}
-	}
-	if code := post(t, h, report(t, h, old), ""); code != http.StatusNoContent {
-		t.Fatalf("version 2: status %d", code)
-	}
-	if _, ok := counted[0]["weeks"]; ok || len(counted[0]) != len(Fields)-len(Since) {
-		t.Errorf("version 2 counted as %v", counted[0])
+		for name, since := range Since {
+			if since > version {
+				old[name] = nil
+			}
+		}
+		if code := post(t, h, report(t, h, old), ""); code != http.StatusNoContent {
+			t.Fatalf("version %d: status %d", version, code)
+		}
+		if _, ok := counted[0][newest]; ok || len(counted[0]) != len(Fields)+2-len(old) {
+			t.Errorf("version %d counted as %v", version, counted[0])
+		}
 	}
 	for at, want := range map[string]string{"filter:12": "filter:12", "filter:13": "other", "": ""} {
 		counted = nil

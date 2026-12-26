@@ -11,6 +11,9 @@
 // nothing is tapped, and coming back too. While offline, the notice shows whatever day is
 // shown and the picker offers only the saved days. Once the server answers again, the notice
 // goes, every day is offered again, and a saved copy being shown is checked (see checkSaved).
+//
+// Some browsers have no sw.js: those within other apps on iPhones, or with all site data blocked.
+// There this page asks the server itself, as often (see askServer).
 
 const PROBE_EVERY = 10000;
 const PROBE_ONLINE_EVERY = 60000;
@@ -35,6 +38,26 @@ function setConnection(state) {
   else saveDays();
 }
 
+// hasWorker says whether sw.js answers this page: not on the very first visit, until it has started.
+const hasWorker = () => Boolean(navigator.serviceWorker?.controller);
+
+// askServer is what sw.js does for a probe, by this page itself.
+const SERVER_WAIT = 3000; // as long as sw.js waits
+async function askServer() {
+  const controller = new AbortController();
+  const giveUp = setTimeout(() => controller.abort(), SERVER_WAIT);
+  try {
+    const response = await fetch('/api/days', { cache: 'no-store', signal: controller.signal });
+    if (response.status >= 500) return { connection: 'offline' };
+    const days = response.ok ? await response.json() : null;
+    return { connection: 'online', version: response.headers.get('X-Mensaplan-Version'), updated: response.headers.get('X-Mensaplan-Updated'), ...(days && { days }) };
+  } catch {
+    return { connection: 'offline' };
+  } finally {
+    clearTimeout(giveUp);
+  }
+}
+
 // probe asks sw.js whether the server can be reached, and for the site's version there; unless
 // now, only once PROBE_ONLINE_EVERY has passed since the last time while online. With back, the
 // visitor just came back to the page.
@@ -46,11 +69,15 @@ function probe(now, back = false) {
   probedAt = Date.now();
   const asked = performance.now();
   const wasAway = back && Date.now() - leftAt >= AWAY_LONG;
-  askWorker({ probe: true, version: true }).then((answer) => {
+  (hasWorker() ? askWorker({ probe: true, version: true }) : askServer()).then((answer) => {
     // A worker of the version before answers with the connection alone.
     setConnection(typeof answer === 'string' ? answer : answer?.connection);
     noteUpdated(answer);
-    if (!answer?.version || answer.version === versionOf(document)) return;
+    if (!answer?.version) return;
+    if (answer.version === versionOf(document)) {
+      if (answer.days) checkMenus(answer.days);
+      return;
+    }
     updateWaiting = true;
     // Coming back after a while is like opening the site (see updateWaiting), so the new version
     // opens, unless the answer took long or the visitor is using the page already: then the next time.
@@ -67,7 +94,12 @@ let lastFetch = { updated: 0, days: {} };
 function noteUpdated(answer) {
   const updated = Number(answer?.updated);
   if (!updated || !answer.days) return;
+  // Days whose menus changed since are fetched again for the weeks (see weekPage), and saved.
+  const changed = Object.keys(lastFetch.days).filter((day) => lastFetch.days[day] !== answer.days[day]);
   lastFetch = { updated, days: answer.days };
+  for (const day of changed) weekPages.delete(day);
+  // Not before the menus shown are current: sw.js still needs its copy of them (see checkMenus).
+  if (changed.length && answer.days[body.dataset.date] === body.dataset.hash) saveDays();
   showUpdated();
 }
 function showUpdated() {
@@ -83,8 +115,12 @@ function showUpdated() {
 }
 
 let usedAt = 0; // when the visitor last touched the page, or pressed a key
+let usedClock = Date.now(); // the same by the clock, which goes on while a phone sleeps
 for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown']) {
-  window.addEventListener(type, () => { usedAt = performance.now(); }, { capture: true, passive: true });
+  window.addEventListener(type, () => {
+    usedAt = performance.now();
+    usedClock = Date.now();
+  }, { capture: true, passive: true });
 }
 setInterval(() => probe(false), PROBE_EVERY);
 document.addEventListener('visibilitychange', () => probe(true, true));
