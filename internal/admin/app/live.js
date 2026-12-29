@@ -16,8 +16,8 @@ function swap(selector, page) {
   written.set(selector, next.innerHTML);
   const open = new Map([...part.querySelectorAll('details[open]')].map((d) => [d.dataset.id, d.querySelector('ul')?.scrollTop]));
   const scrolled = [part, ...part.querySelectorAll('.scroll')].map((el) => el.scrollLeft);
-  // The same element in the new part: of the same row, with the same data attributes.
-  const key = (el) => [el.tagName, el.closest('[data-id]')?.dataset.id, JSON.stringify(el.dataset)].join(' ');
+  // The same element in the new part: of the same row, with the same address and data attributes.
+  const key = (el) => [el.tagName, el.getAttribute('href'), el.closest('[data-id]')?.dataset.id, JSON.stringify(el.dataset)].join(' ');
   const focused = part.contains(document.activeElement) ? document.activeElement : null;
 
   part.replaceChildren(...next.childNodes);

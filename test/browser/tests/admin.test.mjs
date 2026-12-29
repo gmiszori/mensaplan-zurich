@@ -477,7 +477,15 @@ inEachBrowser((t) => {
       const readout = (id = 'weekdays') => s.page.textContent(`#${id} .readout`);
       const idle = await readout();
       assert.match(idle, today ? /^latest / : /^today, Monday/);
-      assert.equal(await s.page.locator('#weekdays .bar').count(), today);
+      // Four bars a weekday, this week's last and the 3 before it in grey; the days that aren't over
+      // have none for this week.
+      const bars = (id) => s.page.$$eval(`#${id} .bar`, (els) => els.map((el) => [el.classList.contains('old') ? 'old' : 'this', Number(el.getAttribute('x')), Number(el.getAttribute('height'))]));
+      const all = await bars('weekdays');
+      assert.deepEqual(all.map(([kind]) => kind), names.flatMap((_, i) => ['old', 'old', 'old', ...(i < today ? ['this'] : [])]));
+      assert.ok(all.every(([, x], i) => !i || x > all[i - 1][1]), 'the bars are not from left to right');
+      const unit = all[0][2] / 10; // a Monday 3 weeks ago had 10 reports
+      const values = names.flatMap((_, i) => { const n = 10 * (i + 1); return i < today ? [n, n, n, n + 4] : [n, n, n + 4]; });
+      all.forEach(([, , height], i) => assert.ok(Math.abs(height / unit - values[i]) < 1, `bar ${i} is ${height / unit} high, not ${values[i]}`));
       assert.equal(await s.page.locator('#weekdays .average').count(), 7);
       assert.deepEqual(await s.page.$$eval('#weekdays .value', (els) => els.map((el) => el.textContent)), names.slice(0, today).map((_, i) => String(10 * (i + 1) + 4)));
       await s.page.focus('#weekdays .plot');
@@ -486,19 +494,20 @@ inEachBrowser((t) => {
         assert.match(await readout(), text(i));
       }
       const days = () => s.page.$$eval('#weekdays .legend .legend-num', (els) => els.map((el) => el.textContent));
-      assert.deepEqual(await days(), ['74', '70', '70', '70']);
+      assert.deepEqual(await days(), ['70', '70', '70', '74']);
       await s.page.evaluate(() => document.activeElement.blur());
       assert.equal(await readout(), idle);
       const plot = await s.page.locator('#weekdays .plot').boundingBox();
       await s.page.locator('#weekdays .plot').hover({ position: { x: 60, y: plot.height / 2 } });
       assert.match(await readout(), text(0));
-      assert.deepEqual(await days(), ['14', '10', '10', '10']);
+      assert.deepEqual(await days(), ['10', '10', '10', '14']);
       await s.page.locator('#h-weekdays').hover();
       assert.equal(await readout(), idle);
       // The overview has the same, and the days one by one, today's in grey.
       await s.page.click('.tabs a[href="#overview"]');
       await s.page.waitForSelector('#days30 .plot svg');
       assert.equal(await readout('this-week'), idle);
+      assert.deepEqual((await bars('this-week')).map(([kind]) => kind), (await bars('weekdays')).map(([kind]) => kind));
       assert.match(await readout('days30'), /, so far1$/);
       assert.equal(await s.page.locator('#days30 .bar').count(), 30);
       assert.equal(await s.page.locator('#days30 .bar.old').count(), 1);
@@ -506,6 +515,79 @@ inEachBrowser((t) => {
       await s.page.keyboard.press('ArrowLeft');
       await s.page.keyboard.press('ArrowLeft');
       assert.match(await readout('days30'), new RegExp(`^${names[(today + 6) % 7].slice(0, 3)} \\d\\d\\.\\d\\d\\.${10 * (((today + 6) % 7) + 1) + 4}$`));
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test("the overview's charts and numbers lead to their bigger versions, over the same time", async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      const press = (selector) => (device === PHONE ? s.page.tap(selector) : s.page.click(selector));
+      const arrived = async (target, part, range) => {
+        await s.page.waitForFunction((id) => location.hash === `#${id}` && document.getElementById(id).checkVisibility(), target);
+        assert.deepEqual(await shown(s.page), [part]);
+        await s.page.waitForFunction((id) => {
+          const { top } = document.getElementById(id).getBoundingClientRect();
+          return top >= document.querySelector('.topbar').getBoundingClientRect().bottom && top < innerHeight;
+        }, target);
+        if (range) {
+          const button = `[data-timeline="${part === 'server' ? 'minutes' : 'usage'}"] button[data-span="${range}"]`;
+          await s.page.waitForFunction((b) => document.querySelector(b).getAttribute('aria-pressed') === 'true', button);
+        }
+        await s.page.goBack();
+        await s.page.waitForFunction(() => document.getElementById('overview').checkVisibility());
+      };
+      try {
+        await go(s.page, t.site.url);
+        for (const [chart, ...to] of [['days30', 'h-traffic', 'visitors', 4320], ['this-week', 'h-weekdays', 'visitors'], ['requests24', 'h-load', 'server', 1440]]) {
+          const idle = await s.page.textContent(`#${chart} .readout`);
+          await press(`#${chart} .plot`);
+          await arrived(...to);
+          if (device === PHONE) assert.equal(await s.page.textContent(`#${chart} .readout`), idle, 'the bar tapped stays marked');
+          await s.page.focus(`#${chart} .plot`);
+          await s.page.keyboard.press('Enter');
+          await arrived(...to);
+          await press(`.panel:has(#${chart}) .more`);
+          await arrived(...to);
+        }
+        // Whatever the bigger charts showed before, they show the small one's time.
+        await s.page.click('.tabs a[href="#server"]');
+        await s.page.click(`${load} button[data-span="60"]`);
+        await s.page.click('.tabs a[href="#overview"]');
+        const tiles = [['browsers', 'h-traffic', 'visitors'], ['weekday', 'h-weekdays', 'visitors'], ['requests', 'h-load', 'server', 1440], ['errors', 'c-errors', 'server', 1440],
+          ['page', 'c-page', 'server', 1440], ['memory', 'c-memory', 'server', 1440], ['refreshes', 'h-refresh', 'menus']];
+        assert.deepEqual(await s.page.$$eval('.tile [data-spark]', (els) => els.map((el) => el.dataset.spark)), tiles.map(([spark]) => spark));
+        for (const [spark, ...to] of tiles) {
+          await press(`.tile:has([data-spark="${spark}"])`);
+          await arrived(...to);
+        }
+        // The tile of the browsers shows 14 days, so does the bigger chart.
+        await press('.tile:has([data-spark="browsers"])');
+        await s.page.waitForFunction(() => {
+          const [from, to] = document.querySelector('[data-timeline="usage"] .tl-info').textContent.match(/\d\d\.\d\d\./g)
+            .map((d) => Date.UTC(2024, Number(d.slice(3, 5)) - 1, Number(d.slice(0, 2))) / 86400000);
+          return [13, 14].includes((to - from + 366) % 366);
+        });
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('a number clicked before the charts are loaded shows its time once they are', async () => {
+    const s = await launch(t, DESKTOP);
+    try {
+      let answer;
+      const wait = new Promise((resolve) => { answer = resolve; });
+      await s.page.route('**/admin/data.json', async (route) => { await wait; await route.continue(); });
+      await s.page.goto(`${t.site.url}/admin`);
+      await s.page.click('#h-days30 .more');
+      await s.page.waitForFunction(() => document.getElementById('visitors').checkVisibility());
+      answer();
+      await s.page.waitForSelector('[data-timeline="usage"] button[data-span="4320"][aria-pressed="true"]');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

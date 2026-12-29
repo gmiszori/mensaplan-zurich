@@ -79,22 +79,22 @@
     </div>
     <div class="tiles">
       {{- range .Tiles}}
-      <div class="tile">
+      <a class="tile" href="#{{.Target}}"{{if .Range}} data-range="{{.Range}}"{{end}}>
         <div class="label">{{if .Status}}<span class="dot {{.Status}}" aria-hidden="true"></span>{{end}}{{.Label}}</div>
         <div class="tile-value">{{.Value}}{{with .Change}}{{if .Text}} <span class="change {{.Class}}">{{.Text}}</span>{{end}}{{end}}</div>
         <div class="spark" data-spark="{{.Spark}}" aria-hidden="true"></div>
         <div class="tile-note">{{.Note}}</div>
-      </div>
+      </a>
       {{- end}}
     </div>
   </div>
   <div class="pair wide-first">
     <section class="panel" aria-labelledby="h-days30">
-      <h2 id="h-days30">Browsers per day <small>last 30 days</small></h2>
+      <h2 id="h-days30">Browsers per day <small>last 30 days</small><a class="more" href="#h-traffic" data-range="4320">More</a></h2>
       <figure class="chart" id="days30"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers per day chart"></div></figure>
     </section>
     <section class="panel" aria-labelledby="h-this-week">
-      <h2 id="h-this-week">This week <small>and the average of 4 weeks</small></h2>
+      <h2 id="h-this-week">This week <small>the 3 before in grey, line: average</small><a class="more" href="#h-weekdays">More</a></h2>
       <figure class="chart" id="this-week"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers this week chart"></div></figure>
     </section>
   </div>
@@ -104,7 +104,7 @@
       <div id="latest-refreshes" class="run-days"></div>
     </section>
     <section class="panel" aria-labelledby="h-requests24">
-      <h2 id="h-requests24">Requests <small>last 24 hours</small><a class="more" href="#h-load">More</a></h2>
+      <h2 id="h-requests24">Requests <small>last 24 hours</small><a class="more" href="#h-load" data-range="1440">More</a></h2>
       <figure class="chart" id="requests24"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Requests in the last 24 hours chart"></div></figure>
     </section>
   </div>
@@ -142,9 +142,9 @@
   </section>
   <div class="pair">
     <section class="panel" aria-labelledby="h-weekdays">
-      <h2 id="h-weekdays">Weekdays <small>this week, and the average of the last 4 weeks</small></h2>
+      <h2 id="h-weekdays">Weekdays <small>this week, the 3 before in grey, and the average of the last 4 weeks</small></h2>
       <figure class="chart" id="weekdays"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers by weekday chart"></div><ul class="legend" aria-live="polite"></ul></figure>
-      <p class="tl-help">Point at a weekday for the days behind its average. Only full days count: not the day the statistics began.</p>
+      <p class="tl-help">Point at a weekday for the days behind its average. One that isn't over yet this week has a gap there; its average reaches a week further back. Only full days count: not the day the statistics began.</p>
     </section>
     <section class="panel" aria-labelledby="h-first">
       <h2 id="h-first">First visit of the day <small>when browsers sent their daily report, the last 7 days together</small></h2>
@@ -393,15 +393,15 @@
         <figcaption><span class="chart-title">Requests</span> <span class="chart-note">without health checks and this page</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Requests chart"></div>
       </figure>
-      <figure class="chart" data-chart="errors">
+      <figure class="chart" id="c-errors" data-chart="errors">
         <figcaption><span class="chart-title">Server errors</span> <span class="chart-note">5xx</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Server errors chart"></div>
       </figure>
-      <figure class="chart" data-chart="page">
+      <figure class="chart" id="c-page" data-chart="page">
         <figcaption><span class="chart-title">Page time</span> <span class="chart-note">95th percentile</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Page time chart"></div>
       </figure>
-      <figure class="chart" data-chart="memory">
+      <figure class="chart" id="c-memory" data-chart="memory">
         <figcaption><span class="chart-title">Memory</span> <span class="chart-note">highest</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Memory chart"></div>
       </figure>

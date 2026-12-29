@@ -9,11 +9,13 @@ const weekdayOf = (date) => (new Date(date).getUTCDay() + 6) % 7; // 0 = Monday
 // says which may have one), and the one pointed at, or else the one idle names, is read out above.
 // A bar:
 //
-//	{ label, tick, name, value, text, soft, average, details }
+//	{ label, tick, name, value, text, soft, before, average, details }
 //
-// value is null for no data; soft is drawn grey (a day that isn't over); average is a line across
-// the bar; text is what the readout says, by default the value; details are listed below the
-// chart, where it has a list.
+// value is null for no data; soft is drawn grey (a day that isn't over); before are earlier values,
+// drawn as grey bars to the left of its own; average is a line across them; text is what the
+// readout says, by default the value; details are listed below the chart, where it has a list.
+//
+// A click on the chart follows the link "More" of its panel, if it has one, to the bigger version.
 class BarChart {
   constructor(root, { label, numbers = false }) {
     this.label = label;
@@ -41,6 +43,15 @@ class BarChart {
       const last = this.bars.length - 1;
       this.setHover(this.hover < 0 ? (step > 0 ? 0 : last) : Math.min(Math.max(this.hover + step, 0), last));
     });
+    const more = root.closest('.panel').querySelector('.more');
+    if (more) {
+      const open = () => {
+        this.setHover(-1); // a finger doesn't leave
+        more.click();
+      };
+      p.addEventListener('click', open);
+      p.addEventListener('keydown', (e) => { if (e.key === 'Enter') open(); });
+    }
     new ResizeObserver(() => this.draw()).observe(p);
   }
 
@@ -67,9 +78,13 @@ class BarChart {
     const plotH = bottom - PAD.t;
     const column = plotW / bars.length;
     const averages = bars.some((b) => b.average != null);
-    const bw = Math.min(averages ? column * 0.62 : column - (column > 5 ? 2 : 1), 44);
+    // The bars of one label, side by side: together bw wide.
+    const side = 1 + Math.max(...bars.map((b) => b.before?.length ?? 0));
+    const bw = side > 1 ? Math.min(column * 0.74, 28 * side) : Math.min(averages ? column * 0.62 : column - (column > 5 ? 2 : 1), 44);
+    const each = bw / side;
+    const gap = side > 1 ? Math.min(each * 0.2, 3) : 0;
     // Room above the highest bar for its number.
-    const top = niceMax(bars.flatMap((b) => [b.value, b.average]).map((v) => (v ?? 0) * (this.numbers ? 1.1 : 1)), 5);
+    const top = niceMax(bars.flatMap((b) => [...(b.before || []), b.value, b.average]).map((v) => (v ?? 0) * (this.numbers ? 1.1 : 1)), 5);
     const y = (v) => bottom - (v / top) * plotH;
 
     const summary = bars.map((b) => `${b.name} ${b.text ?? (b.value == null ? 'no data' : few(b.value))}`).join(', ');
@@ -83,15 +98,21 @@ class BarChart {
     bars.forEach((b, i) => {
       const x = PAD.l + (i + 0.5) * column;
       const on = i === this.hover ? ' on' : '';
-      const bh = b.value ? Math.max((b.value / top) * plotH, 1) : 0;
-      if (bh) svg += `<rect class="bar${b.soft ? ' old' : ''}${on}" x="${(x - bw / 2).toFixed(1)}" y="${(bottom - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(2, bw / 4).toFixed(1)}"/>`;
+      const values = [...(b.before || []), b.value];
+      values.forEach((v, j) => {
+        if (!v) return;
+        const bh = Math.max((v / top) * plotH, 1);
+        const old = b.soft || j < values.length - 1;
+        svg += `<rect class="bar${old ? ' old' : ''}${on}" x="${(x - bw / 2 + j * each + gap / 2).toFixed(1)}" y="${(bottom - bh).toFixed(1)}" width="${(each - gap).toFixed(1)}" height="${bh.toFixed(1)}" rx="${Math.min(2, each / 4).toFixed(1)}"/>`;
+      });
       if (b.average != null) {
         // On a ring of the page's colour, to stand out from the bar.
         const at = y(b.average);
         svg += `<rect class="average-ring" x="${(x - bw / 2 - 5).toFixed(1)}" y="${(at - 2.75).toFixed(1)}" width="${(bw + 10).toFixed(1)}" height="5.5"/>`;
         svg += `<rect class="average${on}" x="${(x - bw / 2 - 3).toFixed(1)}" y="${(at - 1.25).toFixed(1)}" width="${(bw + 6).toFixed(1)}" height="2.5"/>`;
       }
-      if (this.numbers && b.value != null) svg += `<text class="value" x="${x.toFixed(1)}" y="${(Math.min(bottom - bh, y(b.average ?? 0)) - 6).toFixed(1)}" text-anchor="middle">${esc(few(b.value))}</text>`;
+      // Above all it may cover; beside others, it ends where its own bar does.
+      if (this.numbers && b.value != null) svg += `<text class="value" x="${(side > 1 ? x + bw / 2 : x).toFixed(1)}" y="${(y(Math.max(...values, b.average ?? 0)) - 6).toFixed(1)}" text-anchor="${side > 1 ? 'end' : 'middle'}">${esc(few(b.value))}</text>`;
     });
     svg += '</g>';
     // Labels, as many as fit: the last that may have one always has it.
@@ -115,10 +136,13 @@ class BarChart {
 }
 
 // weekBars are this week's browsers, Monday to Sunday, up to yesterday, each with the average of
-// its weekday (weekdays and week in data.go).
+// its weekday (weekdays and week in data.go) and, before it, the same day of the 3 weeks before.
 function weekBars(d) {
+  const today = addDays(d.features.start, d.features.reports.length - 1);
+  const monday = addDays(today, -weekdayOf(today));
   return d.week.map((day, i) => {
     const { average, days } = d.weekdays[i];
+    const before = [3, 2, 1].map((weeks) => days.find((past) => past.date === addDays(monday, i - 7 * weeks))?.reports ?? null);
     const value = day.current ? day.reports : null;
     const text = [
       day.current && (value == null ? 'no data' : count(value)),
@@ -126,8 +150,8 @@ function weekBars(d) {
       !day.current && day.reports != null && `last week ${count(day.reports)}`,
     ].filter(Boolean).join(' · ') || 'no data';
     return {
-      label: WEEKDAYS[i].slice(0, 3), tick: true, name: `${WEEKDAYS[i]}${day.current ? ` ${dayMonth(day.date)}` : ''}`, value, average, text,
-      details: days.map((past) => `<li>${esc(dayMonth(past.date))}<span class="legend-num">${esc(count(past.reports))}</span></li>`).join(''),
+      label: WEEKDAYS[i].slice(0, 3), tick: true, name: `${WEEKDAYS[i]}${day.current ? ` ${dayMonth(day.date)}` : ''}`, value, before, average, text,
+      details: days.toReversed().map((past) => `<li>${esc(dayMonth(past.date))}<span class="legend-num">${esc(count(past.reports))}</span></li>`).join(''),
     };
   });
 }

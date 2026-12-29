@@ -165,6 +165,8 @@ type tile struct {
 	Change             change // beside the value, if there is something to compare with
 	Status             string // "", "good", "warning" or "critical"
 	Spark              string // what its small chart shows (see SPARKS in bars.js)
+	Target             string // the id of the section or chart that shows it bigger
+	Range              int    // the slots the target's timeline then shows, or 0 to leave it
 }
 
 type source struct {
@@ -344,11 +346,11 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 		return "against " + what
 	}
 	tiles := []tile{
-		{Label: "Browsers · 24 h", Value: count(u.Day), Change: u.DayChange, Note: against(u.DayChange, "the 24 h before", "that sent their daily report"), Spark: "browsers"},
-		{Label: "Yesterday", Value: count(u.Yesterday), Change: u.YesterdayChange, Note: against(u.YesterdayChange, "the "+now.AddDate(0, 0, -1).Format("Monday")+" before", "browsers, "+u.Date), Spark: "weekday"},
-		{Label: "Requests · 24 h", Value: count(requests), Change: changed(requests, requestsBefore), Note: count(pages) + " of them page loads", Spark: "requests"},
+		{Label: "Browsers · 24 h", Value: count(u.Day), Change: u.DayChange, Note: against(u.DayChange, "the 24 h before", "that sent their daily report"), Spark: "browsers", Target: "h-traffic", Range: 14 * 144},
+		{Label: "Yesterday", Value: count(u.Yesterday), Change: u.YesterdayChange, Note: against(u.YesterdayChange, "the "+now.AddDate(0, 0, -1).Format("Monday")+" before", "browsers, "+u.Date), Spark: "weekday", Target: "h-weekdays"},
+		{Label: "Requests · 24 h", Value: count(requests), Change: changed(requests, requestsBefore), Note: count(pages) + " of them page loads", Spark: "requests", Target: "h-load", Range: 24 * 60},
 	}
-	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good", Spark: "errors"}
+	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good", Spark: "errors", Target: "c-errors", Range: 24 * 60}
 	switch {
 	case errors > 0 && snap.LastError.After(snap.Acked):
 		errTile.Status = "critical"
@@ -359,9 +361,9 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 	if v, ok := percentile(pageTime, 0.95); ok {
 		p95 = "≤ " + ms(v)
 	}
-	tiles = append(tiles, errTile, tile{Label: "Page time p95", Value: p95, Note: "last 24 h", Spark: "page"})
+	tiles = append(tiles, errTile, tile{Label: "Page time p95", Value: p95, Note: "last 24 h", Spark: "page", Target: "c-page", Range: 24 * 60})
 	if last != nil {
-		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines), Spark: "memory"})
+		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines), Spark: "memory", Target: "c-memory", Range: 24 * 60})
 	}
 	// The last refresh of everything. What failed in it and has been fetched since isn't
 	// failing any more.
@@ -369,7 +371,7 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 		if len(r.Only) > 0 {
 			continue
 		}
-		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good", Spark: "refreshes"}
+		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good", Spark: "refreshes", Target: "h-refresh"}
 		if failing > 0 {
 			t.Status, t.Note = "critical", fmt.Sprintf("%d failing; took %s", failing, duration(r.Took))
 		}

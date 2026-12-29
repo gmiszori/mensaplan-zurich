@@ -9,6 +9,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const drawRefreshes = showRefreshes();
   const timelines = [...document.querySelectorAll('[data-timeline]')].map((el) => new Timeline(el));
   const drawOverview = showOverview();
+  // A link from the overview to a bigger chart: over the same time as the small one.
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest('a[data-range]');
+    if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const panel = document.getElementById(link.hash.slice(1)).closest('.panel');
+    timelines.find((t) => panel.contains(t.root)).preset(Number(link.dataset.range));
+  });
   const note = document.querySelector('.live-note');
   acknowledge(note);
 

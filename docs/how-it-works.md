@@ -149,11 +149,12 @@ every minute and has six parts:
 
 - **Overview**: what needs a look, or that all is fine; the headline numbers with what led up to them;
   the browsers per day and this week, the latest refreshes, and the requests of the last 24 hours.
+  A click on a number or chart leads to its bigger version in the other parts.
   *Acknowledge*, there and above the list under Server, marks the warnings and errors up to now as
   seen: the red mark goes away, unless something fails right now or a new error comes. Menu pages
   without dishes, as over the holidays, stay acknowledged until they have some again.
 - **Visitors**: the anonymous usage statistics. Browsers and requests for up to 90 days, the weekdays
-  against their average, the number of sync chains, and where in the site's script errors happened.
+  of this week and the 3 before against their average, the number of sync chains, and where in the site's script errors happened.
 - **Features**: the settings and features in use, from the same statistics: a chart for each, with its
   share per day.
 - **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did (pointing
