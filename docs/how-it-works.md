@@ -100,6 +100,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/refresh/` | Runs both sources on a timer and writes into the store. |
 | `internal/archive/` | Keeps the menus of past days in `data/archive/`, shown only on the admin page, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
 | `internal/photos/` | Downloads, resizes and caches dish photos. It serves only photos of dishes on the menus. |
+| `internal/ascii/` | Draws the photos as ASCII art, for the hidden Informatiker mode. |
 | `internal/monitor/` | Counts requests (by kind of route, status and duration), memory and CPU per minute for 7 days, and daily totals for 90 days, saved in `data/monitor.json`. Keeps the latest warnings and errors in memory, and those of the last 30 days in `data/logs/`. Nothing about visitors. |
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |

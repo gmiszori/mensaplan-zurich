@@ -1,5 +1,5 @@
-// Package web serves the Mensaplan Zürich website: one HTML page rendered on every request from
-// the current menus, plus its CSS, JavaScript, fonts and dish photos.
+// Package web serves the Mensaplan Zürich website: one HTML page rendered from the current menus
+// (and used again for up to a minute, see rendered.go), plus its CSS, JavaScript, fonts and dish photos.
 package web
 
 import (
@@ -126,7 +126,7 @@ func (s *Server) Handler() http.Handler {
 	if s.Admin != nil {
 		mux.Handle("GET /admin", s.Admin)
 		mux.Handle("GET /admin/", s.Admin)
-		mux.Handle("POST /admin/", s.Admin) // the buttons under Manage
+		mux.Handle("POST /admin/", s.Admin) // its buttons (see manage.go in package admin)
 	}
 	mux.HandleFunc("GET /offline", s.offlinePage())
 	mux.HandleFunc("GET /", missing) // every other address

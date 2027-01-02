@@ -2,6 +2,7 @@ package menu
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -40,10 +41,8 @@ func Allergen(name string) (id string, ok bool) {
 	if alias, found := allergenAliases[key]; found {
 		return alias, true
 	}
-	for _, a := range Allergens {
-		if a == key {
-			return a, true
-		}
+	if slices.Contains(Allergens, key) {
+		return key, true
 	}
 	return "", false
 }

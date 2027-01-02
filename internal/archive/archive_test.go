@@ -55,7 +55,4 @@ func TestSave(t *testing.T) {
 	if saved.Date != "2026-12-21" || saved.Canteens["polyterrasse"].Lunch.Dishes[0].Name.EN != "Risotto" {
 		t.Errorf("saved %+v", saved)
 	}
-	if bytes, days, err := a.Size(); err != nil || days != 2 || bytes == 0 {
-		t.Errorf("size %d, %d days, %v", bytes, days, err)
-	}
 }

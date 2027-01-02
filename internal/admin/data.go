@@ -50,9 +50,6 @@ type dayReports struct {
 	Reports int    `json:"reports"`
 }
 
-// featureData is, for each field of the usage reports, how many reports had each of its
-// values on each of the kept days. A day is null where nothing was recorded: the server wasn't
-// running.
 // syncData is the sync chains per day, from Start on: how many there were, and how many
 // were opened (each once a day), of them new. Null for days the server didn't run.
 type syncData struct {
@@ -74,6 +71,9 @@ type storageData struct {
 	Free    []*int64 `json:"free"`
 }
 
+// featureData is, for each field of the usage reports, how many reports had each of its
+// values on each of the kept days. A day is null where nothing was recorded: the server wasn't
+// running.
 type featureData struct {
 	Start   string              `json:"start"`   // the first day, YYYY-MM-DD, in Zurich
 	Reports []*int              `json:"reports"` // all reports

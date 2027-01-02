@@ -57,7 +57,7 @@ func (a *Archive) Load() error {
 	a.loaded = true
 	a.since, a.first, a.meals = map[string]string{}, map[string]map[string]string{}, map[string]map[string]Meals{}
 	for _, f := range files {
-		date := strings.TrimSuffix(f.name, ".json.gz")
+		date := strings.TrimSuffix(f, ".json.gz")
 		if canteens, err := a.read(date); err == nil {
 			a.note(date, canteens)
 		}
@@ -113,7 +113,7 @@ func (a *Archive) Days() ([]string, error) {
 	files, err := a.files()
 	days := make([]string, len(files))
 	for i, f := range files {
-		days[i] = strings.TrimSuffix(f.name, ".json.gz")
+		days[i] = strings.TrimSuffix(f, ".json.gz")
 	}
 	return days, err
 }
@@ -199,22 +199,8 @@ func (a *Archive) write(date string, canteens map[string]menu.Day) error {
 	return os.Rename(tmp, path)
 }
 
-// Size is how much the archive takes, in bytes, and how many days it holds.
-func (a *Archive) Size() (bytes int64, days int, err error) {
-	files, err := a.files()
-	for _, f := range files {
-		bytes += f.size
-	}
-	return bytes, len(files), err
-}
-
-type file struct {
-	name string
-	size int64
-}
-
-// files lists the archived days, oldest first (os.ReadDir sorts by name).
-func (a *Archive) files() ([]file, error) {
+// files lists the archived days' files, oldest first (os.ReadDir sorts by name).
+func (a *Archive) files() ([]string, error) {
 	entries, err := os.ReadDir(a.Dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -222,16 +208,11 @@ func (a *Archive) files() ([]file, error) {
 		}
 		return nil, err
 	}
-	var files []file
+	var files []string
 	for _, e := range entries {
-		if !fileName.MatchString(e.Name()) {
-			continue
+		if fileName.MatchString(e.Name()) {
+			files = append(files, e.Name())
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, file{e.Name(), info.Size()})
 	}
 	return files, nil
 }

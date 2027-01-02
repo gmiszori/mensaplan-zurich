@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
-	"mensaplan/internal/script"
 	"net/http"
 	"path"
 	"regexp"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mensaplan/internal/script"
 )
 
 // appParts are the parts of app.js, the files in app/, in the order they are joined (see

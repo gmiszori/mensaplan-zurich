@@ -11,6 +11,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -123,7 +124,7 @@ func (a *Access) Check(r *http.Request) (email string, err error) {
 	}
 	now := a.now()
 	switch {
-	case !contains(c.AUD, a.AUD):
+	case !slices.Contains(c.AUD, a.AUD):
 		return "", errors.New("token is for another application")
 	case c.Iss != a.TeamDomain:
 		return "", fmt.Errorf("token issued by %q, want %q", c.Iss, a.TeamDomain)
@@ -133,15 +134,6 @@ func (a *Access) Check(r *http.Request) (email string, err error) {
 		return "", errors.New("token not valid yet")
 	}
 	return c.Email, nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func decodePart(part string, v any) error {

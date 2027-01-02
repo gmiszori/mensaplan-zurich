@@ -38,7 +38,6 @@ overBelow.addEventListener('change', () => {
 });
 
 function showTheme() {
-  const root = document.documentElement;
   if (settings.theme === 'light' || settings.theme === 'dark') root.dataset.theme = settings.theme;
   else delete root.dataset.theme;
 }

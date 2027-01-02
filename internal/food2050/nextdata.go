@@ -3,9 +3,9 @@ package food2050
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -138,12 +138,7 @@ func (d *nextData) find(typenames ...string) ([]json.RawMessage, error) {
 				}
 				return nil
 			}
-			keys := make([]string, 0, len(v))
-			for k := range v {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
+			for _, k := range slices.Sorted(maps.Keys(v)) {
 				if err := walk(v[k]); err != nil {
 					return err
 				}

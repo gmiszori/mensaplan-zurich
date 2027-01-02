@@ -432,10 +432,8 @@ func diet(m *meal, allergens []string) string {
 	if len(m.MeatTypes) > 0 {
 		return "meat"
 	}
-	for _, a := range allergens {
-		if a == "fish" {
-			return "fish"
-		}
+	if slices.Contains(allergens, "fish") {
+		return "fish"
 	}
 	return ""
 }

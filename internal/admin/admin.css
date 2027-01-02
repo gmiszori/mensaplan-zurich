@@ -87,7 +87,6 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .status.closed, .status.warn, .status.warning, .status.critical { color: var(--text); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .dot.good { background: var(--green-mark); }
-.dot.warning { background: var(--orange-mark); }
 .dot.critical { background: var(--red-mark); }
 
 /* What needs a look, at the top of the overview. */
@@ -163,9 +162,9 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .plot text { fill: var(--text-sub); font-family: var(--font-sans); font-size: 11px; font-variant-numeric: tabular-nums; }
 .plot .grid { stroke: var(--line); stroke-width: 1; }
 .plot .axis { stroke: var(--border); stroke-width: 1; }
-.plot .bar, .swatch .bar { fill: var(--text); }
+.plot .bar { fill: var(--text); }
 .plot .bar.critical { fill: var(--red-mark); }
-.plot .bar.old, .swatch .bar.old { fill: var(--old); }
+.plot .bar.old { fill: var(--old); }
 .plot .line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .plot .point { fill: var(--text); }
 /* The day's quarters, behind the data and grey, so they don't read as data: midnight a thin
@@ -243,7 +242,6 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   position: fixed; z-index: 60; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 12px; pointer-events: none;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-size: 0.78rem; line-height: 1.4;
 }
-.cell-tip[hidden] { display: none; }
 .cell-tip ul { list-style: none; margin-top: 2px; }
 .cell-tip li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cell-tip .status { display: inline; font-size: inherit; }
@@ -298,7 +296,6 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
 }
 
 /* ---------- The saved menus (saved.js) ---------- */
-.saved-controls [hidden] { display: none; }
 .saved-controls .search { width: auto; padding: 8px 14px; font-size: 0.85rem; }
 .saved-day { display: flex; align-items: center; gap: 8px; }
 .saved-controls .saved-find { flex: 1 1 240px; }
@@ -360,13 +357,11 @@ thead th {
   font-family: var(--font-mono); font-size: 0.68rem; font-weight: 400; letter-spacing: 0.08em;
   text-transform: uppercase; color: var(--text-sub); padding-bottom: 4px;
 }
-tbody td, tbody th { border-top: 1px solid var(--line); }
+tbody td { border-top: 1px solid var(--line); }
 .num { text-align: right; }
 /* A cell with text of any length gets the width the others leave, and never asks for more
-   (max-width: 0), so a long error can't make the table wider than the page. It wraps, or with
-   .cut ends in "...". */
+   (max-width: 0), so a long error can't make the table wider than the page. It wraps. */
 td.wrap { width: 100%; max-width: 0; min-width: 240px; white-space: normal; overflow-wrap: anywhere; }
-td.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 tr.acked { opacity: 0.6; } /* a warning or error that was acknowledged */
 /* On narrow screens a warning has the whole width, under its time and level. */
 @media (max-width: 699px) {

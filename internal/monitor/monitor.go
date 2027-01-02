@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -641,12 +642,7 @@ func (m *Monitor) Snapshot() Snapshot {
 	s := Snapshot{Now: m.now(), Started: m.started, Minutes: m.ordered(), Days: map[string]Day{}, Runs: append([]Run(nil), m.runs...), LastError: m.lastError, Acked: m.acked, AckedEmpty: slices.Clone(m.ackedEmpty)}
 	for date, d := range m.days {
 		c := *d
-		if d.Usage != nil {
-			c.Usage = make(map[string]int, len(d.Usage))
-			for k, v := range d.Usage {
-				c.Usage[k] = v
-			}
-		}
+		c.Usage = maps.Clone(d.Usage)
 		s.Days[date] = c
 	}
 	return s

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 )
@@ -236,11 +235,7 @@ func (s *Store) Empty() []string {
 func (s *Store) Updated() map[string]time.Time {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := map[string]time.Time{}
-	for k, v := range s.data.Updated {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(s.data.Updated)
 }
 
 // CachedDetail returns what a FOOD2050 detail page said last time it was fetched.
@@ -295,11 +290,7 @@ func (s *Store) CanteensWithPhoto(url string) []string {
 func (s *Store) On(date string) map[string]Day {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make(map[string]Day, len(s.data.Days[date]))
-	for canteen, day := range s.data.Days[date] {
-		out[canteen] = day
-	}
-	return out
+	return maps.Clone(s.data.Days[date])
 }
 
 // Dates returns all dates that have at least one menu, sorted.
@@ -312,7 +303,7 @@ func (s *Store) Dates() []string {
 			dates = append(dates, date)
 		}
 	}
-	sort.Strings(dates)
+	slices.Sort(dates)
 	return dates
 }
 

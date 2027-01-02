@@ -629,7 +629,7 @@ var (
 	}
 )
 
-// shortDay formats a date for the day strip: "Mon 26" / "Mo 26".
+// shortDay formats a date for the day picker's button: "Mon 26" / "Mo 26".
 func shortDay(lang string, d time.Time) string {
 	return fmt.Sprintf("%s %d", weekdaysShort[lang][d.Weekday()], d.Day())
 }

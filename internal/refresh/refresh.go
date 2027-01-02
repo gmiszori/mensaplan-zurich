@@ -250,7 +250,7 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 
 	now := time.Now().In(r.Zone)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, r.Zone)
-	monday := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
+	monday := menu.WeekStart(today)
 	lastDay := monday.AddDate(0, 0, 7*weeks-1)
 
 	started := time.Now()

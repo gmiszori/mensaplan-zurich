@@ -166,7 +166,7 @@ type unseen struct {
 type tile struct {
 	Label, Value, Note string
 	Change             change // beside the value, if there is something to compare with
-	Status             string // "", "good", "warning" or "critical"
+	Status             string // "", "good" or "critical"
 	Spark              string // what its small chart shows (see SPARKS in bars.js)
 	Target             string // the id of the section or chart that shows it bigger
 	Range              int    // the slots the target's timeline then shows, or 0 to leave it
@@ -196,7 +196,7 @@ type photoView struct {
 }
 
 type photoRow struct {
-	Key, URL, Err, When string
+	Key, Err, When string
 }
 
 // view collects what the page shows.
@@ -264,7 +264,7 @@ func (p *Page) view() view {
 	}
 	// The tiles mark server errors not acknowledged yet and a failed refresh.
 	for _, t := range v.Tiles {
-		if t.Status == "warning" || t.Status == "critical" {
+		if t.Status == "critical" {
 			v.Problems = true
 		}
 	}
@@ -289,8 +289,8 @@ func (p *Page) sources(now time.Time) []source {
 	return out
 }
 
-// portions says how the latest reading of the portions' weights went. A failure is no problem
-// that Health turns red for: the menus are complete, and the weights known from before stay.
+// portions says how the latest reading of the portions' weights went. A failure is only a warning
+// beside the sources: the menus are complete, and the weights known from before stay.
 func (p *Page) portions(snap monitor.Snapshot, now time.Time) portionsView {
 	failed := ""
 	for _, r := range slices.Backward(snap.Runs) {
@@ -402,7 +402,7 @@ func (p *Page) photos(now time.Time) photoView {
 	s := p.Photos.Status()
 	v := photoView{Files: count(s.Files), Size: mib(float64(s.Bytes))}
 	for _, f := range s.Failures {
-		v.Failures = append(v.Failures, photoRow{Key: f.Key, URL: f.URL, Err: f.Err, When: when(f.At.In(p.Zone), now)})
+		v.Failures = append(v.Failures, photoRow{Key: f.Key, Err: f.Err, When: when(f.At.In(p.Zone), now)})
 	}
 	return v
 }

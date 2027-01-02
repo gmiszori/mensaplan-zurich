@@ -6,12 +6,19 @@
 //	eth       reads menus from ETH's menu API
 //	sv        reads the weights of the portions at ETH's canteens from SV Group's website
 //	food2050  reads menus from app.food2050.ch (UZH and other ZFV canteens)
-//	refresh   asks both sources for new menus every hour and when canteens open
+//	refresh   asks the sources for new menus every hour and when canteens open
 //	menu      the menu data model and the store that keeps it (saved as data/menus.json)
+//	archive   keeps the menus of past days (data/archive/)
 //	photos    shrinks and caches dish photos
+//	ascii     draws them as ASCII art, for the hidden Informatiker mode
+//	web       the website itself
+//	chains    keeps the sync chains, each encrypted by its devices (data/sync/)
+//	stats     receives the anonymous usage reports
+//	puzzle    the proof of work that a usage report and a new sync chain cost
 //	monitor   counts requests, load, refreshes and photo downloads for the admin page
 //	          (saved as data/monitor.json)
-//	web       the website itself
+//	admin     the admin page
+//	script    joins the parts of app.js and admin.js
 //
 // Configuration comes from environment variables, all optional:
 //

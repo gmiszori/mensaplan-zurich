@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,8 +89,8 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 	if err != nil {
 		return nil, err
 	}
-	monday := day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7)).Format(time.DateOnly)
-	sunday := day.AddDate(0, 0, 6-((int(day.Weekday())+6)%7)).Format(time.DateOnly)
+	monday := menu.WeekStart(day).Format(time.DateOnly)
+	sunday := menu.WeekStart(day).AddDate(0, 0, 6).Format(time.DateOnly)
 
 	days, err := data.find("OutletMenuChannelCalendarRangeDay", "OutletMenuCategoryCalendarRangeDay")
 	if err != nil {
@@ -355,10 +356,8 @@ func (d *dish) toDish() (menu.Dish, bool) {
 	default:
 		// Not vegetarian means meat or fish; the fish allergen tells them apart.
 		out.Diet = "meat"
-		for _, a := range out.Allergens {
-			if a == "fish" {
-				out.Diet = "fish"
-			}
+		if slices.Contains(out.Allergens, "fish") {
+			out.Diet = "fish"
 		}
 	}
 	return out, true

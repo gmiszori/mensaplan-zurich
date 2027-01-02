@@ -230,21 +230,19 @@ html[data-search] .search-row { display: block; }
   opacity: 0; visibility: hidden; transform: translateY(8px);
   transition: opacity 0.3s ease, transform 0.3s cubic-bezier(0.2, 0, 0, 1), visibility 0.3s;
 }
-.today-dock .today-button { background: var(--sheet-bg); } /* the day picker's, see .when-dock */
 html[data-other-day] .today-dock { opacity: 1; visibility: visible; transform: none; }
 /* Both are away while the keyboard is open (see watchKeyboard in dock.js): gone at once, back gently. */
 .when-dock { transition: opacity 0.25s ease, visibility 0.25s; }
 html[data-typing] :is(.when-dock, .today-dock) { opacity: 0; visibility: hidden; transition-duration: 0.1s; }
 /* Nor does a swipe move the page then: it puts the keyboard away (see topbar.js). */
 html[data-typing]:not(:has(dialog[open])), html[data-typing]:not(:has(dialog[open])) body { touch-action: pinch-zoom; }
-.when-dock .when-button { position: relative; z-index: 1; background: var(--sheet-bg); }
+.when-dock .when-button { position: relative; z-index: 1; }
 .when-button.morphed { visibility: hidden; }
-.when-dock .when-panel { top: auto; bottom: 0; }
 .when-panel:focus { outline: none; }
 /* As tall as the settings button (40px, borders included). */
 .when-button {
   display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: var(--radius-pill);
-  border: 1px solid var(--border); background: var(--pill-bg); font-size: 0.85rem; font-weight: 600;
+  border: 1px solid var(--border); background: var(--sheet-bg); font-size: 0.85rem; font-weight: 600;
   white-space: nowrap; transition: var(--transition);
 }
 .when-button[aria-expanded='true'] { border-color: var(--text); }
@@ -256,7 +254,7 @@ html[data-typing]:not(:has(dialog[open])), html[data-typing]:not(:has(dialog[ope
    filled, today has a dot, and days without menus (or before today, or not saved while offline)
    are greyed out. Days with menus of which none match the filters are half as grey. */
 .when-panel {
-  position: absolute; right: 0; top: calc(100% + 8px); width: min(320px, calc(100vw - 32px));
+  position: absolute; right: 0; bottom: 0; width: min(320px, calc(100vw - 32px));
   background: var(--sheet-bg); border: 1px solid var(--sheet-border); border-radius: var(--radius-md);
   padding: 12px; display: grid; gap: 12px;
 }
@@ -304,7 +302,6 @@ html[data-typing]:not(:has(dialog[open])), html[data-typing]:not(:has(dialog[ope
 
 /* ---------- Notices ---------- */
 .notice { font-size: 0.85rem; color: var(--text-sub); padding: 12px 0 0; }
-.notice a { color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* "Offline (menus saved at …)", after an orange crossed-out Wi-Fi sign. */
 .notice.offline { display: flex; align-items: center; gap: 6px; }
 .notice.offline svg { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: var(--orange-mark); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -382,7 +379,6 @@ html[data-open-all] .canteen-head::before {
 .star[aria-pressed='true'] { color: var(--text); }
 .star[aria-pressed='true'] svg { fill: currentColor; }
 
-
 .dishes { list-style: none; }
 .dish { border-top: 1px solid var(--line); }
 .dish:first-child, .dish.first-shown { border-top: 0; }
@@ -435,8 +431,7 @@ details.expanded .dish-row.has-photo { grid-template-columns: 1fr auto; }
 .dish-name, .dish-desc { min-width: 0; }
 /* The description runs under the name. A closed dish shows two lines of it, an opened one all
    of it. */
-.dish-desc { grid-column: -3; }
-.dish-desc { color: var(--text-sub); font-size: 0.85rem; line-height: 1.4;
+.dish-desc { grid-column: -3; color: var(--text-sub); font-size: 0.85rem; line-height: 1.4;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 /* (While a dish closes, see toggleDish in app.js, it shows its closed row already.) Safari limits
    the lines of a block too, so the limit itself has to go. */
@@ -538,7 +533,6 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 .sync p { margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.45; }
 .sync h3 { margin: 8px 0 0; font: inherit; font-weight: 700; }
 .sync [data-sync-view] { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.sync [data-sync-view][hidden] { display: none; }
 .sync-paste { display: flex; gap: 8px; width: 100%; }
 .sync-input { flex: 1; min-width: 0; padding: 9px 14px; border-radius: var(--radius-pill); border: 1px solid var(--border); background: var(--pill-bg); color: var(--text); font: inherit; font-size: 0.9rem; outline: none; }
 .sync-input:focus { border-color: var(--text); }
@@ -570,7 +564,7 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
   border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .upcoming-dish .week-name .name-text { white-space: normal; }
 .upcoming-dish.starred .name-text::before { content: '★ '; }
-.upcoming-dish .price { font-size: 0.85rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.upcoming-dish .price { font-size: 0.85rem; font-weight: 500; color: var(--text-muted); }
 .upcoming-where { grid-column: 1 / -1; font-size: 0.8rem; color: var(--text-sub); }
 .price:has(.goal-value) ~ .upcoming-where { grid-column: 1; } /* beside the value, not below it */
 @media (hover: hover) { .upcoming-dish:hover .name-text { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; } }
@@ -597,13 +591,12 @@ html[data-hide-nutrition] [data-nutrition-toggle] .more,
 .week-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; font-size: 0.9rem; font-weight: 600; }
 .week-name .name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .week-dish.starred .name-text::before { content: '★ '; }
-.week-dish .price { flex-shrink: 0; font-size: 0.8rem; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.week-dish .price { flex-shrink: 0; font-size: 0.8rem; font-weight: 500; color: var(--text-muted); }
 @media (hover: hover) { .week-dish:hover .name-text { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 3px; } }
 .week-note { font-size: 0.85rem; color: var(--text-sub); padding: 3px 0; }
 .week-hours { font-size: 0.75rem; font-weight: 600; color: var(--text-sub); padding: 3px 0 1px; font-variant-numeric: tabular-nums; }
 /* Under the canteen's name: its address, which opens it on a map. */
 .week-place { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: -6px 0 14px; font-size: 0.85rem; color: var(--text-muted); }
-.week-place[hidden] { display: none; }
 .week-place a { color: inherit; text-decoration: underline; text-decoration-color: var(--border); text-decoration-thickness: 1px; text-underline-offset: 3px; }
 /* This week's days that have passed: shown, greyed, not to be tapped. */
 .week-day.past .week-dish { cursor: default; }
@@ -797,9 +790,8 @@ dialog.sheet:focus { outline: none; }
 .setting-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 30px; }
 .setting-head h4 { white-space: nowrap; }
 .setting-head:has(> .switch, > .setting-end) h4 { white-space: normal; min-width: 0; } /* rather than push the switch out */
-.setting-end { flex-shrink: 0; }
 /* A link beside a switch (the privacy policy, beside the statistics switch). */
-.setting-end { display: flex; align-items: center; gap: 14px; }
+.setting-end { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 .setting-link { font-size: 0.82rem; color: var(--text-sub); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 @media (hover: hover) { .setting-link:hover { color: var(--text); } }
 .setting-head .select-wrap { display: none; }
@@ -866,9 +858,8 @@ dialog.sheet:focus { outline: none; }
 }
 .switch[aria-checked='true'] { background: var(--text); }
 .switch[aria-checked='true']::after { transform: translateX(18px); background: var(--bg); }
-/* The dropdown in place of buttons that don't fit. */
-/* What shows is .select-shown, with the text of the buttons it stands in for (.segmented). The
-   dropdown lies on top, invisible. */
+/* The dropdown in place of buttons that don't fit. What shows is .select-shown, with the text of
+   the buttons it stands in for (.segmented). The dropdown lies on top, invisible. */
 .select-wrap { position: relative; flex-shrink: 0; border-radius: 8px; }
 .select-shown {
   display: block; padding: 7px 30px 7px 12px; border-radius: 8px; background: var(--raised); color: var(--text);

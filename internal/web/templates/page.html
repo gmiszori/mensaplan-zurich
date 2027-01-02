@@ -96,14 +96,14 @@
 </header>
 </div></div></div>
 
-<!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
-     bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
-     right after the top bar, so it shows as soon as the page starts arriving. -->
 <!-- While another day than today is shown (and today has menus), a button in the bottom left
      corner leads back to today (see showOtherDay in app.js). -->
 <div class="today-dock">
-  <button class="when-button today-button" type="button" id="back-today" tabindex="-1"><svg><use href="#i-back"/></svg><span>{{call .B "backToday"}}</span></button>
+  <button class="when-button" type="button" id="back-today" tabindex="-1"><svg><use href="#i-back"/></svg><span>{{call .B "backToday"}}</span></button>
 </div>
+<!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
+     bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
+     right after the top bar, so it shows as soon as the page starts arriving. -->
 <nav class="when-dock" aria-label="{{call .T "dayMeal"}}" data-i18n="aria-label:dayMeal">
   <div class="when">
     <!-- Named by what it shows, after "Day, meal:" for screen readers. -->
@@ -137,8 +137,8 @@
   <p class="notice offline" id="offline" hidden><svg aria-hidden="true"><use href="#i-wifi-off"/></svg><span id="offline-text"></span></p>
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   <p class="notice" id="starred-hits" hidden></p>
-  <!-- While every dish shows, whatever the filters (see showAll in app.js). -->
   <p class="notice" id="search-note" aria-live="polite" hidden></p>
+  <!-- While every dish shows, whatever the filters (see showAll in app.js). -->
   <p class="notice" id="all-shown" hidden><span></span> <button class="link" type="button">{{call .B "filtersBack"}}</button></p>
 
   <!-- Tips for new visitors, each shown until dismissed (see tips.js). -->
@@ -624,12 +624,10 @@
   {{- end}}
 </dialog>
 
-<!-- How to add the site to the home screen, opened from the settings. app.js shows the steps
-     for the visitor's system. -->
-<!-- After an update, the highlights since the visitor's last visit (see news.js). -->
 <!-- On a computer, the welcome tip shows in this window, in the middle of the screen (see tips.js). -->
 <dialog class="sheet" id="tip-window" aria-labelledby="tip-welcome-title" tabindex="-1" autofocus></dialog>
 
+<!-- After an update, the highlights since the visitor's last visit (see news.js). -->
 <dialog class="sheet" id="news" aria-labelledby="news-title" tabindex="-1" autofocus>
   <div class="sheet-head">
     <h2 class="sheet-title" id="news-title">{{call .B "newsTitle"}}</h2>
@@ -666,6 +664,8 @@
   <div class="week-days"></div>
 </dialog>
 
+<!-- How to add the site to the home screen, opened from the settings. app.js shows the steps
+     for the visitor's system. -->
 <dialog class="sheet" id="install" aria-labelledby="install-title" tabindex="-1" autofocus>
   <div class="sheet-head">
     <h2 class="sheet-title" id="install-title">{{call .B "appTitle"}}</h2>
