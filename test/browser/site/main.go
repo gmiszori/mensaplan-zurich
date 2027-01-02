@@ -35,6 +35,7 @@
 //	                                     that version
 //	POST /__test/mode?release=1          pages name their release (see Release)
 //	POST /__test/mode                    back to normal
+//	POST /__test/warn?text=...           logs a warning with that text, for the admin page's list
 //	GET  /__test/log                     the page and /api/days requests since the last call
 //	                                     (pages fetched by app.js are marked " (app)")
 //	GET  /__test/stats                   the usage reports counted since the last call, and
@@ -163,7 +164,7 @@ func main() {
 	mon.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "photo unavailable", http.StatusBadGateway)
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/photos/aa.jpg", nil))
-	t := &controls{store: store, catalog: cat, photoSource: source.URL}
+	t := &controls{store: store, catalog: cat, photoSource: source.URL, warnings: slog.New(mon.Logs)}
 	site.Stats = &stats.Handler{Count: t.countStats, Bits: 8, Place: web.ErrorPlace} // solved at once: the tests wait only seconds
 	syncChains, err := chains.Open(filepath.Join(dir, "sync"), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -358,6 +359,7 @@ type controls struct {
 	store       *menu.Store
 	catalog     *catalog.Catalog
 	photoSource string
+	warnings    *slog.Logger // the admin page's list
 
 	mu         sync.Mutex
 	delay      time.Duration
@@ -399,6 +401,9 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/__test/photo":
 		c.photo(w, r.URL.Query().Get("day"))
+		return
+	case "/__test/warn":
+		c.warnings.Warn(r.URL.Query().Get("text"))
 		return
 	case "/__test/mode":
 		q := r.URL.Query()

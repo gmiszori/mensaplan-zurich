@@ -163,5 +163,6 @@ every minute and has six parts:
 - **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of all
   dishes that can be searched, with the days each was served (`/admin/saved.json`); and what else the
   data directory holds.
-- **Server**: the latest warnings and errors, the load (requests, server errors, page time, memory and
-  CPU, for up to 7 days), the storage the data directory takes, and totals per day.
+- **Server**: the latest warnings and errors (10 lines, and 10 more with each *Show more*), the load
+  (requests, server errors, page time, memory and CPU, for up to 7 days), the storage the data
+  directory takes, and totals per day.

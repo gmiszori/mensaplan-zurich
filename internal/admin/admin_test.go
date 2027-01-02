@@ -705,6 +705,32 @@ func TestLogRows(t *testing.T) {
 	}
 }
 
+// The page has the newest 10 lines, and as many as "Show more" asks for.
+func TestCutLogs(t *testing.T) {
+	for _, tt := range []struct {
+		lines             int
+		asked             string
+		want, wantsNextAt int
+	}{
+		{lines: 0, want: 0},
+		{lines: 10, want: 10},
+		{lines: 11, want: 10, wantsNextAt: 20},
+		{lines: 25, asked: "20", want: 20, wantsNextAt: 30},
+		{lines: 25, asked: "30", want: 25},
+		{lines: 25, asked: "-1", want: 10, wantsNextAt: 20},
+		{lines: 25, asked: "many", want: 10, wantsNextAt: 20},
+	} {
+		v := view{Logs: make([]logRow, tt.lines)}
+		for i := range v.Logs {
+			v.Logs[i].ID = strconv.Itoa(i)
+		}
+		v.cutLogs(tt.asked)
+		if len(v.Logs) != tt.want || v.NextLogs != tt.wantsNextAt || v.LogLines != tt.lines || len(v.Logs) > 0 && v.Logs[0].ID != "0" {
+			t.Errorf("%d lines, asked for %q: %d of %d, next %d, want %d, next %d", tt.lines, tt.asked, len(v.Logs), v.LogLines, v.NextLogs, tt.want, tt.wantsNextAt)
+		}
+	}
+}
+
 func TestWeekdays(t *testing.T) {
 	zone, _ := time.LoadLocation("Europe/Zurich")
 	now := time.Date(2026, 12, 14, 12, 0, 0, 0, zone) // a Monday

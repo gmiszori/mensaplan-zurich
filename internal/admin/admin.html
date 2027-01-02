@@ -370,6 +370,9 @@
     </tbody>
   </table>
   </div>
+  {{- if .NextLogs}}
+  <div class="more-logs"><button class="btn" type="button" value="{{.NextLogs}}">Show more</button> <span class="muted">{{len .Logs}} of {{.LogLines}} lines</span></div>
+  {{- end}}
   {{else}}<p class="empty"><span class="status open">None since the last start</span></p>{{end}}
   </div>
   </section>

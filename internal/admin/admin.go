@@ -100,6 +100,7 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/admin":
 		v := p.view()
+		v.cutLogs(r.URL.Query().Get("logs"))
 		var b strings.Builder
 		if err := page.Execute(&b, v); err != nil {
 			p.Log.Error("rendering the admin page failed", "err", err)
@@ -144,6 +145,8 @@ type view struct {
 	Stored        []storedRow
 	Canteens      []catalog.Canteen // to choose from in the saved menus
 	Logs          []logRow
+	LogLines      int      // how many there are, with those cutLogs left out
+	NextLogs      int      // how many "Show more" asks for, or 0 if all are there
 	CanFetch      bool     // there is a Fetcher
 	Targets       []target // what the buttons under Menus can fetch
 	Failing       []target // those whose latest fetch failed

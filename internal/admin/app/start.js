@@ -18,6 +18,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const note = document.querySelector('.live-note');
   acknowledge(note);
+  showMoreLogs(note);
 
   async function loadCharts() {
     const response = await fetch('/admin/data.json', { cache: 'no-store', credentials: 'same-origin' });

@@ -800,6 +800,60 @@ inEachBrowser((t) => {
     }
   });
 
+  // After the tests that count on the warnings the site began with: this adds some.
+  test('the warnings and errors show 10 lines, and 10 more with each click, also after an update', async () => {
+    const warn = (text) => fetch(`${t.site.url}/__test/warn?text=${encodeURIComponent(text)}`, { method: 'POST' });
+    for (let i = 1; i <= 21; i++) await warn(`warning ${i}`); // 23 lines with the two there were
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        await s.page.clock.install();
+        await go(s.page, t.site.url, '#server');
+        const lines = s.page.locator('#live-logs tbody tr');
+        const more = s.page.locator('#live-logs').getByRole('button', { name: 'Show more' });
+        const count = (n) => s.page.waitForFunction((want) => document.querySelectorAll('#live-logs tbody tr').length === want, n);
+        const total = device === DESKTOP ? 23 : 24;
+        assert.equal(await lines.count(), 10);
+        assert.match(await lines.first().textContent(), device === DESKTOP ? /warning 21$/ : /one more$/);
+        assert.equal(await s.page.textContent('.more-logs .muted'), `10 of ${total} lines`);
+
+        // The new lines come below those there were, which stay where they are on the screen.
+        const tenth = () => lines.nth(9).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        await more.focus();
+        const y = await tenth();
+        await s.page.keyboard.press('Enter');
+        await count(20);
+        assert.equal(await s.page.textContent('.more-logs .muted'), `20 of ${total} lines`);
+        assert.ok(Math.abs(await tenth() - y) <= 1, `the lines moved from ${y} to ${await tenth()}`);
+        assert.equal(await s.page.evaluate(() => document.activeElement.textContent), 'Show more');
+        assert.match(await lines.nth(10).textContent(), device === DESKTOP ? /warning 11$/ : /warning 12$/);
+
+        // An update keeps as many, with what is new on top.
+        if (device === DESKTOP) {
+          await warn('one more');
+          await s.page.clock.fastForward(60000);
+          await s.page.waitForFunction(() => document.querySelector('#live-logs tbody tr').textContent.includes('one more'));
+          assert.equal(await lines.count(), 20);
+        }
+        // Without an answer it says so, and can be clicked again.
+        await s.page.context().route('**/admin?logs=*', (route) => route.abort());
+        await more.click();
+        await s.page.waitForFunction(() => document.querySelector('.live-note').textContent.startsWith('No more warnings loaded'));
+        assert.equal(await lines.count(), 20);
+        await s.page.context().unroute('**/admin?logs=*');
+
+        await more.click();
+        await count(24);
+        assert.equal(await s.page.textContent('.live-note'), '');
+        assert.equal(await more.count(), 0);
+        assert.equal(await s.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'wider than the screen');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
   test('the admin page follows the theme set on the site', async () => {
     const s = await launch(t, DESKTOP);
     try {
