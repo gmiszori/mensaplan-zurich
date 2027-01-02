@@ -79,7 +79,7 @@ function matrixRain() {
   });
   const columns = Math.floor(width / (size * 1.25));
   const drops = Array.from({ length: columns }, (_, i) => drop(i * size * 1.25 + 4, Math.random() * 1800));
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = reduceMotion.matches;
 
   let start;
   function frame(now) {

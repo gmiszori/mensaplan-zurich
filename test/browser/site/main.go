@@ -9,7 +9,10 @@
 // tests see only what the offline worker saved. Pages come without Cloudflare's analytics,
 // which the tests have no business reaching.
 //
-// The admin page is at /admin, without a login, recording the test site's own requests.
+// The admin page is at /admin, without a login, recording the test site's own requests. Its backups
+// go to a storage service in this program, which starts with six from the nights before that can't be
+// used. Restoring one, or a restart, changes nothing here, but drops every connection for a second, as
+// the real server does.
 //
 // It prints "ready <address>" once it listens. Besides the site, it answers a few addresses
 // the tests use to change things:
@@ -35,6 +38,7 @@
 //	                                     that version
 //	POST /__test/mode?release=1          pages name their release (see Release)
 //	POST /__test/mode                    back to normal
+//	POST /__test/warn?text=...           logs a warning with that text, for the admin page's list
 //	GET  /__test/log                     the page and /api/days requests since the last call
 //	                                     (pages fetched by app.js are marked " (app)")
 //	GET  /__test/stats                   the usage reports counted since the last call, and
@@ -70,6 +74,8 @@ import (
 	"mensaplan/internal/admin"
 	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
+	"mensaplan/internal/backup"
+	"mensaplan/internal/backup/backuptest"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/chains"
 	"mensaplan/internal/menu"
@@ -109,6 +115,11 @@ func main() {
 		log.Fatal(err)
 	}
 
+	allergens, err := menu.OpenAllergenNames(filepath.Join(dir, "allergens.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// The photo source: a 1200x800 picture in a colour of its own for every address.
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := fnv.New32a()
@@ -140,7 +151,7 @@ func main() {
 		log.Fatal(err)
 	}
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: Release, History: past,
+		Catalog: cat, Store: store, Allergens: allergens, Zone: zone, Log: logger, Release: Release, History: past,
 		Photos: photoHandler, StaleAfter: 6 * time.Hour,
 	}
 	if err := writeHistory(filepath.Join(dir, "monitor.json"), zone); err != nil {
@@ -163,7 +174,7 @@ func main() {
 	mon.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "photo unavailable", http.StatusBadGateway)
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/photos/aa.jpg", nil))
-	t := &controls{store: store, catalog: cat, photoSource: source.URL}
+	t := &controls{store: store, allergens: allergens, catalog: cat, photoSource: source.URL, warnings: slog.New(mon.Logs)}
 	site.Stats = &stats.Handler{Count: t.countStats, Bits: 8, Place: web.ErrorPlace} // solved at once: the tests wait only seconds
 	syncChains, err := chains.Open(filepath.Join(dir, "sync"), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -171,10 +182,39 @@ func main() {
 	}
 	syncChains.Bits = 8
 	site.Sync = syncChains
-	site.Admin = &admin.Page{
-		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zone, Release: "test",
+	storage := backuptest.New()
+	defer storage.Close()
+	for night := 1; night <= 6; night++ {
+		storage.Put(time.Now().UTC().AddDate(0, 0, -night).Format("mensaplan-20060102T150405Z.backup"), make([]byte, 5<<20))
+	}
+	storage.Lock(true)
+	bucket, err := backup.NewBucket(storage.Bucket(), "test", "test")
+	if err != nil {
+		log.Fatal(err)
+	}
+	backups := &backup.Service{Dir: dir, Storage: bucket, Key: make([]byte, 32), Zone: zone, Log: logger}
+	page := &admin.Page{
+		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zone, Release: "test",
 		StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: logger,
-		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine,
+		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine, Backups: backups, Started: time.Now(),
+	}
+	site.Admin = page
+	page.Restart = func() {
+		go func() {
+			time.Sleep(100 * time.Millisecond) // this answer still goes out
+			t.setDown(true)
+			time.Sleep(time.Second)
+			page.Started = time.Now() // no request meanwhile reads it
+			t.setDown(false)
+		}()
+	}
+	backups.Restart = func() {
+		t.setDown(true)
+		time.Sleep(time.Second)
+		again := &backup.Service{Dir: dir, Storage: bucket, Key: backups.Key, Zone: zone, Log: logger, Restart: backups.Restart}
+		again.Restored(7, nil)
+		page.Backups = again // no request meanwhile reads it
+		t.setDown(false)
 	}
 	t.site = mon.Middleware(site.Handler())
 
@@ -356,8 +396,10 @@ func lastWeek(dir string, cat *catalog.Catalog, zone *time.Location) (*archive.A
 type controls struct {
 	site        http.Handler
 	store       *menu.Store
+	allergens   *menu.AllergenNames
 	catalog     *catalog.Catalog
 	photoSource string
+	warnings    *slog.Logger // the admin page's list
 
 	mu         sync.Mutex
 	delay      time.Duration
@@ -371,6 +413,12 @@ type controls struct {
 	log        []string
 	counted    []map[string]string // usage reports counted, see /__test/stats
 	posted     []string            // bodies of every POST to /api/stats
+}
+
+func (c *controls) setDown(down bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.down = down
 }
 
 func (c *controls) countStats(fields map[string]string) {
@@ -389,6 +437,17 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.edit(w, day, func(d *menu.Day) {
 			d.Lunch.Dishes = append([]menu.Dish{}, d.Lunch.Dishes...)
 			d.Lunch.Dishes[0].Allergens = nil
+			if r.URL.Query().Has("known") { // and back
+				d.Lunch.Dishes[0].Allergens = []string{"gluten"}
+			}
+		})
+		return
+	case "/__test/allergen": // a name that the site doesn't know, on that day's first lunch dish
+		day, name := r.URL.Query().Get("day"), r.URL.Query().Get("name")
+		c.edit(w, day, func(d *menu.Day) {
+			d.Lunch.Dishes = append([]menu.Dish{}, d.Lunch.Dishes...)
+			d.Lunch.Dishes[0].UnknownAllergens = []string{name}
+			_, _ = c.allergens.Note(name, "ETH", c.catalog.Canteens[0].ID, d.Lunch.Dishes[0].Name.DE, time.Now())
 		})
 		return
 	case "/__test/fetched":
@@ -399,6 +458,9 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case "/__test/photo":
 		c.photo(w, r.URL.Query().Get("day"))
+		return
+	case "/__test/warn":
+		c.warnings.Warn(r.URL.Query().Get("text"))
 		return
 	case "/__test/mode":
 		q := r.URL.Query()
@@ -501,6 +563,17 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return body
 		})
 		return
+	case strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Query().Has("v") && deployed:
+		// The site only knows its own version. What the pages link now is the current one, and
+		// any other an old one (see cacheStatic in package web).
+		q := r.URL.Query()
+		v, current := strings.CutSuffix(q.Get("v"), "0")
+		if !current {
+			v = "old"
+		}
+		q.Set("v", v)
+		r = r.Clone(r.Context())
+		r.URL.RawQuery = q.Encode()
 	case r.URL.Path == "/api/days" && deployed:
 		rewrite(w, r, c.site, func(body []byte) []byte { return dayHash.ReplaceAll(body, []byte("${1}0")) }, "X-Mensaplan-Version")
 		return

@@ -175,13 +175,16 @@ inEachBrowser((t) => {
     try {
       const { page } = s;
       for (const search of ['without nuts', 'ohne Nüsse', 'nut free', 'nut-free', 'glutenfrei', 'nussfreies', 'no nuts', 'keine Nüsse', 'kei Nüss', 'ohni Nüss', 'nut allergy', 'salad without nuts', 'witout nuts', 'not spicy',
-        'nussallergie', 'zöliakie', 'halal', 'helal', 'i hate mushrooms', 'i don’t like nuts', 'anything but curry', 'no 🥜']) {
+        'nussallergie', 'zöliakie', 'halal', 'helal', 'i hate mushrooms', 'i don’t like nuts', 'anything but curry', 'no 🥜',
+        '-nuts', '- nuts', 'salad -nuts', 'w/o nuts', 'wo nuts', 'salad wo nuts', 'nüt mit nuss']) {
         assert.deepEqual(await found(page, search), [], search);
         assert.match(await text(page, '#no-results'), /can't leave out ingredients/, search);
         assert.equal(await page.isVisible('#empty-all'), false, search);
       }
       await page.waitForTimeout(500);
       assert.equal(await page.isVisible('#upcoming'), false, 'nor on the days ahead');
+      // A name of two words with a hyphen is no minus.
+      assert.deepEqual(await found(page, 'low-carb salad'), ['Lentil salad']);
       // The button opens the filter; the search goes on with the rest.
       await found(page, 'salad without nuts');
       await page.click('#empty-settings');
@@ -215,6 +218,10 @@ inEachBrowser((t) => {
         ['wo gits hüt pizza pls', PIZZA],
         ['this week pizza', PIZZA],
         ['next week pizza'],
+        // No minus, nor "wo" for "without".
+        ['wo Pizza', PIZZA],
+        ['mozzarella-basil', PIZZA],
+        ['pizza - basil', PIZZA],
       ]);
       for (const search of ['something heavy', 'etwas deftiges']) {
         assert.equal((await found(page, search))[0], 'Lasagne', search);

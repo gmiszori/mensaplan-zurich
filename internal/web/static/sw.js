@@ -294,12 +294,13 @@ async function pastPage(request) {
   return fromServer(request, { signal: AbortSignal.timeout(SAVE_WAIT) }).catch(() => Response.error());
 }
 
-// storePage saves a page fetched from the server, as saved at the time given, and returns its
-// HTML, or undefined if it wasn't saved. The page's static files are saved first, and the page
-// only once all of them are: a page saved without its JavaScript would open offline without it,
-// waiting for a file that never comes (phones stop this worker at any time, e.g. when the app
-// is closed, so nothing is left for later).
-async function storePage(pages, day, response, saved = Date.now()) {
+// storePage saves a page fetched from the server, as saved now, and returns its HTML, or
+// undefined if it wasn't saved. The page's static files are saved first, and the page only once
+// all of them are: a page saved without its JavaScript would open offline without it, waiting
+// for a file that never comes (phones stop this worker at any time, e.g. when the app is closed,
+// so nothing is left for later).
+async function storePage(pages, day, response) {
+  const saved = Date.now();
   const html = await response.text();
   if (!(await saveStatic(html))) return undefined;
   const headers = pageHeaders(response.headers);
@@ -452,7 +453,8 @@ async function saveStatic(html) {
   const cache = await caches.open(name);
   // Not the launch images (see launchImages in static.go): the page doesn't show them, and
   // there are some 24.
-  const urls = new Set((html.match(/\/static\/[^"'\s]+/g) || [])
+  // Only what the page links to: a dish's description may have such an address in its text, too.
+  const urls = new Set([...html.matchAll(/\s(?:href|src)="(\/static\/[^"]+)"/g)].map(([, path]) => path)
     .filter((path) => !path.startsWith('/static/launch/'))
     .map((path) => new URL(path, self.location).href));
   try {

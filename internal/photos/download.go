@@ -37,6 +37,11 @@ const (
 	maxPixels = 25_000_000 // e.g. 6124 x 4082
 )
 
+// maxScans is how many scans a JPEG may have: real photos have one, or about 10 if progressive.
+// Each goes over the whole photo again, so a small file with thousands of scans would take minutes
+// to decode.
+const maxScans = 100
+
 // retryAfter is how long a photo whose download failed is not tried again: every request for
 // it would otherwise start a new download from a source that is failing.
 const retryAfter = 5 * time.Minute
@@ -265,6 +270,8 @@ func (h *Handler) fetch(url, key string) error {
 		return fmt.Errorf("photo %s: %dx%d is too large", url, w, ht)
 	case w > maxAspect*ht || ht > maxAspect*w:
 		return fmt.Errorf("photo %s: %dx%d is too long and narrow", url, w, ht)
+	case scans(raw) > maxScans:
+		return fmt.Errorf("photo %s: more than %d scans", url, maxScans)
 	}
 	// Wait until there is room to decode and resize it (see maxResizing). A 16-bit image takes
 	// twice the memory once decoded.
@@ -317,6 +324,40 @@ func (h *Handler) fetch(url, key string) error {
 		return err
 	}
 	return save(thumb, filepath.Join(h.Dir, key+".jpg"), Quality)
+}
+
+// scans counts the scans of a JPEG, 0 for other images. It goes from marker to marker as the
+// decoder does, so that it doesn't count the scans of a thumbnail or what else a segment holds.
+func scans(raw []byte) int {
+	if !bytes.HasPrefix(raw, []byte{0xff, 0xd8}) {
+		return 0
+	}
+	n := 0
+	for i := 2; i < len(raw); {
+		// A marker is 0xff, any number of times, and its kind. What comes before it is a scan's
+		// data, where 0xff is followed by a 0 or is the marker of a restart.
+		next := bytes.IndexByte(raw[i:], 0xff)
+		if next < 0 {
+			break
+		}
+		for i += next; i < len(raw) && raw[i] == 0xff; i++ {
+		}
+		if i+2 >= len(raw) {
+			break
+		}
+		kind, length := raw[i], int(raw[i+1])<<8|int(raw[i+2])
+		i++
+		switch {
+		case kind == 0, 0xd0 <= kind && kind <= 0xd7:
+			continue
+		case kind == 0xd9: // the end of the image
+			return n
+		case kind == 0xda:
+			n++
+		}
+		i += length
+	}
+	return n
 }
 
 // save writes img as a JPEG of the given quality. It writes to a temporary name first so a

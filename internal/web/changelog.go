@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -86,15 +87,7 @@ func parseVersion(v string) ([3]int, bool) {
 func compareVersions(a, b string) int {
 	va, _ := parseVersion(a)
 	vb, _ := parseVersion(b)
-	for i := range va {
-		if va[i] != vb[i] {
-			if va[i] < vb[i] {
-				return -1
-			}
-			return 1
-		}
-	}
-	return 0
+	return slices.Compare(va[:], vb[:])
 }
 
 // changesUpTo lists the big releases up to current, newest first, each with its small updates, as

@@ -38,7 +38,6 @@ overBelow.addEventListener('change', () => {
 });
 
 function showTheme() {
-  const root = document.documentElement;
   if (settings.theme === 'light' || settings.theme === 'dark') root.dataset.theme = settings.theme;
   else delete root.dataset.theme;
 }
@@ -223,8 +222,12 @@ for (const group of dialog.querySelectorAll('[data-setting]')) {
     }
     if (key === 'star') {
       // Unstarring from the list of starred dishes.
+      const place = [...group.querySelectorAll('button')].indexOf(button);
+      const byKey = button.matches(':focus-visible');
       button.remove();
       setStarred(button.value, false);
+      // The keyboard goes on with the next one.
+      if (byKey) (group.querySelectorAll('button')[place] ?? group.closest('.sheet-page').querySelector('.sheet-back')).focus();
       return;
     }
     if (key === 'goals') {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"mensaplan/internal/menu"
@@ -55,7 +56,27 @@ func TestSave(t *testing.T) {
 	if saved.Date != "2026-12-21" || saved.Canteens["polyterrasse"].Lunch.Dishes[0].Name.EN != "Risotto" {
 		t.Errorf("saved %+v", saved)
 	}
-	if bytes, days, err := a.Size(); err != nil || days != 2 || bytes == 0 {
-		t.Errorf("size %d, %d days, %v", bytes, days, err)
+}
+
+// A day that can't be saved doesn't keep the days after it from being saved.
+func TestSaveCarriesOn(t *testing.T) {
+	a := &Archive{Dir: t.TempDir()}
+	if err := a.Load(); err != nil {
+		t.Fatal(err)
+	}
+	for _, date := range []string{"2026-12-20", "2026-12-22"} {
+		if err := os.Mkdir(filepath.Join(a.Dir, date+".json.gz"), 0o755); err != nil { // in the way
+			t.Fatal(err)
+		}
+	}
+	err := a.Save(map[string]map[string]menu.Day{"2026-12-20": day("Curry"), "2026-12-21": day("Risotto"), "2026-12-22": day("Soup"), "2026-12-23": day("Pasta")})
+	if err == nil || !strings.Contains(err.Error(), "2026-12-20: ") || !strings.Contains(err.Error(), "2026-12-22: ") {
+		t.Errorf("error %v, want one that names both days", err)
+	}
+	for date, want := range map[string]bool{"2026-12-20": false, "2026-12-21": true, "2026-12-22": false, "2026-12-23": true} {
+		_, err := a.Day(date)
+		if (err == nil) != want || a.Served("polyterrasse", date).Lunch != want {
+			t.Errorf("%s: %v, served %+v; want it saved: %v", date, err, a.Served("polyterrasse", date), want)
+		}
 	}
 }

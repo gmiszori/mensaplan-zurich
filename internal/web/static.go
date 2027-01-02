@@ -71,16 +71,21 @@ func launchImages(static fs.FS) []launchImage {
 	return images
 }
 
-// cacheStatic lets browsers keep versioned links (?v=...) for a year, since their content
-// never changes, and anything else (fonts, the icon) for a day. After that, a browser asks
-// whether its copy is still current (see tagged).
+// cacheStatic lets browsers keep links with the current version (?v=...) for a year, since their
+// content never changes, and those without one (fonts, the icon) for a day. After that, a browser
+// asks whether its copy is still current (see tagged). Another version, of a page from before or
+// after a deploy, gets the current files too, which nobody may keep under that address: not
+// Cloudflare either, which would go on giving them to everyone.
 func (s *Server) cacheStatic(h http.Handler) http.Handler {
 	h = s.tagged(h)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Has("v") {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
+		switch q := r.URL.Query(); {
+		case !q.Has("v"):
 			w.Header().Set("Cache-Control", "public, max-age=86400")
+		case q.Get("v") == s.version:
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		default:
+			w.Header().Set("Cache-Control", "no-store")
 		}
 		h.ServeHTTP(w, r)
 	})

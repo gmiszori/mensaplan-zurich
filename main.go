@@ -6,12 +6,20 @@
 //	eth       reads menus from ETH's menu API
 //	sv        reads the weights of the portions at ETH's canteens from SV Group's website
 //	food2050  reads menus from app.food2050.ch (UZH and other ZFV canteens)
-//	refresh   asks both sources for new menus every hour and when canteens open
+//	refresh   asks the sources for new menus every hour and when canteens open
 //	menu      the menu data model and the store that keeps it (saved as data/menus.json)
+//	archive   keeps the menus of past days (data/archive/)
 //	photos    shrinks and caches dish photos
+//	ascii     draws them as ASCII art, for the hidden Informatiker mode
+//	web       the website itself
+//	chains    keeps the sync chains, each encrypted by its devices (data/sync/)
+//	stats     receives the anonymous usage reports
+//	puzzle    the proof of work that a usage report and a new sync chain cost
 //	monitor   counts requests, load, refreshes and photo downloads for the admin page
 //	          (saved as data/monitor.json)
-//	web       the website itself
+//	admin     the admin page
+//	backup    keeps encrypted copies of the data in a storage service, and restores them
+//	script    joins the parts of app.js and admin.js
 //
 // Configuration comes from environment variables, all optional:
 //
@@ -24,6 +32,9 @@
 //	              that guards /admin. Without both, there is no admin page.
 //	ADMIN_DEV     "1" serves /admin without any login, for local development; only when
 //	              DOMAIN is unset or "localhost"
+//	BACKUP_BUCKET, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY, BACKUP_ENCRYPTION_KEY
+//	              where the nightly backups go and what they are encrypted with (see package
+//	              backup). Without them, there are none.
 //	STATS         "on" makes the page send its anonymous daily usage report (see package
 //	              stats) and offer the setting to turn it off. Off by default: turn it on
 //	              once the privacy policy describes it.
@@ -54,6 +65,7 @@ import (
 	"mensaplan/internal/admin"
 	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
+	"mensaplan/internal/backup"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/chains"
 	"mensaplan/internal/eth"
@@ -102,12 +114,28 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	if err != nil {
 		return err
 	}
+	// A restore asked for on the admin page ends here, before any of its files is opened.
+	restored, restoreErr := backup.Apply(dataDir, zurich)
+	if restoreErr != nil {
+		log.Error("restoring a backup failed, the next start goes on with it", "files", restored, "err", restoreErr)
+	} else if restored > 0 {
+		log.Info("backup restored", "files", restored)
+	}
+
 	store, err := menu.Open(filepath.Join(dataDir, "menus.json"))
 	if err != nil {
 		return err
 	}
 	if moved := store.Moved(); moved != "" {
 		log.Error("menus.json could not be read: moved it aside and started without menus", "moved", moved)
+	}
+
+	allergens, err := menu.OpenAllergenNames(filepath.Join(dataDir, "allergens.json"))
+	if err != nil {
+		return err
+	}
+	if moved := allergens.Moved(); moved != "" {
+		log.Error("allergens.json could not be read: moved it aside, so its allergens have to be decided on again", "moved", moved)
 	}
 
 	mon, err := monitor.Open(filepath.Join(dataDir, "monitor.json"), zurich)
@@ -143,11 +171,14 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 		log.Error("reading the archive failed: no dish is marked new", "err", err)
 	}
 
+	food2050Client := food2050.New(client)
+	food2050Client.Log = log
+
 	// Menus are refreshed in the background; the site serves what the store has meanwhile.
 	refresher := &refresh.Refresher{
 		Catalog: cat, Store: store, Zone: zurich, Log: log,
-		ETH: ethClient, SV: sv.New(client), Food2050: food2050.New(client), Photos: photoHandler, Monitor: mon,
-		Archive: past,
+		ETH: ethClient, SV: sv.New(client), Food2050: food2050Client, Photos: photoHandler, Monitor: mon,
+		Archive: past, Allergens: allergens,
 	}
 	photoHandler.Gone = refresher.PhotoGone
 	go photoHandler.DrawASCII(ctx)
@@ -163,7 +194,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	}()
 
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zurich, Log: log, Photos: photoHandler,
+		Catalog: cat, Store: store, Allergens: allergens, Zone: zurich, Log: log, Photos: photoHandler,
 		Domain: os.Getenv("DOMAIN"), Release: strings.TrimSpace(version), History: past,
 		// Menus count as stale after six missed hourly refreshes.
 		StaleAfter: 6 * time.Hour,
@@ -183,10 +214,19 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	mon.SetStorageDir(dataDir)
 	go chainsHandler.Run(ctx)
 	site.Sync = chainsHandler
+	backups := openBackups(log, dataDir, zurich)
+	if backups != nil {
+		backups.Restart = stop // Docker starts the server again
+		if restored > 0 || restoreErr != nil {
+			backups.Restored(restored, restoreErr)
+		}
+		go backups.Run(ctx)
+	}
 	site.Admin = adminPage(log, client, &admin.Page{
-		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zurich,
+		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zurich,
 		Release: site.Release, StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: log,
-		Fetcher: refresher, Archive: past, CodeLine: web.CodeLine,
+		Fetcher: refresher, Archive: past, CodeLine: web.CodeLine, Backups: backups,
+		Restart: stop, Started: time.Now(),
 	})
 	server := &http.Server{
 		Addr: addr, Handler: mon.Middleware(site.Handler()),
@@ -244,6 +284,23 @@ func adminPage(log *slog.Logger, client *http.Client, page *admin.Page) http.Han
 		log.Error("admin page off: set both CF_ACCESS_TEAM and CF_ACCESS_AUD")
 	}
 	return nil
+}
+
+// openBackups returns what makes the backups of dataDir, or nil where they aren't set up.
+func openBackups(log *slog.Logger, dataDir string, zone *time.Location) *backup.Service {
+	address, id, secret := os.Getenv("BACKUP_BUCKET"), os.Getenv("BACKUP_ACCESS_KEY_ID"), os.Getenv("BACKUP_SECRET_ACCESS_KEY")
+	key := os.Getenv("BACKUP_ENCRYPTION_KEY")
+	if address == "" && id == "" && secret == "" && key == "" {
+		return nil
+	}
+	bucket, err := backup.NewBucket(address, id, secret)
+	parsed, keyErr := backup.ParseKey(key)
+	if err := errors.Join(err, keyErr); err != nil {
+		log.Error("backups off: check the BACKUP_ settings in .env", "err", err)
+		return nil
+	}
+	log.Info("backups on, every night")
+	return &backup.Service{Dir: dataDir, Storage: bucket, Key: parsed, Zone: zone, Log: log}
 }
 
 // healthcheck succeeds if the server listening on addr answers /healthz.

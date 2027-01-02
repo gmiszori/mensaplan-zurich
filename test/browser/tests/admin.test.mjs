@@ -17,6 +17,17 @@ const go = async (page, url, hash = '') => {
   await page.waitForFunction(() => document.querySelector('#refresh-days .cell'));
 };
 const shown = (page) => page.$$eval('.part', (parts) => parts.filter((p) => p.checkVisibility()).map((p) => p.id));
+// drag takes the slider at one place, as a part of its width, and lets go of it at another.
+const drag = async (slide, from, to) => {
+  const box = await slide.boundingBox();
+  const mouse = slide.page().mouse;
+  const at = (part) => [box.x + 28 + part * (box.width - 56), box.y + box.height / 2];
+  await mouse.move(...at(from));
+  await mouse.down();
+  await mouse.move(...at((from + to) / 2));
+  await mouse.move(...at(to));
+  await mouse.up();
+};
 const wider = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const pressed = (page) => page.$$eval(`${load} button[data-span]`, (buttons) => buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.span));
 
@@ -477,7 +488,15 @@ inEachBrowser((t) => {
       const readout = (id = 'weekdays') => s.page.textContent(`#${id} .readout`);
       const idle = await readout();
       assert.match(idle, today ? /^latest / : /^today, Monday/);
-      assert.equal(await s.page.locator('#weekdays .bar').count(), today);
+      // Four bars a weekday, this week's last and the 3 before it in grey; the days that aren't over
+      // have none for this week.
+      const bars = (id) => s.page.$$eval(`#${id} .bar`, (els) => els.map((el) => [el.classList.contains('old') ? 'old' : 'this', Number(el.getAttribute('x')), Number(el.getAttribute('height'))]));
+      const all = await bars('weekdays');
+      assert.deepEqual(all.map(([kind]) => kind), names.flatMap((_, i) => ['old', 'old', 'old', ...(i < today ? ['this'] : [])]));
+      assert.ok(all.every(([, x], i) => !i || x > all[i - 1][1]), 'the bars are not from left to right');
+      const unit = all[0][2] / 10; // a Monday 3 weeks ago had 10 reports
+      const values = names.flatMap((_, i) => { const n = 10 * (i + 1); return i < today ? [n, n, n, n + 4] : [n, n, n + 4]; });
+      all.forEach(([, , height], i) => assert.ok(Math.abs(height / unit - values[i]) < 1, `bar ${i} is ${height / unit} high, not ${values[i]}`));
       assert.equal(await s.page.locator('#weekdays .average').count(), 7);
       assert.deepEqual(await s.page.$$eval('#weekdays .value', (els) => els.map((el) => el.textContent)), names.slice(0, today).map((_, i) => String(10 * (i + 1) + 4)));
       await s.page.focus('#weekdays .plot');
@@ -486,19 +505,20 @@ inEachBrowser((t) => {
         assert.match(await readout(), text(i));
       }
       const days = () => s.page.$$eval('#weekdays .legend .legend-num', (els) => els.map((el) => el.textContent));
-      assert.deepEqual(await days(), ['74', '70', '70', '70']);
+      assert.deepEqual(await days(), ['70', '70', '70', '74']);
       await s.page.evaluate(() => document.activeElement.blur());
       assert.equal(await readout(), idle);
       const plot = await s.page.locator('#weekdays .plot').boundingBox();
       await s.page.locator('#weekdays .plot').hover({ position: { x: 60, y: plot.height / 2 } });
       assert.match(await readout(), text(0));
-      assert.deepEqual(await days(), ['14', '10', '10', '10']);
+      assert.deepEqual(await days(), ['10', '10', '10', '14']);
       await s.page.locator('#h-weekdays').hover();
       assert.equal(await readout(), idle);
       // The overview has the same, and the days one by one, today's in grey.
       await s.page.click('.tabs a[href="#overview"]');
       await s.page.waitForSelector('#days30 .plot svg');
       assert.equal(await readout('this-week'), idle);
+      assert.deepEqual((await bars('this-week')).map(([kind]) => kind), (await bars('weekdays')).map(([kind]) => kind));
       assert.match(await readout('days30'), /, so far1$/);
       assert.equal(await s.page.locator('#days30 .bar').count(), 30);
       assert.equal(await s.page.locator('#days30 .bar.old').count(), 1);
@@ -506,6 +526,79 @@ inEachBrowser((t) => {
       await s.page.keyboard.press('ArrowLeft');
       await s.page.keyboard.press('ArrowLeft');
       assert.match(await readout('days30'), new RegExp(`^${names[(today + 6) % 7].slice(0, 3)} \\d\\d\\.\\d\\d\\.${10 * (((today + 6) % 7) + 1) + 4}$`));
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test("the overview's charts and numbers lead to their bigger versions, over the same time", async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      const press = (selector) => (device === PHONE ? s.page.tap(selector) : s.page.click(selector));
+      const arrived = async (target, part, range) => {
+        await s.page.waitForFunction((id) => location.hash === `#${id}` && document.getElementById(id).checkVisibility(), target);
+        assert.deepEqual(await shown(s.page), [part]);
+        await s.page.waitForFunction((id) => {
+          const { top } = document.getElementById(id).getBoundingClientRect();
+          return top >= document.querySelector('.topbar').getBoundingClientRect().bottom && top < innerHeight;
+        }, target);
+        if (range) {
+          const button = `[data-timeline="${part === 'server' ? 'minutes' : 'usage'}"] button[data-span="${range}"]`;
+          await s.page.waitForFunction((b) => document.querySelector(b).getAttribute('aria-pressed') === 'true', button);
+        }
+        await s.page.goBack();
+        await s.page.waitForFunction(() => document.getElementById('overview').checkVisibility());
+      };
+      try {
+        await go(s.page, t.site.url);
+        for (const [chart, ...to] of [['days30', 'h-traffic', 'visitors', 4320], ['this-week', 'h-weekdays', 'visitors'], ['requests24', 'h-load', 'server', 1440]]) {
+          const idle = await s.page.textContent(`#${chart} .readout`);
+          await press(`#${chart} .plot`);
+          await arrived(...to);
+          if (device === PHONE) assert.equal(await s.page.textContent(`#${chart} .readout`), idle, 'the bar tapped stays marked');
+          await s.page.focus(`#${chart} .plot`);
+          await s.page.keyboard.press('Enter');
+          await arrived(...to);
+          await press(`.panel:has(#${chart}) .more`);
+          await arrived(...to);
+        }
+        // Whatever the bigger charts showed before, they show the small one's time.
+        await s.page.click('.tabs a[href="#server"]');
+        await s.page.click(`${load} button[data-span="60"]`);
+        await s.page.click('.tabs a[href="#overview"]');
+        const tiles = [['browsers', 'h-traffic', 'visitors'], ['weekday', 'h-weekdays', 'visitors'], ['requests', 'h-load', 'server', 1440], ['errors', 'c-errors', 'server', 1440],
+          ['page', 'c-page', 'server', 1440], ['memory', 'c-memory', 'server', 1440], ['refreshes', 'h-refresh', 'menus']];
+        assert.deepEqual(await s.page.$$eval('.tile [data-spark]', (els) => els.map((el) => el.dataset.spark)), tiles.map(([spark]) => spark));
+        for (const [spark, ...to] of tiles) {
+          await press(`.tile:has([data-spark="${spark}"])`);
+          await arrived(...to);
+        }
+        // The tile of the browsers shows 14 days, so does the bigger chart.
+        await press('.tile:has([data-spark="browsers"])');
+        await s.page.waitForFunction(() => {
+          const [from, to] = document.querySelector('[data-timeline="usage"] .tl-info').textContent.match(/\d\d\.\d\d\./g)
+            .map((d) => Date.UTC(2024, Number(d.slice(3, 5)) - 1, Number(d.slice(0, 2))) / 86400000);
+          return [13, 14].includes((to - from + 366) % 366);
+        });
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('a number clicked before the charts are loaded shows its time once they are', async () => {
+    const s = await launch(t, DESKTOP);
+    try {
+      let answer;
+      const wait = new Promise((resolve) => { answer = resolve; });
+      await s.page.route('**/admin/data.json', async (route) => { await wait; await route.continue(); });
+      await s.page.goto(`${t.site.url}/admin`);
+      await s.page.click('#h-days30 .more');
+      await s.page.waitForFunction(() => document.getElementById('visitors').checkVisibility());
+      answer();
+      await s.page.waitForSelector('[data-timeline="usage"] button[data-span="4320"][aria-pressed="true"]');
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
@@ -715,6 +808,222 @@ inEachBrowser((t) => {
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
+    }
+  });
+
+  // After the tests that count on the warnings the site began with: this adds some.
+  test('the warnings and errors show 10 lines, and 10 more with each click, also after an update', async () => {
+    const warn = (text) => fetch(`${t.site.url}/__test/warn?text=${encodeURIComponent(text)}`, { method: 'POST' });
+    for (let i = 1; i <= 21; i++) await warn(`warning ${i}`); // 23 lines with the two there were
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        await s.page.clock.install();
+        await go(s.page, t.site.url, '#server');
+        const lines = s.page.locator('#live-logs tbody tr');
+        const more = s.page.locator('#live-logs').getByRole('button', { name: 'Show more' });
+        const count = (n) => s.page.waitForFunction((want) => document.querySelectorAll('#live-logs tbody tr').length === want, n);
+        const total = device === DESKTOP ? 23 : 24;
+        assert.equal(await lines.count(), 10);
+        assert.match(await lines.first().textContent(), device === DESKTOP ? /warning 21$/ : /one more$/);
+        assert.equal(await s.page.textContent('.more-logs .muted'), `10 of ${total} lines`);
+
+        // The new lines come below those there were, which stay where they are on the screen.
+        const tenth = () => lines.nth(9).evaluate((el) => Math.round(el.getBoundingClientRect().top));
+        await more.focus();
+        const y = await tenth();
+        await s.page.keyboard.press('Enter');
+        await count(20);
+        assert.equal(await s.page.textContent('.more-logs .muted'), `20 of ${total} lines`);
+        assert.ok(Math.abs(await tenth() - y) <= 1, `the lines moved from ${y} to ${await tenth()}`);
+        assert.equal(await s.page.evaluate(() => document.activeElement.textContent), 'Show more');
+        assert.match(await lines.nth(10).textContent(), device === DESKTOP ? /warning 11$/ : /warning 12$/);
+
+        // An update keeps as many, with what is new on top.
+        if (device === DESKTOP) {
+          await warn('one more');
+          await s.page.clock.fastForward(60000);
+          await s.page.waitForFunction(() => document.querySelector('#live-logs tbody tr').textContent.includes('one more'));
+          assert.equal(await lines.count(), 20);
+        }
+        // Without an answer it says so, and can be clicked again.
+        await s.page.context().route('**/admin?logs=*', (route) => route.abort());
+        await more.click();
+        await s.page.waitForFunction(() => document.querySelector('.live-note').textContent.startsWith('No more warnings loaded'));
+        assert.equal(await lines.count(), 20);
+        await s.page.context().unroute('**/admin?logs=*');
+
+        await more.click();
+        await count(24);
+        assert.equal(await s.page.textContent('.live-note'), '');
+        assert.equal(await more.count(), 0);
+        assert.equal(await s.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'wider than the screen');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('an allergen name that the site does not know can be decided on, and the dishes follow', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const on = device === PHONE ? ' (phone)' : '';
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url);
+        assert.equal(await page.locator('#live-status a[href="#h-allergens"]').count(), 0);
+        await t.site.allergen(today, `Hühnerei${on}`);
+        await t.site.allergen(today, `Zimt${on}`); // what the dish has now
+        // The page is told by itself: here at once, like after a minute.
+        await page.evaluate(() => update());
+        await page.click('#live-status a[href="#h-allergens"]');
+        await page.waitForFunction(() => document.getElementById('live-allergens').checkVisibility());
+        assert.match(await page.textContent('#live-status .attention'), /2 unknown allergen names on the menus: decide/);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+        const form = (name) => page.locator(`#live-allergens form[data-name="${name}${on}"]`);
+        assert.match(await form('Zimt').textContent(), /ETH, .+: .+ lunch 1, day 1/);
+        // The names of a new allergen are only asked for one.
+        assert.equal(await form('Zimt').locator('[name="en"]').isVisible(), false);
+        await form('Zimt').locator('select').selectOption({ label: 'A new allergen' });
+        await form('Zimt').locator('[name="en"]').fill('Cinnamon');
+
+        // Saving another one meanwhile leaves that as it is.
+        await form('Hühnerei').locator('select').selectOption({ label: 'Eggs' });
+        await form('Hühnerei').getByRole('button').click();
+        await page.waitForFunction((name) => document.querySelector('.allergens-status').textContent === `Saved: ${name}`, `Hühnerei${on}`);
+        await page.waitForFunction((name) => document.querySelector(`#live-allergens form[data-name="${name}"] .status.open`), `Hühnerei${on}`);
+        assert.equal(await form('Hühnerei').locator('select option:checked').textContent(), 'Eggs');
+        assert.equal(await form('Zimt').locator('[name="en"]').inputValue(), 'Cinnamon');
+        assert.equal(await form('Zimt').locator('.status.closed').count(), 1, 'not saved yet');
+
+        // Without a German name, it isn't saved.
+        await form('Zimt').locator('[name="de"]').fill('');
+        await form('Zimt').getByRole('button').click();
+        await page.waitForFunction(() => /^Not saved: a new allergen needs a name/.test(document.querySelector('.allergens-status').textContent));
+        await form('Zimt').locator('[name="de"]').fill('Zimt');
+        await form('Zimt').getByRole('button').click();
+        await page.waitForFunction(() => !document.querySelector('#live-allergens .status.closed'));
+        await page.click('.tabs a[href="#overview"]');
+        assert.equal(await page.locator('#live-status a[href="#h-allergens"]').count(), 0);
+
+        // The site shows it, and can filter it out.
+        const site = await s.context.newPage();
+        await site.goto(`${t.site.url}/?meal=lunch`);
+        const dish = site.locator('.dish[data-allergens*="new-"]');
+        assert.equal(await dish.count(), 1);
+        assert.match(await dish.locator('template.detail').evaluate((d) => d.content.textContent), /Gluten, Cinnamon/);
+        assert.ok(await site.locator('[data-page="hide"] .choice', { hasText: 'Cinnamon' }).count() >= 1);
+
+        // Taken back, it is to be decided on again; then left out.
+        await page.click('.tabs a[href="#menus"]');
+        for (const [label, state] of [['Not decided yet', 'closed'], ['Not an allergen: leave it out', 'open']]) {
+          await form('Zimt').locator('select').selectOption({ label });
+          await form('Zimt').getByRole('button').click();
+          await page.waitForFunction(([name, state]) => document.querySelector(`#live-allergens form[data-name="${name}"] .status.${state}`), [`Zimt${on}`, state]);
+        }
+        await site.reload();
+        assert.equal(await dish.count(), 0);
+        assert.equal(await site.locator('template.detail').evaluateAll((all) => all.filter((d) => d.content.querySelector('.more-allergens')).length), 0);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('a backup can be made, checked and restored', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url, '#h-backups');
+        const last = page.locator('#live-backups .backups-status');
+        // One click while it is made starts no second.
+        await page.getByRole('button', { name: 'Back up now' }).click();
+        await page.waitForFunction(() => /made and checked the backup of .+ All of it can be restored: menus of 5 past days/.test(document.querySelector('.backups-status').textContent));
+        assert.equal(await page.locator('#live-backups .status.closed').count(), 0);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+
+        // The newest few are listed, the others below; one that can't be used says so.
+        assert.equal(await page.locator('#live-backups .backup-do:visible').count(), 5);
+        await page.locator('.backups-older summary').click();
+        assert.ok(await page.locator('#live-backups .backup-do:visible').count() >= 7);
+        await page.locator('#live-backups .backup-do').last().getByRole('button', { name: /^Check/ }).click();
+        await page.waitForFunction(() => /can't be used: not a backup/.test(document.querySelector('.backups-status').textContent));
+        assert.equal(await page.locator('.backups-older').evaluate((d) => d.open), true, 'the older ones closed');
+        await page.waitForFunction(() => !document.querySelector('#live-backups button:disabled'));
+
+        // Restoring asks first, and only sliding all the way says yes; then the page waits for the
+        // server and loads again.
+        const newest = page.locator('#live-backups .backup-do').first().getByRole('button', { name: /^Restore/ });
+        const question = page.locator('#slide-question');
+        const slide = question.locator('.slide');
+        const started = () => page.evaluate(async () => (await (await fetch('/admin/manage.json')).json()).backup !== undefined);
+        await newest.click();
+        assert.match(await question.textContent(), /Restore this backup\?[^]+\d{2}\.\d{2}\.\d{4}/);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+        for (const [from, to] of [[1, 1], [0.5, 0.5], [0.5, 1], [0, 0], [0, 0.9]]) {
+          await drag(slide, from, to);
+          assert.deepEqual([await question.isVisible(), await slide.locator('input').inputValue(), await started()], [true, '0', false], `from ${from} to ${to}`);
+        }
+        await page.keyboard.press('Enter');
+        assert.deepEqual([await question.isVisible(), await started()], [true, false], 'Enter says yes');
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual([await question.isVisible(), await started()], [false, false]);
+        assert.equal(await page.locator('#live-backups button:disabled').count(), 0, 'started without a yes');
+        await newest.click();
+        await page.keyboard.press('Escape');
+        assert.deepEqual([await question.isVisible(), await started()], [false, false]);
+        await page.evaluate(() => { window.samePage = true; });
+        await newest.click();
+        if (device === PHONE) await drag(slide, 0, 1);
+        else { // by keyboard
+          await slide.locator('input').focus();
+          await page.keyboard.press('End');
+          assert.deepEqual([await question.isVisible(), await started()], [true, false], 'one key says yes');
+          for (let n = 0; n < 99; n++) await page.keyboard.press('ArrowRight');
+          assert.equal(await started(), false);
+          await page.keyboard.press('ArrowRight');
+        }
+        await page.waitForFunction(() => !window.samePage && /restored, 7 files put back/.test(document.querySelector('.backups-status')?.textContent), null, { timeout: 15000 });
+        assert.match(await last.textContent(), /restored/);
+        assert.ok(await page.evaluate(() => document.getElementById('live-backups').checkVisibility()), 'another part shows');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('the server restarts only when the slider says so', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url, '#h-restart');
+        const started = () => page.evaluate(async () => (await (await fetch('/admin/manage.json')).json()).started);
+        const before = await started();
+        const posts = [];
+        page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+        const question = page.locator('#slide-question');
+        const ask = () => page.getByRole('button', { name: 'Restart', exact: true }).click();
+        await ask();
+        assert.match(await question.textContent(), /Restart the server\?[^]+Slide to restart/);
+        await drag(question.locator('.slide'), 0, 0.8);
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual([posts, await started()], [[], before]);
+        await page.evaluate(() => { window.samePage = true; });
+        await ask();
+        await drag(question.locator('.slide'), 0, 1);
+        await page.waitForFunction(() => !window.samePage && document.getElementById('restart')?.checkVisibility(), null, { timeout: 15000 });
+        assert.deepEqual(posts.filter((path) => path !== '/api/stats'), ['/admin/restart']);
+        assert.notEqual(await started(), before);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
     }
   });
 

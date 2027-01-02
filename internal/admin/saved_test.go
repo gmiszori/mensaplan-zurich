@@ -153,7 +153,7 @@ func TestStored(t *testing.T) {
 		"2026-12-24": {},
 	}}
 	rows := p.stored(snap, now)
-	for i, want := range []string{"1 day, 24.12.2026 to 24.12.2026|440 KiB", "nothing yet|3 MiB", "0 files, for the dishes on the menus|2.0 GiB", "3 chains, encrypted: only the visitors' devices can read them|", "totals of 2 days, as shown on this page|"} {
+	for i, want := range []string{"1 day, 24.12.2026 to 24.12.2026|440 KiB", "nothing yet|3 MiB", "0 files, for the dishes on the menus|2.0 GiB", "0 names, and what they stand for|", "3 chains, encrypted: only the visitors' devices can read them|", "totals of 2 days, as shown on this page|"} {
 		if got := rows[i].Holds + "|" + rows[i].Size; got != want {
 			t.Errorf("%s: %q, want %q", rows[i].Name, got, want)
 		}

@@ -1,0 +1,16 @@
+{{- /* The link preview in the page's head (see preview in page.go): a file of its own, as it is the
+only part of a page that differs between the links to its dishes (see renderedPage). */ -}}
+{{- with .Preview}}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Mensaplan Zürich">
+  <meta property="og:title" content="{{.Title}}">
+  <meta property="og:description" content="{{.Description}}">
+  <meta property="og:url" content="{{$.SiteURL}}{{.Path}}">
+  <meta property="og:image" content="{{$.SiteURL}}{{.Image}}">
+  {{- with .ImageWidth}}
+  <meta property="og:image:width" content="{{.}}">{{end}}
+  {{- with .ImageHeight}}
+  <meta property="og:image:height" content="{{.}}">{{end}}
+  <meta property="og:image:alt" content="{{.ImageAlt}}">
+  <meta property="og:locale" content="{{if eq .Lang "de"}}de_CH{{else}}en_US{{end}}">
+  {{- end -}}

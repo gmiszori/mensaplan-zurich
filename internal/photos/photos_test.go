@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -810,5 +811,99 @@ func TestDrawASCII(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(filepath.Join(dir, "bb22"+ASCIISuffix+".png")); string(raw) != "before" {
 		t.Error("a photo drawn already was drawn again")
+	}
+}
+
+// progressive is a grey JPEG of 400x400 with a first scan and more others, which change nothing,
+// and with what looks like many more in a segment that decoders skip, as a thumbnail would be.
+func progressive(more int) []byte {
+	var b bytes.Buffer
+	segment := func(kind byte, data ...byte) {
+		b.Write([]byte{0xff, kind, byte((len(data) + 2) >> 8), byte(len(data) + 2)})
+		b.Write(data)
+	}
+	b.Write([]byte{0xff, 0xd8})
+	segment(0xe1, bytes.Repeat([]byte{0xff, 0xda}, 2*maxScans)...)
+	segment(0xdb, append([]byte{0}, bytes.Repeat([]byte{1}, 64)...)...)
+	segment(0xc2, 8, 400>>8, 400&0xff, 400>>8, 400&0xff, 1, 1, 0x11, 0)
+	one := append([]byte{1}, make([]byte, 15)...) // a table with one code, the bit 0
+	segment(0xc4, append(append([]byte{0}, one...), 0)...)
+	segment(0xc4, append(append([]byte{0x10}, one...), 0xb0)...) // 2^11 to 2^12-1 blocks unchanged
+	segment(0xda, 1, 1, 0, 0, 0, 0)
+	b.Write(make([]byte, 2500/8+1)) // 50x50 blocks
+	for range more {
+		segment(0xda, 1, 1, 0, 1, 63, 0)
+		run := 2500 - 1<<11 // the code, then 11 bits
+		b.Write([]byte{byte(run >> 4), byte(run<<4) | 0xf})
+	}
+	b.Write([]byte{0xff, 0xd9})
+	b.Write(bytes.Repeat([]byte{0xff, 0xda, 0, 2}, 2*maxScans)) // after the end, another picture's
+	return b.Bytes()
+}
+
+// A JPEG of many scans, each of which goes over the whole photo again, is refused before it is
+// decoded; what real photos have is fine.
+func TestScans(t *testing.T) {
+	var baseline bytes.Buffer
+	noise := image.NewRGBA(image.Rect(0, 0, 400, 400))
+	for i := range noise.Pix {
+		noise.Pix[i] = byte(i * i >> 3)
+	}
+	_ = jpeg.Encode(&baseline, noise, &jpeg.Options{Quality: 100})
+	for name, c := range map[string]struct {
+		raw   []byte
+		scans int
+		fine  bool
+	}{
+		"baseline":    {baseline.Bytes(), 1, true},
+		"progressive": {progressive(9), 10, true},
+		"at the most": {progressive(maxScans - 1), maxScans, true},
+		"too many":    {progressive(maxScans), maxScans + 1, false},
+		"cut short":   {progressive(9)[:700], 0, false},
+	} {
+		if n := scans(c.raw); c.scans > 0 && n != c.scans {
+			t.Errorf("%s: %d scans, want %d", name, n, c.scans)
+		}
+		h := &Handler{Dir: t.TempDir(), Allowed: []string{"https://photos.test/"},
+			HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(c.raw)), Request: r}, nil
+			})}}
+		if err := h.fetchOnce("https://photos.test/a", "aa"); (err == nil) != c.fine {
+			t.Errorf("%s: %v, want it accepted: %v", name, err, c.fine)
+		}
+	}
+	for raw := progressive(3); len(raw) > 0; raw = raw[:len(raw)-1] {
+		scans(raw) // never reads past the end
+	}
+}
+
+// An empty file, as a power cut may leave it, counts as missing: the photo is downloaded again, or
+// drawn again.
+func TestEmptyFiles(t *testing.T) {
+	var downloads atomic.Int32
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		_ = jpeg.Encode(w, image.NewRGBA(image.Rect(0, 0, 600, 400)), nil)
+	}))
+	defer source.Close()
+	for _, empty := range []string{"aa11.jpg", "aa11" + LargeSuffix + ".jpg", "aa11" + ASCIISuffix + ".png"} {
+		h := &Handler{Dir: t.TempDir(), HTTP: source.Client(), Allowed: []string{source.URL},
+			Lookup: func(string) (string, bool) { return source.URL, true },
+			ASCII:  func(_, dst string, _ bool) error { return os.WriteFile(dst, []byte("drawing"), 0o644) }}
+		if err := h.fetchOnce(source.URL, "aa11"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(h.Dir, empty), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := downloads.Load()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, photoRequest(empty))
+		if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+			t.Errorf("%s: status %d, %d bytes", empty, rec.Code, rec.Body.Len())
+		}
+		if again := downloads.Load() > before; again != strings.HasSuffix(empty, ".jpg") {
+			t.Errorf("%s: downloaded again: %v", empty, again)
+		}
 	}
 }

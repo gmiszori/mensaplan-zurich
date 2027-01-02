@@ -80,7 +80,7 @@ func (s *Server) currentHashes(now time.Time) map[string]string {
 	s.days.Lock()
 	defer s.days.Unlock()
 	// Read before the menus: if they change meanwhile, the next request works them out again.
-	today, changes := now.Format(time.DateOnly), s.Store.Changes()
+	today, changes := now.Format(time.DateOnly), s.menuChanges()
 	if s.days.hashes != nil && s.days.today == today && s.days.changes == changes {
 		return s.days.hashes
 	}

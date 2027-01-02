@@ -1,7 +1,7 @@
 // Switching days in place, through the offline worker (app.js switchDay, sw.js checkedPage).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { dishNames, inEachBrowser, launch, openSite, switchTo, waitFor } from './helpers.mjs';
+import { dishNames, inEachBrowser, launch, noticeShown, openSite, PHONE, switchTo, waitFor, zurichAt } from './helpers.mjs';
 
 // The version of the static files the page shown uses.
 const versionShown = (page) => page.evaluate(() => new URL(document.querySelector('script[src*="/static/app.js"]').src).searchParams.get('v'));
@@ -46,6 +46,59 @@ inEachBrowser((t) => {
       assert.equal((await switchTo(page, s.days[2])).skeletons, false, 'the placeholders showed');
       const log = await t.site.log();
       assert.deepEqual(log.filter((r) => r !== '/api/days'), [], `downloaded: ${log}`);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('on a phone, the canteens further down come right after the first', async () => {
+    // So low a screen that two of the four canteens are enough for it.
+    const s = await openSite(t, { ...PHONE, viewport: { width: 390, height: 120 } }, '11:00');
+    const { page } = s;
+    try {
+      // Picks the days one after the other, each as soon as the menus of the one before fade in, and
+      // tells what showed at that moment first, and what does once nothing is left to show.
+      const switched = (days) => page.evaluate(async (days) => {
+        const menus = document.getElementById('canteens');
+        const showing = (selector) => [...menus.querySelectorAll(selector)].filter((el) => el.checkVisibility()).length;
+        const { animate } = Element.prototype;
+        let first = null;
+        let shown;
+        Element.prototype.animate = function (frames, ...rest) {
+          if (this === menus && frames[1]?.opacity === 1) {
+            first ??= { cards: showing('.canteen'), y: scrollY, height: document.documentElement.scrollHeight };
+            shown();
+          }
+          return animate.call(this, frames, ...rest);
+        };
+        scrollTo(0, 500);
+        for (const day of days) {
+          const fadesIn = new Promise((resolve) => { shown = resolve; });
+          document.querySelector(`.cal a[href*="day=${day}"]`).click();
+          await Promise.race([fadesIn, new Promise((resolve) => { setTimeout(resolve, 3000); })]);
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 500); });
+        Element.prototype.animate = animate;
+        return { first, day: document.body.dataset.date, cards: showing('.canteen'), dishes: showing('.dish'), later: menus.querySelectorAll('.later').length };
+      }, days);
+      const one = await switched([s.days[1]]);
+      assert.deepEqual([one.day, one.first.cards, one.first.y, one.cards, one.dishes, one.later], [s.days[1], 2, 0, 4, 12, 0], JSON.stringify(one));
+      assert.ok(one.first.height > 2 * 120, 'less than two screens at first');
+      // Another day before the rest shows: all of that one does.
+      const two = await switched([s.days[2], s.days[3]]);
+      assert.deepEqual([two.day, two.cards, two.dishes, two.later], [s.days[3], 4, 12, 0], JSON.stringify(two));
+      // If that doesn't come, the one before is complete.
+      await page.evaluate((day) => {
+        const { fetch } = window;
+        window.fetch = (url, ...rest) => (String(url).includes(day) ? Promise.reject(new TypeError('lost')) : fetch(url, ...rest));
+      }, s.days[2]);
+      const none = await switched([s.days[1], s.days[2]]);
+      assert.deepEqual([none.day, none.cards, none.dishes, none.later], [s.days[1], 4, 12, 0], JSON.stringify(none));
+      // In columns, they are all there at once, to be placed by their heights.
+      await page.setViewportSize({ width: 1000, height: 120 });
+      const wide = await switched([s.days[3]]);
+      assert.deepEqual([wide.day, wide.first.cards, wide.cards, wide.later], [s.days[3], 4, 4, 0], JSON.stringify(wide));
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();
@@ -693,6 +746,153 @@ inEachBrowser((t) => {
       // Without a day in the address, on a day without menus: also when the saved copy opens.
       await s.context.clock.setFixedTime(Date.now() - 24 * 60 * 60 * 1000);
       await stays(await open('/'));
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('new menus come in also when the offline worker was stopped while it fetched them', async () => {
+    for (const savedCopy of [false, true]) {
+      const s = await openSite(t);
+      try {
+        const { page } = s;
+        await waitFor(page, () => Boolean(navigator.serviceWorker.controller));
+        // The worker doesn't answer until it works again.
+        const stopWorker = () => {
+          const post = ServiceWorker.prototype.postMessage;
+          ServiceWorker.prototype.postMessage = function postMessage(message, ports) {
+            if (!message.refresh || window.working) return post.call(this, message, ports);
+            window.asked = (window.asked || 0) + 1;
+            return undefined;
+          };
+        };
+        await page.clock.install();
+        if (savedCopy) {
+          await page.addInitScript(stopWorker);
+          await t.site.mode('delay=1500'); // the saved copy opens, checked after
+          await page.goto(`${t.site.url}/?day=${s.days[0]}`);
+          assert.ok(await page.evaluate(() => document.body.dataset.saved), 'not the saved copy');
+          await t.site.change(s.days[0]);
+          await t.site.mode();
+        } else {
+          await page.evaluate(stopWorker);
+          await t.site.change(s.days[0]);
+        }
+        // The server can be reached: a saved copy asks again then, for nothing as well.
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await waitFor(page, (times) => window.asked >= times, savedCopy ? 2 : 1);
+        const name = () => page.locator('.canteen[data-order="0"] .dish[data-order="0"] .name-text').first().textContent();
+        const before = await name();
+        await page.waitForTimeout(500);
+        assert.equal(await name(), before);
+        await page.evaluate(() => { window.working = true; });
+        await page.clock.fastForward(25000);
+        await waitFor(page, (was) => document.querySelector('.canteen[data-order="0"] .dish[data-order="0"] .name-text').textContent === `${was} (changed)`, before);
+        assert.equal(await noticeShown(page), false);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await t.site.mode();
+        await s.close();
+      }
+    }
+  });
+
+  test('a later day left open overnight becomes today, and leaves once it has passed', async () => {
+    const s = await openSite(t);
+    try {
+      const { page, days } = s;
+      const noonOf = (i) => zurichAt('12:00').getTime() + i * 24 * 3600 * 1000;
+      const back = async (time) => {
+        await setVisible(page, 'hidden');
+        await s.context.clock.setFixedTime(time);
+        await setVisible(page, 'visible');
+      };
+      const labels = () => page.$$eval('.canteen:not([hidden]) [data-status]', (all) => all.filter((l) => l.checkVisibility()).map((l) => l.innerText));
+      await switchTo(page, days[1]);
+      await page.evaluate(() => { window.samePage = true; });
+      assert.deepEqual(await labels(), []);
+      await back(noonOf(1));
+      assert.ok((await labels()).length > 0 && (await labels()).every((text) => text === 'Open · 2h 00'), String(await labels()));
+      assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-other-day')), false);
+      assert.equal(await page.evaluate(() => window.samePage), true);
+      // Its day over, the current menus come.
+      await back(noonOf(2));
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+
+      // Asleep for all of its day.
+      await s.context.clock.setFixedTime(noonOf(0));
+      await page.goto(`${t.site.url}/?day=${days[1]}`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      await page.evaluate(() => { window.samePage = true; });
+      await back(noonOf(2));
+      await waitFor(page, () => !window.samePage && !document.documentElement.classList.contains('loading'));
+      // The test site's own clock is two days behind now: it sends a day that has passed for this
+      // device, which stays, rather than loading again and again.
+      assert.equal(await page.evaluate(() => document.body.dataset.date), days[0]);
+      await page.evaluate(() => { window.samePage = true; });
+      await back(noonOf(2) + 60000);
+      await page.waitForTimeout(700);
+      assert.equal(await page.evaluate(() => window.samePage), true, 'loaded again');
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('back after a deploy, the page left shows its menus again', async () => {
+    const s = await launch(t, { ...PHONE, serviceWorkers: 'block' });
+    try {
+      const { page } = s;
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      const days = await page.$$eval('.cal a[data-day-link]', (links) => links.map((a) => new URL(a.href).searchParams.get('day')));
+      const button = await page.locator('#when-day').textContent();
+      // The browser keeps the page it leaves: here it doesn't leave it at all (204), and is told that it is back.
+      let left = false;
+      await page.route((url) => url.pathname === '/', (r) => {
+        if (!r.request().isNavigationRequest()) return r.continue();
+        left = true;
+        return r.fulfill({ status: 204 });
+      });
+      await t.site.mode('deployed=1');
+      await page.evaluate((day) => document.querySelector(`.cal a[href="/?day=${day}"]`).click(), days[1]);
+      for (let i = 0; i < 50 && !left; i++) await page.waitForTimeout(100);
+      await page.waitForTimeout(300);
+      const opacity = () => page.$eval('#canteens', (grid) => getComputedStyle(grid).opacity);
+      assert.deepEqual([left, await opacity()], [true, '0']);
+      await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+      assert.equal(await opacity(), '1');
+      assert.equal(await page.locator('#when-day').textContent(), button);
+      await t.site.mode();
+      await switchTo(page, days[2]);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('the meal picked stays for the other days, also once newer menus came in', async () => {
+    const s = await openSite(t, undefined, '10:00');
+    try {
+      const { page, days } = s;
+      await waitFor(page, () => Boolean(navigator.serviceWorker.controller));
+      const links = () => page.$$eval('.cal a[data-day-link]', (all) => [...new Set(all.map((a) => new URL(a.href).searchParams.get('meal')))]);
+      const newMenus = async () => {
+        const before = await page.locator('.name-text').allTextContents();
+        await t.site.change(days[0]);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await waitFor(page, (was) => [...document.querySelectorAll('.name-text')].some((n, i) => n.textContent !== was[i]), before);
+      };
+      await newMenus();
+      assert.deepEqual(await links(), [null], 'no meal was picked');
+      await page.click('#when');
+      await page.waitForSelector('#when.morphed', { state: 'attached' });
+      await page.click('[data-meal-button="dinner"]');
+      assert.deepEqual(await links(), ['dinner']);
+      await newMenus();
+      assert.deepEqual(await links(), ['dinner']);
       assert.deepEqual(s.errors, []);
     } finally {
       await s.close();

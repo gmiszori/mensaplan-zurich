@@ -13,7 +13,7 @@
 // any of them asking again and again. Each device waiting takes one open connection and no work.
 // So that this can't be used against the server, only MaxWaiting devices wait at a time, and
 // MaxWaitingPerChain of one chain; a device refused asks again now and then instead. And one
-// chain can only be changed so often (see changes), so no chain takes what all share.
+// chain can only be read and changed so often (see share), so no chain takes what all share.
 //
 // Anyone who knows a chain's ID can read its encrypted settings, or overwrite them; the ID is
 // a random 128-bit number known only to the chain's devices. Setting up a chain costs a puzzle
@@ -40,8 +40,8 @@ import (
 )
 
 const (
-	// Unused is how long a chain is kept that no device opened the site with: about six months.
-	Unused = 183 * 24 * time.Hour
+	// Unused is how long a chain is kept that no device opened the site with: about three months.
+	Unused = 92 * 24 * time.Hour
 	// MaxChains is the most chains kept. Beyond, new ones are refused until old ones expire.
 	MaxChains = 20000
 	// MaxData is the most a chain's encrypted settings may take, base64-encoded; settings with
@@ -53,7 +53,7 @@ const (
 	// asks again: less than the server's WriteTimeout (see main.go) and than Cloudflare's 100 s.
 	WaitFor = 50 * time.Second
 	// MaxWaiting is the most devices that wait at a time. Each takes a connection of the server
-	// and up to two of Caddy, which may have 2048 (see docker-compose.yml).
+	// and up to two of Caddy; the server may have 16384 (see docker-compose.yml).
 	MaxWaiting = 500
 	// MaxWaitingPerChain is the most devices of one chain that wait at a time.
 	MaxWaitingPerChain = 10
@@ -79,10 +79,10 @@ type Handler struct {
 	creates bucket
 	uses    bucket
 	waits   bucket
-	changes map[string]*bucket // by chain: how often it may still be changed
-	waiting int                // devices waiting
-	lines   map[string]*line   // by chain: its devices waiting
-	closing chan struct{}      // closed when the server stops
+	shares  map[string]*share // by chain: how often it may still be read and changed
+	waiting int               // devices waiting
+	lines   map[string]*line  // by chain: its devices waiting
+	closing chan struct{}     // closed when the server stops
 
 	waitFor time.Duration // WaitFor, but in tests
 }
@@ -108,15 +108,26 @@ func (h *Handler) init() {
 	h.creates = bucket{burst: 30, perSecond: 0.2}
 	h.uses = bucket{burst: 300, perSecond: 30}
 	h.waits = bucket{burst: 300, perSecond: 30}
-	h.changes = map[string]*bucket{}
+	h.shares = map[string]*share{}
 	h.lines = map[string]*line{}
 	h.closing = make(chan struct{})
 	h.waitFor = WaitFor
 }
 
-// newChanges is how often one chain may be changed: a visitor going through the settings on two
-// devices stays well below.
-func newChanges() *bucket { return &bucket{burst: 30, perSecond: 0.5} }
+// share is how often one chain may be changed, and read or waited for, each: a visitor going
+// through the settings on a few devices stays well below.
+type share struct{ changes, reads bucket }
+
+// share returns what the chain with id may still do. h.mu must be held, and the chain exist, so that
+// there are no more of these than chains.
+func (h *Handler) share(id string) *share {
+	s := h.shares[id]
+	if s == nil {
+		s = &share{changes: bucket{burst: 30, perSecond: 0.5}, reads: bucket{burst: 120, perSecond: 2}}
+		h.shares[id] = s
+	}
+	return s
+}
 
 func (h *Handler) time() time.Time {
 	if h.now != nil {
@@ -186,9 +197,9 @@ func (h *Handler) expire() error {
 		count++
 	}
 	h.count = count
-	for id, b := range h.changes {
-		if h.time().Sub(b.last) > time.Hour {
-			delete(h.changes, id) // full again
+	for id, s := range h.shares {
+		if h.time().Sub(s.changes.last) > time.Hour && h.time().Sub(s.reads.last) > time.Hour {
+			delete(h.shares, id) // full again
 		}
 	}
 	return nil
@@ -257,7 +268,7 @@ func (h *Handler) pull(w http.ResponseWriter, req request, now time.Time) {
 		h.fail(w, err)
 		return
 	}
-	if !h.uses.allow(now) {
+	if !h.share(req.ID).reads.allow(now) || !h.uses.allow(now) { // its own share first, as in push
 		http.Error(w, "too many requests, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -314,7 +325,7 @@ func (h *Handler) lineUp(w http.ResponseWriter, req request, now time.Time) (c s
 		h.fail(w, err)
 		return c, nil, false
 	}
-	if !h.waits.allow(now) {
+	if !h.share(req.ID).reads.allow(now) || !h.waits.allow(now) {
 		http.Error(w, "too many requests, try again later", http.StatusTooManyRequests)
 		return c, nil, false
 	}
@@ -380,7 +391,7 @@ func (h *Handler) push(w http.ResponseWriter, req request, now time.Time) {
 		return
 	}
 	// One chain changed over and over is refused before it takes from what all chains share.
-	if b := h.changes[req.ID]; b != nil && !b.allow(now) {
+	if !missing && !h.share(req.ID).changes.allow(now) {
 		http.Error(w, "too many changes, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -408,9 +419,6 @@ func (h *Handler) push(w http.ResponseWriter, req request, now time.Time) {
 		return
 	}
 	h.mark(req.ID, now) // only the day, not the time of the change
-	if h.changes[req.ID] == nil {
-		h.changes[req.ID] = newChanges()
-	}
 	h.tell(req.ID)
 	if first {
 		h.opened(req.Rev == 0)

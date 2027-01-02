@@ -26,20 +26,7 @@
   {{- end}}
   <!-- How the link looks when shared in a message or post (Open Graph, also read by
        iMessage, WhatsApp, Slack, Telegram, ...): the site, or a shared dish (see dishPreview). -->
-  {{- with .Preview}}
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Mensaplan Zürich">
-  <meta property="og:title" content="{{.Title}}">
-  <meta property="og:description" content="{{.Description}}">
-  <meta property="og:url" content="{{$.SiteURL}}{{.Path}}">
-  <meta property="og:image" content="{{$.SiteURL}}{{.Image}}">
-  {{- with .ImageWidth}}
-  <meta property="og:image:width" content="{{.}}">{{end}}
-  {{- with .ImageHeight}}
-  <meta property="og:image:height" content="{{.}}">{{end}}
-  <meta property="og:image:alt" content="{{.ImageAlt}}">
-  <meta property="og:locale" content="{{if eq .Lang "de"}}de_CH{{else}}en_US{{end}}">
-  {{- end}}
+  {{- template "preview.html" .}}
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
   <!-- The text font: without this, its download only starts once the stylesheet is read. -->
@@ -96,14 +83,14 @@
 </header>
 </div></div></div>
 
-<!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
-     bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
-     right after the top bar, so it shows as soon as the page starts arriving. -->
 <!-- While another day than today is shown (and today has menus), a button in the bottom left
      corner leads back to today (see showOtherDay in app.js). -->
 <div class="today-dock">
-  <button class="when-button today-button" type="button" id="back-today" tabindex="-1"><svg><use href="#i-back"/></svg><span>{{call .B "backToday"}}</span></button>
+  <button class="when-button" type="button" id="back-today" tabindex="-1"><svg><use href="#i-back"/></svg><span>{{call .B "backToday"}}</span></button>
 </div>
+<!-- The day and meal picker floats in the screen's bottom right corner, above the iPhone's home
+     bar, and stays there while scrolling. Opening it, the button grows into the panel. It comes
+     right after the top bar, so it shows as soon as the page starts arriving. -->
 <nav class="when-dock" aria-label="{{call .T "dayMeal"}}" data-i18n="aria-label:dayMeal">
   <div class="when">
     <!-- Named by what it shows, after "Day, meal:" for screen readers. -->
@@ -137,8 +124,8 @@
   <p class="notice offline" id="offline" hidden><svg aria-hidden="true"><use href="#i-wifi-off"/></svg><span id="offline-text"></span></p>
   {{if .Notice}}<p class="notice">{{.Notice}}</p>{{end}}
   <p class="notice" id="starred-hits" hidden></p>
-  <!-- While every dish shows, whatever the filters (see showAll in app.js). -->
   <p class="notice" id="search-note" aria-live="polite" hidden></p>
+  <!-- While every dish shows, whatever the filters (see showAll in app.js). -->
   <p class="notice" id="all-shown" hidden><span></span> <button class="link" type="button">{{call .B "filtersBack"}}</button></p>
 
   <!-- Tips for new visitors, each shown until dismissed (see tips.js). -->
@@ -226,7 +213,7 @@
             <!-- Built by app.js the first time the dish opens (see addDetail), so the page
                  doesn't build the details of every dish up front. -->
             <template class="detail"><dl class="dish-detail">
-              <dt>{{call $.B "allergens"}}</dt><dd>{{if .AllergenIDs}}{{.Allergens}}{{else}}{{call $.B "noAllergens"}}{{end}}</dd>
+              <dt>{{call $.B "allergens"}}</dt><dd>{{if .AllergenIDs}}{{.Allergens}}{{if .MoreAllergens}}, <span class="more-allergens">{{call $.B "moreAllergens"}}</span>{{end}}{{else}}{{call $.B "noAllergens"}}{{end}}</dd>
               <dd class="actions">
                 {{- if .Nutrition}}<button class="link" type="button" data-nutrition-toggle aria-expanded="false"><span class="when-closed"><span class="more">{{call $.B "allValues"}}</span><span class="only">{{call $.B "nutrition"}}</span></span><span class="when-open">{{call $.B "hideValues"}}</span></button>
                 {{- else}}<span class="no-nutrition">{{call $.B "noNutrition"}}</span>{{end -}}
@@ -307,6 +294,7 @@
 <footer class="site-footer">
   <div class="container footer-inner">
     <span>{{.Updated}}</span>
+    <span class="unofficial">{{call .B "unofficial"}}</span>
     <a class="privacy" href="https://miszori.dev/privacy/" lang="en">Privacy</a><a class="privacy" href="https://miszori.dev/datenschutz/" lang="de">Datenschutz</a>
     <span class="endorse">by <a href="https://miszori.dev">miszori.dev</a><svg class="gm-tile" viewBox="0 0 64 64" aria-hidden="true"><path class="gm-bg" d="M14,0 h36 a14,14 0 0 1 14,14 v36 a14,14 0 0 1 -14,14 h-36 a14,14 0 0 1 -14,-14 v-36 a14,14 0 0 1 14,-14"/><path class="gm-letters" transform="translate(-0.0625 0.0625)" d="M21.4 42.3L21.4 42.3Q18.1 42.3 15.7 41Q13.4 39.7 12.1 37.4Q10.8 35.1 10.8 31.9L10.8 31.9Q10.8 28.9 12.1 26.5Q13.4 24.2 15.7 22.9Q18 21.6 21 21.6L21 21.6Q23.5 21.6 25.5 22.5Q27.4 23.4 28.7 24.9Q29.9 26.5 30.1 28.5L30.1 28.5L25.8 28.5Q25.5 26.9 24.2 25.9Q23 25 21.1 25L21.1 25Q19.3 25 18 25.8Q16.7 26.6 15.9 28.2Q15.2 29.7 15.2 31.9L15.2 31.9Q15.2 34.1 15.9 35.7Q16.7 37.3 18.1 38.1Q19.5 38.9 21.6 38.9L21.6 38.9Q23.2 38.9 24.4 38.5L24.4 38.5Q25.4 38.2 26 37.6L26 37.6L26 34.3L21.5 34.3L21.5 31L30.3 31L30.3 38.9Q28.7 40.6 26.5 41.4Q24.4 42.3 21.4 42.3ZM35.2 42L31.1 42L31.1 21.8L37.8 21.8L42.2 37L46.6 21.8L53.3 21.8L53.3 42L49.1 42L49.1 25.6L44.3 42L39.9 42L35.2 25.6L35.2 42Z"/></svg></span>
   </div>
@@ -624,12 +612,10 @@
   {{- end}}
 </dialog>
 
-<!-- How to add the site to the home screen, opened from the settings. app.js shows the steps
-     for the visitor's system. -->
-<!-- After an update, the highlights since the visitor's last visit (see news.js). -->
 <!-- On a computer, the welcome tip shows in this window, in the middle of the screen (see tips.js). -->
 <dialog class="sheet" id="tip-window" aria-labelledby="tip-welcome-title" tabindex="-1" autofocus></dialog>
 
+<!-- After an update, the highlights since the visitor's last visit (see news.js). -->
 <dialog class="sheet" id="news" aria-labelledby="news-title" tabindex="-1" autofocus>
   <div class="sheet-head">
     <h2 class="sheet-title" id="news-title">{{call .B "newsTitle"}}</h2>
@@ -666,6 +652,8 @@
   <div class="week-days"></div>
 </dialog>
 
+<!-- How to add the site to the home screen, opened from the settings. app.js shows the steps
+     for the visitor's system. -->
 <dialog class="sheet" id="install" aria-labelledby="install-title" tabindex="-1" autofocus>
   <div class="sheet-head">
     <h2 class="sheet-title" id="install-title">{{call .B "appTitle"}}</h2>

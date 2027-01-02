@@ -1,5 +1,5 @@
 // Solves the puzzle the server sets before it counts a usage report (see sendStats in app.js
-// and package stats), in a worker of its own, so the page never waits for it.
+// and package stats) or creates a sync chain (see createChain in sync.js), in a worker of its own, so the page never waits for it.
 //
 // The puzzle: find a nonce (8 bytes) for which SHA-256(seed || nonce) starts with `bits` zero
 // bits, where seed is SHA-256 of the challenge. Finding one takes 2^bits tries on average;

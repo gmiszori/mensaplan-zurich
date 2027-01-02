@@ -60,6 +60,8 @@ async function startSite() {
     change: (day) => fetch(`${url}/__test/change?day=${day}`, { method: 'POST' }).then((r) => r.text()),
     photo: (day) => fetch(`${url}/__test/photo?day=${day}`, { method: 'POST' }).then((r) => r.text()),
     unknown: (day) => fetch(`${url}/__test/unknown?day=${day}`, { method: 'POST' }).then((r) => r.text()),
+    known: (day) => fetch(`${url}/__test/unknown?day=${day}&known`, { method: 'POST' }).then((r) => r.text()),
+    allergen: (day, name) => fetch(`${url}/__test/allergen?${new URLSearchParams({ day, name })}`, { method: 'POST' }).then((r) => r.text()),
     fetched: (at) => fetch(`${url}/__test/fetched?at=${at}`, { method: 'POST' }),
     mode: (query = '') => fetch(`${url}/__test/mode?${query}`, { method: 'POST' }),
     log: () => fetch(`${url}/__test/log`).then((r) => r.json()),
@@ -93,13 +95,18 @@ export async function launch(t, options = PHONE) {
     });
   };
   await attach(await start());
-  session.reopen = async () => {
+  const closeContext = async () => {
+    // A request a test answers itself (route) may still be on its way: closing isn't its failure.
+    await session.context.unrouteAll({ behavior: 'ignoreErrors' });
     await session.context.close();
+  };
+  session.reopen = async () => {
+    await closeContext();
     await attach(await start());
     return session.page;
   };
   session.close = async () => {
-    await session.context.close();
+    await closeContext();
     rmSync(dir, { recursive: true, force: true });
   };
   return session;

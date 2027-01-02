@@ -29,7 +29,6 @@ function animateSheet(sheet, opening, pulledBy = 0) {
 // iPhones that button would show the focus ring as if it had been chosen.
 function openSheet(sheet) {
   // For the page behind it, which can't scroll while the sheet is open (see dialog.sheet in app.css).
-  const root = document.documentElement;
   root.toggleAttribute('data-scrollbar', root.offsetWidth < innerWidth);
   sheet.showModal();
   if (document.activeElement !== sheet) sheet.focus({ preventScroll: true });

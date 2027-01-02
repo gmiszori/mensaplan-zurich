@@ -53,11 +53,12 @@ function laterDay(lang, day) {
     .format(new Date(day));
 }
 
-// A page showing today can stay open past midnight: phones resume tabs without reloading
-// them, and bring pages back from the back/forward cache. Once its day has passed, go to the
-// current menus. Offline, yesterday's menus beat an error page: wait for the connection.
+// A page can stay open past midnight: phones resume tabs without reloading them, and bring pages
+// back from the back/forward cache. Once its day has passed, go to the current menus. Offline,
+// yesterday's menus beat an error page: wait for the connection. A day that had passed already when
+// it was put in the page stays: then this device's clock is ahead, and the server would send it again.
 function leavePastDay() {
-  if (!isToday || body.dataset.date === zurichDate() || offlineNow()) return false;
+  if (body.dataset.date >= zurichDate() || body.dataset.date < shownOn || offlineNow()) return false;
   leavePage(() => location.replace('/'));
   return true;
 }
@@ -88,7 +89,12 @@ function leavePage(go) {
 // the page opened: else a canteen would show as open for up to a minute after it closed. Browsers
 // stop or slow the timers of a page out of sight, so also at once when it is back.
 function showTime() {
-  refreshStatus(); // goes to the current menus once the day has passed
+  if (leavePastDay()) return;
+  // A page showing a later day, left open overnight, may show today now.
+  const becomesToday = !isToday && body.dataset.date === zurichDate();
+  if (becomesToday) isToday = true;
+  refreshStatus();
+  if (becomesToday) apply(); // the canteens open now come first
   followMeal();
   markCalendar();
   showOtherDay();

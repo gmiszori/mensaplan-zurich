@@ -106,6 +106,10 @@ class Timeline {
   // (data.fine) and the span starts less than a day before it, it starts there instead: "7 days"
   // then shows all the detail rather than whole days.
   preset(span) {
+    if (!this.data) { // not loaded yet: shown once it is
+      this.initial = span;
+      return;
+    }
     let from = this.n - span;
     const fine = this.data?.fine;
     if (fine != null && from < fine && from > fine - 144) from = fine;

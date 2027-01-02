@@ -2,9 +2,12 @@ package eth
 
 import (
 	"context"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -151,5 +154,84 @@ func TestLineName(t *testing.T) {
 	}
 	if got := lineName("", " Tofu Cashew Bowl"); got != menu.Same("Tofu Cashew Bowl") {
 		t.Errorf("German only: %+v", got)
+	}
+}
+
+// Every allergen that ETH names in the recorded answers is known, or left out on purpose, and so is
+// every class that says what diet a dish is, in both languages.
+func TestRecordedNames(t *testing.T) {
+	for _, lang := range []string{"en", "de"} {
+		raw, err := os.ReadFile("testdata/rotas-" + lang + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var page rotaPage
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		allergens := 0
+		for _, r := range page.Rotas {
+			for _, d := range r.Days {
+				for _, h := range d.Hours {
+					for _, mt := range h.MealTimes {
+						for _, line := range mt.Lines {
+							if line.Meal == nil {
+								continue
+							}
+							allergens += len(line.Meal.Allergens)
+							dish, _ := toDish(line.Meal, line.Meal, nil)
+							if len(dish.UnknownAllergens) > 0 {
+								t.Errorf("%s: %q has unknown allergens: %q", lang, line.Meal.Name, dish.UnknownAllergens)
+							}
+							for _, c := range line.Meal.Classes {
+								if c.Desc != "Salad" && c.Desc != "Salat" && dish.Diet == "" {
+									t.Errorf("%s: %q of class %q has no diet", lang, line.Meal.Name, c.Desc)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if allergens == 0 {
+			t.Errorf("%s: no allergens in the recorded answer", lang)
+		}
+	}
+}
+
+// A dish has the allergens of both its entries, as either may lack some.
+func TestAllergensOfBothLanguages(t *testing.T) {
+	var en, de meal
+	for entry, into := range map[string]*meal{
+		`{"name":"Soup","allergen-array":[{"desc":"Milk, Lactose"},{"desc":"Cinnamon"}]}`:                 &en,
+		`{"name":"Suppe","allergen-array":[{"desc":"Milch, Laktose"},{"desc":"Ei"},{"desc":"Erdnüsse"}]}`: &de,
+	} {
+		if err := json.Unmarshal([]byte(entry), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dish, _ := toDish(&en, &de, nil)
+	if want := []string{"eggs", "peanuts", "milk"}; !reflect.DeepEqual(dish.Allergens, want) {
+		t.Errorf("allergens %v, want %v", dish.Allergens, want)
+	}
+	if !reflect.DeepEqual(dish.UnknownAllergens, []string{"Cinnamon"}) {
+		t.Errorf("unknown: %q", dish.UnknownAllergens)
+	}
+}
+
+// "NaN" and "Inf" parse as numbers, but JSON has none of them: with one in the store, no menu could
+// be saved.
+func TestNutritionNotANumber(t *testing.T) {
+	for _, bad := range []string{"NaN", "Inf", "-Inf", "1e400"} {
+		if n := (&meal{Energy: bad, Fat: "1"}).nutrition(); n != nil {
+			t.Errorf("energy %s: got %+v, want nil", bad, n)
+		}
+		n := (&meal{Energy: "500", Fat: bad, Protein: "5"}).nutrition()
+		if n == nil || n.Per100g["protein"] != 5 {
+			t.Fatalf("fat %s: got %+v, want the other values", bad, n)
+		}
+		if fat, ok := n.Per100g["fat"]; ok {
+			t.Errorf("fat %s: got %v, want none", bad, fat)
+		}
 	}
 }

@@ -135,7 +135,7 @@ func (h *Handler) available(w http.ResponseWriter, r *http.Request, key, path st
 		http.NotFound(w, r)
 		return false
 	}
-	if _, err := os.Stat(path); err == nil {
+	if exists(path) {
 		return true
 	}
 	url, known := h.Lookup(key)
@@ -203,11 +203,18 @@ func (h *Handler) Retry(key string) error {
 // saved reports whether both sizes of a photo are on disk.
 func (h *Handler) saved(key string) bool {
 	for _, name := range []string{key + ".jpg", key + LargeSuffix + ".jpg"} {
-		if _, err := os.Stat(filepath.Join(h.Dir, name)); err != nil {
+		if !exists(filepath.Join(h.Dir, name)) {
 			return false
 		}
 	}
 	return true
+}
+
+// exists reports whether a photo's file is there. An empty one, as a power cut may leave it,
+// counts as missing, so the photo is fetched or drawn again.
+func exists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Size() > 0
 }
 
 // largeKey splits the name of a photo file (without .jpg) into its key and whether it is the

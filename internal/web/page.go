@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -178,6 +179,7 @@ type dishView struct {
 	Diet              string
 	Allergens         template.HTML // display names, comma separated
 	AllergenIDs       string        // space separated, for app.js to hide dishes
+	MoreAllergens     bool          // it has others, which nobody decided yet how to name (see menu.AllergenNames)
 	Per100g           bool
 	Prices            menu.Prices
 	Photo             string
@@ -243,6 +245,9 @@ func (s *Server) buildPage(lang, requested, meal string, now time.Time) pageData
 	}
 	for _, a := range menu.Allergens {
 		p.Allergens = append(p.Allergens, option{ID: a, Name: both(allergenNames["en"][a], allergenNames["de"][a])})
+	}
+	for _, a := range s.Allergens.New() {
+		p.Allergens = append(p.Allergens, option{ID: a.ID, Name: both(a.Text.EN, a.Text.DE)})
 	}
 
 	// When each canteen first opens on a day after the one shown: what the label of a canteen
@@ -372,29 +377,35 @@ func (s *Server) canteenView(c catalog.Canteen, day menu.Day) canteenView {
 		MapURL:  "https://www.google.com/maps/search/?api=1&query=" + url.QueryEscape(c.Name+", "+c.Address),
 		Address: c.Address,
 	}
+	added := map[string]menu.Text{}
+	for _, a := range s.Allergens.New() {
+		added[a.ID] = a.Text
+	}
 	convert := func(kind string, m menu.Meal) mealView {
 		out := mealView{Kind: kind, From: m.From, To: m.To}
 		for i, d := range m.Dishes {
 			var en, de []string
-			for _, a := range d.Allergens {
-				en = append(en, allergenNames["en"][a])
-				de = append(de, allergenNames["de"][a])
+			allergens, more := s.Allergens.Of(d)
+			for _, a := range allergens {
+				en = append(en, cmp.Or(allergenNames["en"][a], added[a].EN))
+				de = append(de, cmp.Or(allergenNames["de"][a], added[a].DE))
 			}
 			dv := dishView{
-				NameEN:      d.Name.In("en"),
-				NameDE:      d.Name.In("de"),
-				Name:        both(d.Name.In("en"), d.Name.In("de")),
-				Description: both(d.Description.In("en"), d.Description.In("de")),
-				Line:        lineLabel(d),
-				Diet:        d.Diet,
-				DietIcon:    dietIcon(d.Diet),
-				Allergens:   both(strings.Join(en, ", "), strings.Join(de, ", ")),
-				AllergenIDs: strings.Join(d.Allergens, " "),
-				Per100g:     d.Per100g,
-				Prices:      d.Prices,
-				Photo:       photoKey(d.Photo),
-				Order:       i,
-				key:         archive.DishKey(d),
+				NameEN:        d.Name.In("en"),
+				NameDE:        d.Name.In("de"),
+				Name:          both(d.Name.In("en"), d.Name.In("de")),
+				Description:   both(d.Description.In("en"), d.Description.In("de")),
+				Line:          lineLabel(d),
+				Diet:          d.Diet,
+				DietIcon:      dietIcon(d.Diet),
+				Allergens:     both(strings.Join(en, ", "), strings.Join(de, ", ")),
+				AllergenIDs:   strings.Join(allergens, " "),
+				MoreAllergens: more && len(allergens) > 0,
+				Per100g:       d.Per100g,
+				Prices:        d.Prices,
+				Photo:         photoKey(d.Photo),
+				Order:         i,
+				key:           archive.DishKey(d),
 			}
 			if n := d.Nutrition; n != nil {
 				dv.Nutrition = nutrients(n.Per100g)

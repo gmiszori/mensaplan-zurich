@@ -85,9 +85,10 @@ const LONGEST_PHRASE = Math.max(...[...MEANINGS.keys(), ...GROUPS_BY_NAME.keys()
 
 // ---- reading a search ----
 
-// The text of a search with the SHORT_FORMS written out, and "don't" as one word.
+// The text of a search with the SHORT_FORMS written out, and "don't" as one word. A minus before a word
+// leaves it out, "-nuts", at the start also "- nuts"; not one within a word, "low-carb".
 const SHORT = Object.entries(SHORT_FORMS).map(([form, meant]) => [new RegExp(/^[a-z]/.test(form) ? `\\b${form}\\b` : form, 'gu'), /^[a-z]/.test(form) ? meant : ` ${meant} `]);
-const writtenOut = (text) => SHORT.reduce((s, [form, meant]) => s.replace(form, meant), foldText(text).replace(/(\p{L})['’]t(?!\p{L})/gu, '$1t'));
+const writtenOut = (text) => SHORT.reduce((s, [form, meant]) => s.replace(form, meant), foldText(text.replace(/(?:^\s*[-−]\s*|\s[-−])(?=\p{L})/gu, ' without ')).replace(/(\p{L})['’]t(?!\p{L})/gu, '$1t'));
 
 // How much a dish may cost or have: "under 8 francs", "at least 30 g protein", "protein > 30",
 // "500-700 kcal", or only "10 chf" (at most) and "40 g protein" (at least). A number alone is a price,
@@ -381,7 +382,8 @@ const inSomeName = (words) => {
 // a typing error, if a known word is close to it.
 let lastRead = { text: null };
 function readSearch() {
-  const menus = allMenuTexts();
+  // Without a search the texts aren't needed, and preparing those of every day takes a phone a second.
+  const menus = state.query.trim() ? allMenuTexts() : null;
   if (lastRead.text === state.query && lastRead.menus === menus) return lastRead.query;
   const corrected = new Map();
   const { left } = takeLimits(writtenOut(state.query));

@@ -1,5 +1,22 @@
 [
   {
+    "version": "2.1.1",
+    "date": "2027-01-02",
+    "features": [],
+    "fixes": [
+      { "en": "The allergen filter now also knows eggs, oats and macadamia nuts where a canteen names them differently, such as \"Ei\" on dishes that are only on the German menu.", "de": "Der Allergenfilter erkennt Eier, Hafer und Macadamianüsse jetzt auch, wenn eine Mensa sie anders nennt, etwa «Ei» bei Gerichten, die nur auf dem deutschen Menü stehen." },
+      { "en": "With the site open in two tabs, a change of the settings in one, such as a hidden allergen, is no longer undone by the other.", "de": "Ist die Seite in zwei Tabs offen, geht eine Änderung der Einstellungen in einem Tab, etwa ein ausgeblendetes Allergen, durch den anderen nicht mehr verloren." },
+      { "en": "On a slow connection, a day that didn't load can be picked again.", "de": "Bei langsamer Verbindung lässt sich ein Tag, der nicht geladen wurde, nochmals wählen." },
+      { "en": "Going back to the page after an update shows the menus again, and a page left open overnight moves on to the new day.", "de": "Nach einem Update zeigt die Seite beim Zurückgehen die Menüs wieder, und eine über Nacht offen gelassene Seite wechselt zum neuen Tag." },
+      { "en": "Sync says \"Synced\" only once your last change has been sent.", "de": "Die Synchronisierung sagt erst «Synchronisiert», wenn deine letzte Änderung gesendet ist." },
+      { "en": "A sync chain that no device opens is now deleted after three months instead of six.", "de": "Eine Sync-Kette, die kein Gerät öffnet, wird jetzt nach drei statt sechs Monaten gelöscht." },
+      { "en": "A dish with an allergen that we can't name yet now says \"more allergens\" after the others.", "de": "Ein Gericht mit einem Allergen, das wir noch nicht benennen können, sagt jetzt «weitere Allergene» nach den anderen." },
+      { "en": "When a canteen cancels its dinner, its lunch stays up to date, and the other way round.", "de": "Streicht eine Mensa das Abendessen, bleibt ihr Mittagessen aktuell, und umgekehrt." },
+      { "en": "On slower phones, another day shows about twice as fast.", "de": "Auf langsameren Handys erscheint ein anderer Tag etwa doppelt so schnell." },
+      { "en": "The search understands \"-nuts\" and \"w/o nuts\" as without nuts.", "de": "Die Suche versteht «-nuts» und «w/o nuts» als ohne Nüsse." }
+    ]
+  },
+  {
     "version": "2.1.0",
     "date": "2026-12-26",
     "title": { "en": "A smarter app", "de": "Eine schlauere App" },

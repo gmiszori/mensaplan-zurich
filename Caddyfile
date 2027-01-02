@@ -1,5 +1,5 @@
 # Caddy is the public web server: it gets and renews the HTTPS certificate for DOMAIN by itself
-# (from Let's Encrypt), compresses responses and passes every request on to Mensaplan Zürich, which
+# (from Let's Encrypt), compresses what isn't yet, and passes every request on to Mensaplan Zürich, which
 # is only reachable inside the Docker network. Ports 80 and 443 belong to the shared proxy
 # (github.com/gmiszori/webserver-proxy), which passes this domain's TLS through untouched.
 #
@@ -67,7 +67,8 @@
 	# One line per request on stdout, so `docker compose logs caddy` shows the traffic: the
 	# time, page, status, size and duration. Nothing about the visitor is logged, so no
 	# personal data reaches the disk: not the address, nor any header (browser, referrer,
-	# Cloudflare's country and visitor address).
+	# Cloudflare's country and visitor address). The response's headers are left out too: they
+	# made up most of a line, so the logs Docker keeps reach further back without them.
 	log {
 		format filter {
 			wrap json
@@ -75,6 +76,7 @@
 				request>headers delete
 				request>remote_ip delete
 				request>client_ip delete
+				resp_headers delete
 			}
 		}
 	}
@@ -91,7 +93,12 @@
 			TXT 200
 	}
 
-	reverse_proxy mensaplan:8080
+	# While Mensaplan Zürich restarts during an update, try again for up to 10 seconds instead of
+	# answering 502. What it may have received already is sent again only if it's a GET, so a
+	# change (a POST) never arrives twice.
+	reverse_proxy mensaplan:8080 {
+		lb_try_duration 10s
+	}
 }
 
 # The HTTP->HTTPS redirect, spelled out: Caddy's automatic redirect server doesn't get the

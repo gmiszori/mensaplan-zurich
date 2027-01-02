@@ -1,14 +1,19 @@
 package food2050
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -316,5 +321,153 @@ func TestPageDataLookupsAreBounded(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("find still running after 5 s")
+	}
+}
+
+// embed is a page whose data has the given rows.
+func embed(rows string) string {
+	chunk, _ := json.Marshal([]any{1, rows})
+	return "<script>self.__next_f.push(" + string(chunk) + ")</script>"
+}
+
+// serve returns a client for a site whose only page is html, and the page's address.
+func serve(t *testing.T, html string) (*Client, string) {
+	t.Helper()
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(html)) }))
+	t.Cleanup(site.Close)
+	return newClient(site.Client(), site.URL), site.URL + "/page"
+}
+
+// Every allergen the site has is known, or left out on purpose: those of the recorded dishes, and
+// those its pages have a German name for.
+func TestRecordedAllergens(t *testing.T) {
+	recorded, _ := filepath.Glob("testdata/*.html")
+	named := regexp.MustCompile(`\{[^{}]*\\"histamine\\":[^{}]*\}`)
+	id := regexp.MustCompile(`\\"(\w+)\\":`)
+	dishes, names := 0, 0
+	for _, path := range recorded {
+		html, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		items, err := parseNextData(html).find("OutletMenuItemDish")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range items {
+			var it menuItem
+			if err := json.Unmarshal(raw, &it); err != nil {
+				t.Fatal(err)
+			}
+			if r := it.recipe(); r != nil {
+				dishes++
+				if d, _ := r.toDish(); len(d.UnknownAllergens) > 0 {
+					t.Errorf("%s: %q has unknown allergens: %q", path, r.Name, d.UnknownAllergens)
+				}
+			}
+		}
+		for _, list := range named.FindAll(html, -1) {
+			for _, m := range id.FindAllSubmatch(list, -1) {
+				name := string(m[1])
+				if name == "heading" || name == "allergyInformation" { // other texts
+					continue
+				}
+				names++
+				if len(menu.UnknownAllergens([]string{name})) > 0 {
+					t.Errorf("%s: the site's allergen %q is unknown", path, name)
+				}
+			}
+		}
+	}
+	if dishes == 0 || names == 0 {
+		t.Errorf("%d dishes and %d names in the recorded pages", dishes, names)
+	}
+}
+
+// "NaN" and "Inf" parse as numbers, but JSON has none of them: with one in the store, no menu could
+// be saved. Such a value is left out, and the dish keeps the others.
+func TestNotANumber(t *testing.T) {
+	for _, bad := range []string{"NaN", "Inf", "-Inf", "1e400"} {
+		client, page := serve(t, embed(fmt.Sprintf(`0:{"__typename":"OutletMenuItemDish","prices":[`+
+			`{"amount":%q,"currency":"CHF","priceCategory":{"name":"Studierende"}},{"amount":"11","currency":"CHF","priceCategory":{"name":"Mitarbeitende"}}],`+
+			`"served":{"name":"Curry","stats":{"servingWeight":{"amount":%q,"unit":"g"},"energy":{"amountPer100g":"150","unit":"kcal"},"fat":{"amountPer100g":%q,"unit":"g"}}}}`+"\n", bad, bad, bad)))
+		d, err := client.Detail(context.Background(), page)
+		if err != nil {
+			t.Errorf("%s: %v", bad, err)
+			continue
+		}
+		if d.Prices != (menu.Prices{Staff: 11}) {
+			t.Errorf("%s: prices %+v, want the one that is a number", bad, d.Prices)
+		}
+		if n := d.Nutrition; n == nil || n.Per100g["energy"] != 150 || len(n.Per100g) != 1 || n.PortionGrams != 0 {
+			t.Errorf("%s: nutrition %+v, want the energy only", bad, n)
+		}
+		if _, err := json.Marshal(d); err != nil {
+			t.Errorf("%s: %v", bad, err)
+		}
+	}
+}
+
+// What isn't a date is no day, even if it sorts into the week.
+func TestWeekNotADate(t *testing.T) {
+	var rows strings.Builder
+	for i, date := range []string{"2026-10-26T00:00:00+01:00", "2026-10-2x and more", "2026-10-29"} {
+		fmt.Fprintf(&rows, `%d:{"__typename":"OutletMenuChannelCalendarRangeDay","from":{"dateLocal":%q},"menuItems":[{"id":"%d","served":{"name":"Curry"}}]}`+"\n", i, date, i)
+	}
+	client, page := serve(t, embed(rows.String()))
+	days, err := client.Week(context.Background(), page, time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(days) != 2 || len(days["2026-10-26"]) != 1 || len(days["2026-10-29"]) != 1 {
+		t.Errorf("days %q, want the two dates", keys(days))
+	}
+}
+
+// A dish that can't be read is left out and logged, and the day keeps its others.
+func TestBrokenDish(t *testing.T) {
+	client, page := serve(t, embed(`1:{"__typename":"OutletMenuChannelCalendarRangeDay","from":{"dateLocal":"2026-10-26T00:00:00+01:00"},"menuItems":[`+
+		`{"id":"1","served":{"name":"Curry"}},{"id":"2","served":{"name":["not","a","name"]}},{"id":"3","served":{"name":"Soup"}}]}`+"\n"))
+	var logs bytes.Buffer
+	client.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	days, err := client.Week(context.Background(), page, time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := days["2026-10-26"]; len(got) != 2 || got[0].Dish.Name.DE != "Curry" || got[1].Dish.Name.DE != "Soup" {
+		t.Errorf("dishes %+v, want the two that can be read", got)
+	}
+	if n := strings.Count(logs.String(), "can't be read"); n != 1 {
+		t.Errorf("%d warnings, want 1:\n%s", n, logs.String())
+	}
+}
+
+// Pages made to take long are given up or read quickly: each of these took many times as long, or
+// as much memory, as a real page.
+func TestPageDataIsBounded(t *testing.T) {
+	var manyParts strings.Builder // many short references through one of many parts
+	manyParts.WriteString("1:[\"$2" + strings.Repeat(":0", 10_000) + "\"]\n2:[\"$1:0\"]\n3:{\"__typename\":\"T\",\"a\":[0")
+	for i := range 10_000 {
+		fmt.Fprintf(&manyParts, `,"$1:0:%x"`, i)
+	}
+	manyParts.WriteString("]}\n")
+	for name, c := range map[string]struct {
+		rows string
+		want error
+	}{
+		"text rows without a comma":   {strings.Repeat("a:T\n", 500_000), nil},
+		"references of many parts":    {manyParts.String(), errTooLarge},
+		"a long text, 5000 times":     {"1:\"" + strings.Repeat("x", 100_000) + "\"\n2:{\"__typename\":\"T\",\"a\":[0" + strings.Repeat(`,"$1"`, 5000) + "]}\n", errTooLarge},
+		"a long field, 5000 times":    {"1:{\"" + strings.Repeat("x", 100_000) + "\":0}\n2:{\"__typename\":\"T\",\"a\":[0" + strings.Repeat(`,"$1"`, 5000) + "]}\n", errTooLarge},
+		"a long text a real page has": {"1:\"" + strings.Repeat("x", 20_000) + "\"\n2:{\"__typename\":\"T\",\"a\":[0" + strings.Repeat(`,"$1"`, 100) + "]}\n", nil},
+	} {
+		start := time.Now()
+		_, err := parseRows(c.rows).find("T")
+		if !errors.Is(err, c.want) {
+			t.Errorf("%s: err %v, want %v", name, err, c.want)
+		}
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("%s: took %s", name, took)
+		}
 	}
 }

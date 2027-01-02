@@ -4,10 +4,12 @@
 // hour, so restarting fetches nothing again soon after a refresh.
 //
 // A source that fails leaves the menus it delivered earlier untouched, so a website being
-// down for a while only means slightly older data, never an empty app. The same goes for a
-// FOOD2050 page that suddenly has no dishes for a week it had dishes for. A source that answers
+// down for a while only means slightly older data, never an empty app. The same goes for the lunch
+// or dinner of a FOOD2050 canteen that suddenly has no dishes for a week it had dishes for, and for
+// a canteen that ETH leaves out, for some hours (see missingFor). A source that answers
 // but has no menus at all for three weeks counts as failed too: that happens when its API or
-// website changed, not because every canteen closed.
+// website changed, not because every canteen closed. And so does one whose answer makes this
+// program panic.
 //
 // The admin page can also start a refresh, of everything or only of some canteens (Fetch). And
 // when a FOOD2050 canteen deletes a photo, usually to replace it, its menus are fetched again
@@ -20,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -45,16 +48,20 @@ type Refresher struct {
 	SV       *sv.Client       // optional: the weights of the portions at ETH's canteens
 	Photos   *photos.Handler  // optional: its cached photos are pruned after each refresh
 	Archive  *archive.Archive // optional: keeps the menus of past days
-	Monitor  *monitor.Monitor // optional: gets a summary of each refresh, for the admin page
-	Zone     *time.Location   // Europe/Zurich
-	Log      *slog.Logger
+	// Allergens notes the allergen names that the program doesn't know. Optional.
+	Allergens *menu.AllergenNames
+	Monitor   *monitor.Monitor // optional: gets a summary of each refresh, for the admin page
+	Zone      *time.Location   // Europe/Zurich
+	Log       *slog.Logger
 
-	emptyRuns map[string]int // "canteen/meal" -> refreshes in a row its FOOD2050 page had no dishes
+	emptyRuns map[string]int       // "canteen/meal" -> refreshes in a row its FOOD2050 page had no dishes
+	missing   map[string]time.Time // since when menus are missing that were there before, see missingLong
 
 	// The refresh running now, for Monitor. Only Once and what it calls write run; the detail
 	// pages are read concurrently, so they are counted atomically.
 	run     monitor.Run
 	details struct{ fetched, cached, failed atomic.Int32 }
+	unknown map[[2]string]bool // source and allergen name: those seen in this refresh, see noteUnknown
 
 	// What FOOD2050's freshness depends on: when the last refresh of everything ended, and the
 	// canteens that failed then and haven't loaded since.
@@ -171,6 +178,25 @@ func (r *Refresher) toRefetch() []string {
 // for a few minutes (seen around midnight), which shouldn't set off an alarm.
 const emptyAfter = 3
 
+// missingFor is how long menus that suddenly are missing at their source are kept: most likely the
+// answer is broken (FOOD2050's CDN has served empty copies of full pages for an hour). After that,
+// the canteen must have cancelled them.
+const missingFor = 3 * time.Hour
+
+// missingLong notes that the menus called key are missing, and reports whether they have been for
+// missingFor. They no longer are once key is deleted from r.missing.
+func (r *Refresher) missingLong(key string) bool {
+	since, noted := r.missing[key]
+	if !noted {
+		if r.missing == nil {
+			r.missing = map[string]time.Time{}
+		}
+		since = time.Now()
+		r.missing[key] = since
+	}
+	return time.Since(since) >= missingFor
+}
+
 // Run refreshes on every full hour and at every opening time in today's menus, and when Fetch or
 // PhotoGone asks for it, until ctx is cancelled. It starts with a refresh only if some canteen's
 // menus are older than an hour or not there yet, as on the first start.
@@ -243,6 +269,9 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 	maps.DeleteFunc(r.refetch, func(canteen string, _ bool) bool { return run.Includes(canteen) })
 	r.mu.Unlock()
 	defer func() {
+		if p := recover(); p != nil {
+			r.logPanic("refresh", p)
+		}
 		r.mu.Lock()
 		r.running = false
 		r.mu.Unlock()
@@ -250,12 +279,13 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 
 	now := time.Now().In(r.Zone)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, r.Zone)
-	monday := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
+	monday := menu.WeekStart(today)
 	lastDay := monday.AddDate(0, 0, 7*weeks-1)
 
 	started := time.Now()
 	r.run = run
 	r.run.Start = started
+	r.unknown = nil
 	r.details.fetched.Store(0)
 	r.details.cached.Store(0)
 	r.details.failed.Store(0)
@@ -266,11 +296,15 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 
 	// Kept: yesterday, and the days of this week (for the week view of a canteen).
 	keep := min(today.AddDate(0, 0, -1).Format(time.DateOnly), menu.WeekStart(today).Format(time.DateOnly))
-	past := r.Store.Prune(keep)
+	// Archived first: if that fails (a full disk, say), they stay in the store for the next refresh.
+	var err error
 	if r.Archive != nil {
-		if err := r.Archive.Save(past); err != nil {
-			r.Log.Error("archiving past menus failed", "err", err)
-		}
+		err = r.Archive.Save(r.Store.Past(keep))
+	}
+	if err != nil {
+		r.Log.Error("archiving past menus failed, keeping them in the store", "err", err)
+	} else {
+		r.Store.Prune(keep)
 	}
 	r.mu.Lock()
 	maps.DeleteFunc(r.gone, func(url string, _ bool) bool {
@@ -300,9 +334,62 @@ func (r *Refresher) refresh(ctx context.Context, run monitor.Run) {
 	}
 }
 
+// caught calls read, which reads a source, and returns a panic in it as an error. Without that, an
+// answer that no reader expects would stop the server, and again after each restart.
+func (r *Refresher) caught(source string, read func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			r.logPanic("reading "+source, p)
+			err = fmt.Errorf("panic: %v", p)
+		}
+	}()
+	return read()
+}
+
+// logPanic logs a panic with where it happened. To be called by the deferred function that
+// recovered from it.
+func (r *Refresher) logPanic(doing string, p any) {
+	r.Log.Error("panic in a refresh, carrying on", "doing", doing, "err", p, "stack", string(debug.Stack()))
+}
+
+// stopped reports whether err only says that the server is shutting down, which is no failure.
+func stopped(ctx context.Context, err error) bool {
+	return ctx.Err() != nil && errors.Is(err, context.Canceled)
+}
+
+// noteUnknown notes the allergens of a day's dishes that the source names in a way this program
+// doesn't know, for the operator to decide on the admin page, and warns about each new one. One that
+// can't be noted is warned about once per refresh.
+func (r *Refresher) noteUnknown(source, canteen string, dishes []menu.Dish) {
+	for _, d := range dishes {
+		for _, name := range d.UnknownAllergens {
+			if key := [2]string{source, name}; !r.unknown[key] {
+				if r.unknown == nil {
+					r.unknown = map[[2]string]bool{}
+				}
+				r.unknown[key] = true
+				added, err := r.Allergens.Note(name, source, canteen, d.Name.DE, r.run.Start)
+				switch {
+				case err != nil:
+					r.Log.Warn("unknown allergen, can't be noted for the admin page", "err", err, "source", source, "name", name, "canteen", canteen, "dish", d.Name.DE)
+				case added:
+					r.Log.Warn("unknown allergen: decide on the admin page what it is", "source", source, "name", name, "canteen", canteen, "dish", d.Name.DE)
+				}
+			}
+		}
+	}
+}
+
 // refreshETH fetches every ETH canteen in one go (the API returns all facilities at once).
 func (r *Refresher) refreshETH(ctx context.Context, from, to time.Time) {
-	menus, err := r.ETH.Menus(ctx, from, to)
+	var menus map[int]map[string]menu.Day
+	err := r.caught("ETH", func() (err error) {
+		menus, err = r.ETH.Menus(ctx, from, to)
+		return err
+	})
+	if stopped(ctx, err) {
+		return
+	}
 	if err == nil && len(menus) == 0 {
 		err = errors.New("no menus at all")
 	}
@@ -312,14 +399,41 @@ func (r *Refresher) refreshETH(ctx context.Context, from, to time.Time) {
 		return
 	}
 	r.addPortions(ctx, menus)
+	var kept []string
 	for _, c := range r.Catalog.Canteens {
 		if c.ETH != 0 {
+			first := from
+			if key := "eth/" + c.ID; len(menus[c.ETH]) > 0 || !r.hasMenus(c.ID, from, to) {
+				delete(r.missing, key)
+			} else if !r.missingLong(key) {
+				kept = append(kept, c.ID)
+				continue
+			} else { // the days before today did have them
+				now := time.Now().In(r.Zone)
+				first = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, r.Zone)
+			}
+			for _, day := range menus[c.ETH] {
+				r.noteUnknown("ETH", c.ID, slices.Concat(day.Lunch.Dishes, day.Dinner.Dishes))
+			}
 			// Before the menus are replaced, which has pages made anew (see menu.Store.Changes).
 			r.Store.MarkFetched(c.ID, r.run.Start)
-			r.Store.Replace(c.ID, from.Format(time.DateOnly), to.Format(time.DateOnly), menus[c.ETH])
+			r.Store.Replace(c.ID, first.Format(time.DateOnly), to.Format(time.DateOnly), menus[c.ETH])
 		}
 	}
+	if len(kept) > 0 {
+		r.Log.Warn("ETH suddenly has no menus of some canteens, keeping the previous ones", "canteens", kept)
+	}
 	r.Store.MarkUpdated("eth", time.Now())
+}
+
+// hasMenus reports whether the store has menus of a canteen on any day from first to last.
+func (r *Refresher) hasMenus(canteen string, first, last time.Time) bool {
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		if _, ok := r.Store.On(d.Format(time.DateOnly))[canteen]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshFood2050 fetches each FOOD2050 canteen that r.run includes, week by week. A
@@ -345,28 +459,42 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 		perPage := map[string]int{} // page URL -> dishes in those weeks
 		for w := range weeks {
 			weekStart := monday.AddDate(0, 0, 7*w)
-			days, pageDishes, err := r.food2050Week(ctx, c, weekStart)
+			var days map[string]menu.Day
+			var pageDishes map[string]int
+			err := r.caught("FOOD2050", func() (err error) {
+				days, pageDishes, err = r.food2050Week(ctx, c, weekStart)
+				return err
+			})
 			if err != nil {
-				r.Log.Warn("FOOD2050 refresh failed, keeping previous menus", "canteen", c.ID, "week", weekStart.Format(time.DateOnly), "err", err)
+				if !stopped(ctx, err) {
+					r.Log.Warn("FOOD2050 refresh failed, keeping previous menus", "canteen", c.ID, "week", weekStart.Format(time.DateOnly), "err", err)
+				}
 				if problem[c.ID] == "" {
 					problem[c.ID] = "week " + weekStart.Format(time.DateOnly) + ": " + err.Error()
 				}
 				continue
 			}
-			if page := r.suddenlyEmpty(c, weekStart, pageDishes); page != nil {
-				r.Log.Warn("FOOD2050 page suddenly has no dishes, keeping previous menus", "canteen", c.ID, "meal", page.Meal, "week", weekStart.Format(time.DateOnly), "url", page.URL)
-				if problem[c.ID] == "" {
-					problem[c.ID] = "week " + weekStart.Format(time.DateOnly) + ": " + page.Meal + " page suddenly has no dishes"
+			keeping, served := false, 0
+			for _, page := range c.Food2050 {
+				if r.keepMissing(c, page, weekStart, pageDishes[page.URL], days) {
+					keeping = true
+					r.Log.Warn("FOOD2050 page suddenly has no dishes, keeping previous menus", "canteen", c.ID, "meal", page.Meal, "week", weekStart.Format(time.DateOnly), "url", page.URL)
+					if problem[c.ID] == "" {
+						problem[c.ID] = "week " + weekStart.Format(time.DateOnly) + ": " + page.Meal + " page suddenly has no dishes"
+					}
 				}
-				continue
+				perPage[page.URL] += pageDishes[page.URL]
+				served += pageDishes[page.URL]
+			}
+			dishes += served
+			if keeping && served == 0 {
+				continue // all of it stays as it is
 			}
 			if days != nil {
-				loaded++
 				results = append(results, result{c.ID, weekStart, days})
 			}
-			for page, n := range pageDishes {
-				perPage[page] += n
-				dishes += n
+			if days != nil && !keeping {
+				loaded++
 			}
 		}
 		// A page that loads but has no dishes in any week has most likely moved: FOOD2050
@@ -384,6 +512,9 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 	r.run.Pages = slices.DeleteFunc(pageResults(r.Catalog, problem, empty), func(p monitor.Page) bool { return !r.run.Includes(p.Canteen) })
 	// One canteen alone may well have no menus, e.g. in the holidays.
 	if full && len(results) > 0 && dishes == 0 {
+		if ctx.Err() != nil {
+			return // shutting down: only some canteens were asked
+		}
 		r.Log.Warn("FOOD2050 refresh failed, keeping previous menus", "err", "no menus at all")
 		r.run.Food2050 = "no menus at all"
 		r.lastFull = time.Time{} // only another full refresh can make the source fresh again
@@ -481,28 +612,41 @@ func pageResults(cat *catalog.Catalog, problem map[string]string, empty []emptyP
 	return pages
 }
 
-// suddenlyEmpty returns the first of a canteen's pages that has no dishes in the week starting
-// at weekStart although the store has dishes for its meal in that week, or nil. Such a page is
-// most likely a broken answer (FOOD2050's CDN has served empty copies of full pages for an
-// hour), so the week counts as failed and keeps its menus. If the page stays empty, the source
-// goes stale; a menu that really moved is noticed that way.
-func (r *Refresher) suddenlyEmpty(c catalog.Canteen, weekStart time.Time, pageDishes map[string]int) *catalog.Food2050Page {
-	for i, page := range c.Food2050 {
-		if pageDishes[page.URL] > 0 {
-			continue
+// keepMissing puts the menus of one of a canteen's pages that the store has for the week starting at
+// weekStart into days, the menus just fetched, if the page suddenly has no dishes (count) in that
+// week, and reports whether it did. The canteen then counts as failed; if the page stays empty, the
+// source goes stale, and a menu that moved is noticed that way. Once they have been missing for
+// missingFor, only the days before today keep theirs, and that is no failure.
+func (r *Refresher) keepMissing(c catalog.Canteen, page catalog.Food2050Page, weekStart time.Time, count int, days map[string]menu.Day) bool {
+	mealOf := func(d *menu.Day) *menu.Meal {
+		if page.Meal == "dinner" {
+			return &d.Dinner
 		}
-		for d := range 7 {
-			day := r.Store.On(weekStart.AddDate(0, 0, d).Format(time.DateOnly))[c.ID]
-			meal := day.Lunch
-			if page.Meal == "dinner" {
-				meal = day.Dinner
-			}
-			if len(meal.Dishes) > 0 {
-				return &c.Food2050[i]
-			}
+		return &d.Lunch
+	}
+	key := c.ID + "/" + page.Meal + "/" + weekStart.Format(time.DateOnly)
+	before := map[string]menu.Meal{}
+	for d := range 7 {
+		date := weekStart.AddDate(0, 0, d).Format(time.DateOnly)
+		day := r.Store.On(date)[c.ID]
+		if meal := *mealOf(&day); len(meal.Dishes) > 0 {
+			before[date] = meal
 		}
 	}
-	return nil
+	if count > 0 || len(before) == 0 {
+		delete(r.missing, key)
+		return false
+	}
+	long := r.missingLong(key)
+	today := time.Now().In(r.Zone).Format(time.DateOnly)
+	for date, meal := range before {
+		if !long || date < today {
+			day := days[date]
+			*mealOf(&day) = meal
+			days[date] = day
+		}
+	}
+	return !long
 }
 
 // food2050Week builds one canteen's menus for one week, and counts the dishes on each of its
@@ -540,6 +684,7 @@ func (r *Refresher) food2050Week(ctx context.Context, c catalog.Canteen, weekSta
 			for _, it := range list {
 				meal.Dishes = append(meal.Dishes, it.Dish)
 			}
+			r.noteUnknown("FOOD2050", c.ID, meal.Dishes)
 			days[date] = day
 		}
 	}
@@ -583,7 +728,11 @@ func (r *Refresher) addDetails(ctx context.Context, items map[string][]food2050.
 				defer wg.Done()
 				slots <- struct{}{}
 				defer func() { <-slots }()
-				d, err := r.Food2050.Detail(ctx, it.DetailURL)
+				var d menu.Detail
+				err := r.caught("FOOD2050 "+it.DetailURL, func() (err error) {
+					d, err = r.Food2050.Detail(ctx, it.DetailURL)
+					return err
+				})
 				if err != nil {
 					r.details.failed.Add(1)
 					r.Log.Debug("detail page failed", "url", it.DetailURL, "err", err)

@@ -3,6 +3,7 @@ package refresh
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -20,12 +21,14 @@ import (
 	"testing/synctest"
 	"time"
 
+	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/eth"
 	"mensaplan/internal/food2050"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/monitor"
 	"mensaplan/internal/photos"
+	"mensaplan/internal/sv"
 )
 
 func TestNext(t *testing.T) {
@@ -758,4 +761,188 @@ func TestPhotoGone(t *testing.T) {
 		cancel()
 		<-done
 	})
+}
+
+// Past days that can't be archived (the disk is full, say) stay in the store, in menus.json too,
+// until they are.
+func TestArchiveFails(t *testing.T) {
+	r := newTestRefresher(t, files{}) // every request fails
+	dir := t.TempDir()
+	r.Archive = &archive.Archive{Dir: filepath.Join(dir, "archive")}
+	const past = "2026-10-20"
+	r.Store.Replace("a", past, past, map[string]menu.Day{past: {Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}})
+
+	if err := os.WriteFile(r.Archive.Dir, nil, 0o644); err != nil { // in the way of the folder
+		t.Fatal(err)
+	}
+	r.Once(context.Background())
+	if len(r.Store.On(past)) != 1 {
+		t.Error("the day that wasn't archived is gone from the store")
+	}
+	if err := os.Remove(r.Archive.Dir); err != nil {
+		t.Fatal(err)
+	}
+	r.Once(context.Background())
+	if day, err := r.Archive.Day(past); err != nil || len(day["a"].Lunch.Dishes) != 1 {
+		t.Errorf("the day isn't archived by the next refresh: %+v, %v", day, err)
+	}
+	if len(r.Store.On(past)) != 0 {
+		t.Error("the archived day is still in the store")
+	}
+}
+
+type transport func(*http.Request) (*http.Response, error)
+
+func (f transport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// read has the refresher read its sources through f.
+func (r *Refresher) read(f transport) {
+	client := &http.Client{Transport: f}
+	r.ETH, r.Food2050, r.SV = eth.New(client, "https://eth.example"), food2050.New(client), sv.New(client)
+}
+
+// A panic while reading a source, or anywhere else in a refresh, is logged and fails only what
+// panicked: the server goes on with the menus it had, and refreshes again.
+func TestPanic(t *testing.T) {
+	site := files{"/a": "week-2026-10.html", "/b": "week-2026-10.html", "/c": "week-2026-10.html"}
+	for name, panics := range map[string]func(path string) bool{
+		"menu page":       func(path string) bool { return path == "/a" },
+		"dish page":       func(path string) bool { return len(path) > 2 && path != "/weeklyrotas" },
+		"ETH":             func(path string) bool { return path == "/weeklyrotas" },
+		"after the menus": func(string) bool { return false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				r := newTestRefresher(t, nil)
+				r.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError}))
+				time.Sleep(time.Until(time.Date(2026, 10, 26, 10, 15, 0, 0, r.Zone)))
+				r.read(site.RoundTrip)
+				r.Once(context.Background())
+				dishes := len(r.Store.On("2026-10-26")["a"].Lunch.Dishes)
+				if dishes == 0 || logs.Len() > 0 {
+					t.Fatalf("%d dishes after the first refresh; log:\n%s", dishes, logs.String())
+				}
+
+				r.read(func(req *http.Request) (*http.Response, error) {
+					if panics(req.URL.Path) {
+						panic("parser bug")
+					}
+					return site.RoundTrip(req)
+				})
+				if name == "after the menus" {
+					r.Photos = &photos.Handler{Dir: t.TempDir(), Lookup: func(string) (string, bool) { panic("parser bug") }}
+					if err := os.WriteFile(filepath.Join(r.Photos.Dir, "aa.jpg"), nil, 0o644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				time.Sleep(time.Hour)
+				r.Once(context.Background())
+				if out := logs.String(); !strings.Contains(out, "level=ERROR") || !strings.Contains(out, `err="parser bug"`) || !strings.Contains(out, "refresh_test.go") {
+					t.Errorf("the panic isn't logged with its stack; log:\n%s", out)
+				}
+				if got := len(r.Store.On("2026-10-26")["a"].Lunch.Dishes); got != dishes {
+					t.Errorf("%d dishes after the panic, want the %d from before", got, dishes)
+				}
+				if r.Busy() {
+					t.Error("still busy after the panic")
+				}
+
+				r.read(site.RoundTrip)
+				r.Photos = nil
+				time.Sleep(time.Hour)
+				r.Once(context.Background())
+				if at := r.Store.Updated()["food2050"]; !at.Equal(time.Now()) {
+					t.Errorf("FOOD2050 last updated at %s, want by the refresh after the panic", at)
+				}
+			})
+		})
+	}
+}
+
+// Stopping the server during a refresh is no failure of the sources.
+func TestStoppedRefresh(t *testing.T) {
+	for _, at := range []string{"weeklyrotas", "a", "b"} {
+		t.Run(at, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var logs bytes.Buffer
+				r := newTestRefresher(t, nil)
+				r.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+				time.Sleep(time.Until(time.Date(2026, 10, 26, 10, 15, 0, 0, r.Zone)))
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				r.read(func(req *http.Request) (*http.Response, error) {
+					if req.URL.Path == "/"+at {
+						cancel()
+					}
+					if err := req.Context().Err(); err != nil {
+						return nil, err
+					}
+					if req.URL.Path == "/weeklyrotas" {
+						body, err := os.ReadFile("../eth/testdata/rotas-" + req.URL.Query().Get("lang") + ".json")
+						return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(bytes.ReplaceAll(body, []byte("2026-10-1"), []byte("2026-10-2")))), Request: req}, err
+					}
+					return files{"/a": "week-empty-2026-12.html"}.RoundTrip(req)
+				})
+				r.Once(ctx)
+				if strings.Contains(logs.String(), "refresh failed") {
+					t.Errorf("stopping counts as a failure; log:\n%s", logs.String())
+				}
+			})
+		})
+	}
+}
+
+// Each allergen name that isn't known is noted for the admin page and logged once, whoever uses it and
+// however many dishes have it; the dishes keep it. Without the notes, it is logged at every refresh.
+func TestUnknownAllergens(t *testing.T) {
+	r := newTestRefresher(t, nil)
+	var logs bytes.Buffer
+	r.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	today := time.Now().In(r.Zone)
+	r.read(func(req *http.Request) (*http.Response, error) {
+		var body string
+		if req.URL.Path == "/weeklyrotas" {
+			const line = `{"name":"HOME","meal":{"line-id":%d,"name":"Soup","allergen-array":[{"desc":"Ei"},{"desc":"Zimt"}]}}`
+			body = fmt.Sprintf(`{"weekly-rota-array":[{"facility-id":9,"valid-from":"2000-01-01","valid-to":"2999-01-01","day-of-week-array":[{"day-of-week-code":%d,"opening-hour-array":[{"meal-time-array":[{"name":"Lunch","line-array":[`+line+","+line+`]}]}]}]}]}`,
+				(int(today.Weekday())+6)%7+1, 1, 2)
+		} else {
+			const item = `{"id":"%d","served":{"name":"Curry","allergens":[{"externalId":"milk"},{"externalId":"histamine"},{"externalId":"zimt"}]}}`
+			rows, _ := json.Marshal([]any{1, fmt.Sprintf(`1:{"__typename":"OutletMenuChannelCalendarRangeDay","from":{"dateLocal":"%sT00:00:00"},"menuItems":[`+item+","+item+"]}\n", today.Format(time.DateOnly), 1, 2)})
+			body = "<script>self.__next_f.push(" + string(rows) + ")</script>"
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})
+	names, err := menu.OpenAllergenNames(filepath.Join(t.TempDir(), "allergens.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Allergens = names
+	r.Once(context.Background())
+	r.Once(context.Background())
+	if n := strings.Count(logs.String(), "unknown allergen"); n != 1 || len(names.List()) != 1 {
+		t.Errorf("%d warnings and %d names, want one of each; log:\n%s", n, len(names.List()), logs.String())
+	}
+	if got := names.List()[0]; got.Name != "Zimt" || got.Source != "ETH" || got.Canteen != "only-eth" || got.Dish != "Soup" || !got.Open {
+		t.Errorf("noted: %+v", got)
+	}
+	if got := r.Store.On(today.Format(time.DateOnly))["a"].Lunch.Dishes[0].UnknownAllergens; fmt.Sprint(got) != "[zimt]" {
+		t.Errorf("the dish's other names: %v", got)
+	}
+	r.Allergens = nil
+	logs.Reset()
+	for refresh := 1; refresh <= 2; refresh++ {
+		r.Once(context.Background())
+		for _, want := range []string{"source=ETH name=Zimt canteen=only-eth dish=Soup", "source=FOOD2050 name=zimt canteen=a dish=Curry"} {
+			if n := strings.Count(logs.String(), want); n != refresh {
+				t.Errorf("%d warnings %q after %d refreshes; log:\n%s", n, want, refresh, logs.String())
+			}
+		}
+		if n := strings.Count(logs.String(), "unknown allergen"); n != 2*refresh {
+			t.Errorf("%d warnings about allergens after %d refreshes, want %d", n, refresh, 2*refresh)
+		}
+	}
+	if got := r.Store.On(today.Format(time.DateOnly))["only-eth"].Lunch.Dishes[0].Allergens; fmt.Sprint(got) != "[eggs]" {
+		t.Errorf("allergens shown: %v, want the known one", got)
+	}
 }

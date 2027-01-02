@@ -50,7 +50,10 @@ function checkSaved() {
   const date = body.dataset.date;
   let answered = false;
   const ask = () => (answered ? Promise.resolve() : askWorker({ refresh: body.dataset.date })).then((answer) => {
-    if (!answer?.online || answered) return;
+    if (answered) return;
+    // Stopped while it answered (see askWorker), sw.js starts again when asked again.
+    if (!answer && hasWorker() && !offlineNow()) return ask();
+    if (!answer?.online) return;
     answered = true;
     recheck = null;
     if (answer.version) savedVersion = answer.version;
@@ -371,13 +374,20 @@ async function restorePlace(place) {
   if (anchor?.offsetParent) window.scrollTo(0, window.scrollY + anchor.getBoundingClientRect().top - at);
 }
 
-// askWorker sends sw.js a message and waits for its answer; undefined if it has none.
+// askWorker sends sw.js a message and waits for its answer; undefined if it has none. Browsers may
+// stop sw.js while it works on one, which then never comes: after ANSWER_WAIT, longer than sw.js
+// waits for the server (SAVE_WAIT there), it isn't waited for any more.
+const ANSWER_WAIT = 25 * 1000;
 function askWorker(message) {
   const worker = navigator.serviceWorker?.controller;
   if (!worker) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
-    channel.port1.onmessage = (e) => resolve(e.data);
+    const giveUp = setTimeout(() => resolve(undefined), ANSWER_WAIT);
+    channel.port1.onmessage = (e) => {
+      clearTimeout(giveUp);
+      resolve(e.data);
+    };
     worker.postMessage(message, [channel.port2]);
   });
 }

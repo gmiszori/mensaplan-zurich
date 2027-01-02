@@ -51,4 +51,25 @@ inEachBrowser((t) => {
       await s.close();
     }
   });
+
+  // Until the operator has decided what it is (see the admin page's tests), the name doesn't show.
+  test('a dish with an allergen the site does not know says so after the others', async () => {
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+    await t.site.allergen(day, 'Hühnerei');
+    await t.site.known(day); // the test above left the dish without any
+    const s = await openSite(t, undefined, '10:00');
+    try {
+      const { page } = s;
+      // The first dish has it, the second doesn't.
+      for (const [n, want] of [[0, 'Gluten, more allergens'], [1, 'Gluten']]) {
+        const dish = page.locator('.canteen:not([hidden]) .dishes:not([hidden]) > .dish').nth(n);
+        await dish.locator('summary').click();
+        assert.equal(await dish.locator('.dish-detail dd').first().innerText(), want);
+      }
+      assert.doesNotMatch(await page.content(), /hühnerei/i);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
 });

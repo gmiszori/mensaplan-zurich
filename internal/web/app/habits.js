@@ -33,8 +33,9 @@ const HABIT_OTHER = 0.3;
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
 const weekdayOf = (date) => WEEKDAYS[new Date(`${date}T12:00:00Z`).getUTCDay()];
 
-// readHabits reads the points as they are worth on the day today.
-function readHabits(today = zurichDate()) {
+// readHabits reads the points as they are worth today.
+function readHabits() {
+  const today = zurichDate();
   const habits = { v: 1, at: today, canteens: {}, today: {} };
   const worth = (at) => {
     const days = (Date.parse(today) - Date.parse(at)) / 86400000;

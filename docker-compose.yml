@@ -23,6 +23,10 @@ services:
       CF_ACCESS_TEAM: ${CF_ACCESS_TEAM:-} # the admin page, see .env.example
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       STATS: ${STATS:-off} # anonymous usage reports, see .env.example
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-} # nightly backups, see .env.example
+      BACKUP_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:-}
+      BACKUP_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       GOMEMLIMIT: 1800MiB # free memory sooner when large photos near mem_limit
     volumes:
       - data:/data
@@ -32,9 +36,11 @@ services:
     restart: unless-stopped
     mem_limit: 2g # resizing photos (three of the largest at a time) needs the most; normal use is far below
     pids_limit: 100
-    ulimits: &ulimits
+    ulimits:
       core: 0 # a crash leaves no copy of its memory on disk
-      nofile: { soft: 2048, hard: 2048 }
+      # Every open connection, photo and saved file takes one: at 2048, photos failed to load
+      # with 2,000 visitors at the same moment.
+      nofile: { soft: 16384, hard: 16384 }
     logging: &logging
       driver: json-file
       options: { max-size: 10m, max-file: "3" } # keep logs from filling the disk
@@ -62,6 +68,7 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-localhost}
       ORIGIN_PULL: ${ORIGIN_PULL:-off} # see Caddyfile
+      GOMEMLIMIT: 900MiB # free memory sooner when many visitors near mem_limit
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./origin-pull-ca.pem:/etc/caddy/origin-pull-ca.pem:ro
@@ -71,9 +78,13 @@ services:
       mensaplan:
         condition: service_healthy
     restart: unless-stopped
-    mem_limit: 256m
+    mem_limit: 1g # a few hundred visitors at the same moment need the most; normal use is far below
     pids_limit: 100
-    ulimits: *ulimits
+    ulimits:
+      core: 0
+      # Every open connection takes one, and idle ones cost whoever opens them nothing: at 2048,
+      # so many locked everyone else out.
+      nofile: { soft: 16384, hard: 16384 }
     logging: *logging
 
 volumes:

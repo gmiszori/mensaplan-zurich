@@ -87,7 +87,6 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .status.closed, .status.warn, .status.warning, .status.critical { color: var(--text); }
 .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .dot.good { background: var(--green-mark); }
-.dot.warning { background: var(--orange-mark); }
 .dot.critical { background: var(--red-mark); }
 
 /* What needs a look, at the top of the overview. */
@@ -105,8 +104,9 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 
 /* Headline numbers, each with a small chart of what led up to it. */
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
-.tile { min-width: 0; padding: 11px 13px; border-radius: var(--radius-md); background: var(--pill-bg); }
+.tile { display: block; min-width: 0; color: inherit; text-decoration: none; padding: 11px 13px; border-radius: var(--radius-md); background: var(--pill-bg); }
 .tile:last-child:nth-child(odd) { grid-column: 1 / -1; }
+@media (hover: hover) { .tile:hover { background: var(--track); } }
 .tile .label { overflow: hidden; text-overflow: ellipsis; }
 .tile-value { margin: 2px 0 8px; font-size: 1.4rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tile-note { margin-top: 6px; font-size: 0.74rem; line-height: 1.35; color: var(--text-sub); }
@@ -144,7 +144,7 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
   .charts:not(.one) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .load .charts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
-.chart { margin: 0; min-width: 0; }
+.chart { margin: 0; min-width: 0; scroll-margin-top: calc(var(--pinned) + 16px); }
 .charts .chart { display: flex; flex-direction: column; justify-content: flex-end; } /* side by side, the plots line up */
 .chart figcaption { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; font-size: 0.85rem; margin-bottom: 2px; }
 .chart-title { font-weight: 700; letter-spacing: -0.01em; }
@@ -162,9 +162,9 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .plot text { fill: var(--text-sub); font-family: var(--font-sans); font-size: 11px; font-variant-numeric: tabular-nums; }
 .plot .grid { stroke: var(--line); stroke-width: 1; }
 .plot .axis { stroke: var(--border); stroke-width: 1; }
-.plot .bar, .swatch .bar { fill: var(--text); }
+.plot .bar { fill: var(--text); }
 .plot .bar.critical { fill: var(--red-mark); }
-.plot .bar.old, .swatch .bar.old { fill: var(--old); }
+.plot .bar.old { fill: var(--old); }
 .plot .line { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .plot .point { fill: var(--text); }
 /* The day's quarters, behind the data and grey, so they don't read as data: midnight a thin
@@ -179,7 +179,8 @@ kbd { padding: 0 4px; border: 1px solid var(--border); border-radius: var(--radi
 .plot .hovering .bar.on { opacity: 1; }
 /* The bars that don't zoom (BarChart), with the readout on a line of its own above them. */
 figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-align: right; font-size: 0.8rem; white-space: normal; }
-#days30 .plot, #this-week .plot, #weekdays .plot, #requests24 .plot { cursor: default; }
+#weekdays .plot { cursor: default; }
+#days30 .plot, #this-week .plot, #requests24 .plot { cursor: pointer; } /* leads to the bigger chart */
 #days30 .plot svg, #this-week .plot svg, #weekdays .plot svg, #requests24 .plot svg { pointer-events: none; } /* redrawn under the pointer: Safari then misses that it leaves */
 .plot .value { fill: var(--text); font-size: 12px; font-weight: 600; }
 .plot .average { fill: var(--average); }
@@ -241,7 +242,6 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   position: fixed; z-index: 60; width: max-content; max-width: min(340px, calc(100vw - 16px)); padding: 8px 12px; pointer-events: none;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font-size: 0.78rem; line-height: 1.4;
 }
-.cell-tip[hidden] { display: none; }
 .cell-tip ul { list-style: none; margin-top: 2px; }
 .cell-tip li { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cell-tip .status { display: inline; font-size: inherit; }
@@ -295,8 +295,48 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   .target .btn { grid-area: auto; }
 }
 
+/* The backups (backups.js). */
+.backups { display: grid; gap: 12px; font-size: 0.85rem; }
+.backups-status { font-weight: 600; }
+.backups-status:empty { display: none; }
+.backups .status { white-space: normal; overflow-wrap: anywhere; }
+.backup-list { list-style: none; }
+.backup-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.backup-when { font-weight: 600; }
+.backup-do { display: flex; gap: 8px; margin-left: auto; }
+.backups-older summary { padding: 7px 0; cursor: pointer; }
+.backups-help { font-size: 0.8rem; max-width: 75ch; }
+
+/* The question before a restore or a restart. Only the slider's knob takes clicks, not its track:
+   there, one would move the knob to where it is. What the knob has passed is red. */
+#slide-question { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); font-size: 0.9rem; }
+.slide { --slid: 0; --knob: 56px; position: relative; height: var(--knob); margin: 18px 0; border-radius: 28px; background: var(--line); overflow: hidden; }
+.slide::before { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--knob) + var(--slid) * (100% - var(--knob))); border-radius: 28px; background: #d6293e; opacity: calc(20 * var(--slid)); }
+.slide span { position: absolute; inset: 0 0 0 var(--knob); display: grid; place-items: center; font-weight: 600; opacity: calc(1 - 3 * var(--slid)); }
+.slide input { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; pointer-events: none; touch-action: none; border-radius: 28px; }
+.slide input::-webkit-slider-runnable-track { height: var(--knob); background: none; }
+.slide input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: var(--knob); height: var(--knob); border: 4px solid transparent; border-radius: 50%; background: #fff padding-box; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); pointer-events: auto; cursor: grab; }
+.slide input::-moz-range-thumb { box-sizing: border-box; width: var(--knob); height: var(--knob); border: 4px solid transparent; border-radius: 50%; background: #fff padding-box; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); pointer-events: auto; cursor: grab; }
+.slide input:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.restart-status { margin-bottom: 8px; font-size: 0.85rem; font-weight: 600; }
+.restart-status:empty { display: none; }
+.restart-text { margin-bottom: 12px; font-size: 0.85rem; max-width: 75ch; }
+
+/* The allergen names to decide on (allergens.js). Only a new allergen needs its two names. */
+.allergens-status { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+.allergens-status:empty { display: none; }
+.allergen-names { list-style: none; }
+.allergen-names form { display: grid; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.allergen-name { min-width: 0; font-size: 0.8rem; overflow-wrap: anywhere; }
+.allergen-name .status { font-size: 0.9rem; font-weight: 600; white-space: normal; }
+.allergen-as, .allergen-text { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.allergen-as .search { width: auto; max-width: 100%; padding: 7px 14px; font-size: 0.85rem; }
+.allergen-text label { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-sub); }
+.allergen-text .search { width: 140px; }
+.allergen-as:not(:has(.is-new:checked)) .allergen-text { display: none; }
+@media (min-width: 1000px) { .allergen-names form { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } }
+
 /* ---------- The saved menus (saved.js) ---------- */
-.saved-controls [hidden] { display: none; }
 .saved-controls .search { width: auto; padding: 8px 14px; font-size: 0.85rem; }
 .saved-day { display: flex; align-items: center; gap: 8px; }
 .saved-controls .saved-find { flex: 1 1 240px; }
@@ -358,13 +398,11 @@ thead th {
   font-family: var(--font-mono); font-size: 0.68rem; font-weight: 400; letter-spacing: 0.08em;
   text-transform: uppercase; color: var(--text-sub); padding-bottom: 4px;
 }
-tbody td, tbody th { border-top: 1px solid var(--line); }
+tbody td { border-top: 1px solid var(--line); }
 .num { text-align: right; }
 /* A cell with text of any length gets the width the others leave, and never asks for more
-   (max-width: 0), so a long error can't make the table wider than the page. It wraps, or with
-   .cut ends in "...". */
+   (max-width: 0), so a long error can't make the table wider than the page. It wraps. */
 td.wrap { width: 100%; max-width: 0; min-width: 240px; white-space: normal; overflow-wrap: anywhere; }
-td.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 tr.acked { opacity: 0.6; } /* a warning or error that was acknowledged */
 /* On narrow screens a warning has the whole width, under its time and level. */
 @media (max-width: 699px) {
@@ -378,6 +416,7 @@ tr.acked { opacity: 0.6; } /* a warning or error that was acknowledged */
 .log-group summary { cursor: pointer; }
 .log-group ul { list-style: none; max-height: 320px; overflow-y: auto; margin-top: 8px; padding-left: 12px; border-left: 2px solid var(--line); }
 .log-group li { margin-bottom: 6px; }
+.more-logs { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 0.8rem; }
 /* A long error on one line, ending in "..." until it is clicked. */
 .long summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; list-style: none; cursor: pointer; }
 .long summary::-webkit-details-marker { display: none; }

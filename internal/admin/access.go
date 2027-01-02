@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +56,8 @@ const (
 	// keysMaxAge is how long fetched keys are used before they are fetched again: Cloudflare
 	// rotates them every few weeks.
 	keysMaxAge = 24 * time.Hour
+	// keysTimeout is how long fetching the keys may take: everyone with a token waits for it.
+	keysTimeout = 5 * time.Second
 )
 
 var errNoToken = errors.New("no Cloudflare Access token")
@@ -103,7 +107,9 @@ func (a *Access) Check(r *http.Request) (email string, err error) {
 		return "", fmt.Errorf("token header: %w", err)
 	}
 	if header.Alg != "RS256" {
-		return "", fmt.Errorf("token signed with %q, want RS256", header.Alg)
+		// Errors are logged, and this is a text anyone can send: cut to 40 characters, here and for
+		// the key ID.
+		return "", fmt.Errorf("token signed with %.40q, want RS256", header.Alg)
 	}
 	key, err := a.key(header.Kid)
 	if err != nil {
@@ -123,7 +129,7 @@ func (a *Access) Check(r *http.Request) (email string, err error) {
 	}
 	now := a.now()
 	switch {
-	case !contains(c.AUD, a.AUD):
+	case !slices.Contains(c.AUD, a.AUD):
 		return "", errors.New("token is for another application")
 	case c.Iss != a.TeamDomain:
 		return "", fmt.Errorf("token issued by %q, want %q", c.Iss, a.TeamDomain)
@@ -133,15 +139,6 @@ func (a *Access) Check(r *http.Request) (email string, err error) {
 		return "", errors.New("token not valid yet")
 	}
 	return c.Email, nil
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func decodePart(part string, v any) error {
@@ -173,14 +170,20 @@ func (a *Access) key(kid string) (*rsa.PublicKey, error) {
 		key, ok = keys[kid]
 	}
 	if !ok {
-		return nil, fmt.Errorf("token signed with unknown key %q", kid)
+		return nil, fmt.Errorf("token signed with unknown key %.40q", kid)
 	}
 	return key, nil
 }
 
 // fetchKeys gets the team's RSA keys (a JSON Web Key Set). a.mu must be held.
 func (a *Access) fetchKeys() (map[string]*rsa.PublicKey, error) {
-	resp, err := a.HTTP.Get(a.TeamDomain + "/cdn-cgi/access/certs")
+	ctx, cancel := context.WithTimeout(context.Background(), keysTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.TeamDomain+"/cdn-cgi/access/certs", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := a.HTTP.Do(req)
 	if err != nil {
 		return nil, err
 	}

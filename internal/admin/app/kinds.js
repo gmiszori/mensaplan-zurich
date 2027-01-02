@@ -1,6 +1,6 @@
-// ---- the two kinds of timeline ----
+// ---- the kinds of timeline ----
 
-// A timeline's data has one value per slot: a minute or a day. These say how long a slot is,
+// A timeline's data has one value per slot: a minute, 10 minutes or a day. These say how long a slot is,
 // how they may be grouped into a chart's bars, and how to name them.
 const KINDS = {
   minutes: {
@@ -28,7 +28,7 @@ const KINDS = {
     quarter: 360, // slots in 6 hours, for the lines at 00:00, 06:00, 12:00 and 18:00
     hourAt(d, i) { return Number(local(this.unix(d, i)).hour); },
   },
-  // Days, from data.start (YYYY-MM-DD): the reports of one row of the usage table.
+  // Days, from data.start (YYYY-MM-DD).
   days: {
     minSpan: 7,
     groups: [1, 7],

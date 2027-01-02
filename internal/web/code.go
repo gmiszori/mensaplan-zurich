@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io/fs"
-	"mensaplan/internal/script"
 	"net/http"
 	"path"
 	"regexp"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mensaplan/internal/script"
 )
 
 // appParts are the parts of app.js, the files in app/, in the order they are joined (see
@@ -70,6 +71,15 @@ var code = sync.OnceValue(func() map[string][]byte {
 		}
 	}
 	out["app.js"] = appCode().js
+	return out
+})
+
+// codeGzip is code compressed, once for all visitors (see gzip.go).
+var codeGzip = sync.OnceValue(func() map[string][]byte {
+	out := map[string][]byte{}
+	for name, data := range code() {
+		out[name] = gzipped(data)
+	}
 	return out
 })
 
@@ -174,7 +184,9 @@ func serveStatic(static fs.FS) http.Handler {
 			serveCode(w, r, name)
 			return
 		}
-		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") { // no lists of files
+		// No lists of files; and a path that isn't valid, such as %ff, would count as an error of
+		// the server.
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") || !fs.ValidPath(strings.TrimPrefix(r.URL.Path, "/")) {
 			http.NotFound(w, r)
 			return
 		}
@@ -183,5 +195,15 @@ func serveStatic(static fs.FS) http.Handler {
 }
 
 func serveCode(w http.ResponseWriter, r *http.Request, name string) {
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(code()[name]))
+	data := code()[name]
+	w.Header().Add("Vary", "Accept-Encoding")
+	if acceptsGzip(r) {
+		data = codeGzip()[name]
+		w.Header().Set("Content-Encoding", "gzip")
+		// Another copy than the one that isn't compressed, so its ETag (see tagged) differs.
+		if tag, ok := strings.CutSuffix(w.Header().Get("ETag"), `"`); ok {
+			w.Header().Set("ETag", tag+`.gz"`)
+		}
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }

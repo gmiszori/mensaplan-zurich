@@ -20,9 +20,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +43,8 @@ const Origin = "https://app.food2050.ch"
 
 // Client fetches pages. Use New.
 type Client struct {
+	Log *slog.Logger // optional: told of dishes that can't be read
+
 	http   *http.Client
 	origin *url.URL
 }
@@ -88,8 +93,8 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 	if err != nil {
 		return nil, err
 	}
-	monday := day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7)).Format(time.DateOnly)
-	sunday := day.AddDate(0, 0, 6-((int(day.Weekday())+6)%7)).Format(time.DateOnly)
+	monday := menu.WeekStart(day).Format(time.DateOnly)
+	sunday := menu.WeekStart(day).AddDate(0, 0, 6).Format(time.DateOnly)
 
 	days, err := data.find("OutletMenuChannelCalendarRangeDay", "OutletMenuCategoryCalendarRangeDay")
 	if err != nil {
@@ -103,10 +108,18 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 			continue
 		}
 		date := d.From.DateLocal[:10]
-		if date < monday || date > sunday {
+		if date < monday || date > sunday || !menu.IsDate(date) {
 			continue
 		}
-		for _, it := range d.MenuItems {
+		for _, raw := range d.MenuItems {
+			// Each by itself: one that can't be read doesn't take the day's others with it.
+			var it menuItem
+			if err := json.Unmarshal(raw, &it); err != nil {
+				if c.Log != nil {
+					c.Log.Warn("FOOD2050 dish can't be read, leaving it out", "url", u, "date", date, "err", err)
+				}
+				continue
+			}
 			if it.recipe() == nil || seen[it.ID] {
 				continue
 			}
@@ -191,7 +204,7 @@ type weekDay struct {
 	From struct {
 		DateLocal string `json:"dateLocal"` // "2026-10-26T00:00:00+01:00"
 	} `json:"from"`
-	MenuItems []menuItem `json:"menuItems"`
+	MenuItems []json.RawMessage `json:"menuItems"` // each a menuItem
 }
 
 type menuItem struct {
@@ -283,6 +296,12 @@ func (n *number) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
+	// "NaN" and "Inf" parse, and 1e400 is infinite too. JSON has no such numbers, so with one in
+	// the store no menu could be saved. A negative amount is left out (see nutrition).
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		*n = -1
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -342,6 +361,8 @@ func (d *dish) toDish() (menu.Dish, bool) {
 		Name:        menu.Same(name),
 		Description: menu.Same(menu.CleanText(d.Description)),
 		Allergens:   menu.AllergenSet(names),
+
+		UnknownAllergens: menu.UnknownAllergens(names),
 	}
 	switch {
 	case d.IsVegan:
@@ -355,10 +376,8 @@ func (d *dish) toDish() (menu.Dish, bool) {
 	default:
 		// Not vegetarian means meat or fish; the fish allergen tells them apart.
 		out.Diet = "meat"
-		for _, a := range out.Allergens {
-			if a == "fish" {
-				out.Diet = "fish"
-			}
+		if slices.Contains(out.Allergens, "fish") {
+			out.Diet = "fish"
 		}
 	}
 	return out, true
@@ -409,5 +428,8 @@ func (c *Client) fetch(ctx context.Context, pageURL string) (*nextData, error) {
 func parseAmount(s string) (float64, error) {
 	var f float64
 	_, err := fmt.Sscan(strings.ReplaceAll(s, ",", "."), &f)
+	if math.IsNaN(f) || math.IsInf(f, 0) { // they parse, but can't be saved as JSON
+		return 0, fmt.Errorf("%q is not an amount", s)
+	}
 	return f, err
 }

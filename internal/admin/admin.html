@@ -29,8 +29,8 @@
       <a href="#overview">Overview{{if .Problems}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
       <a href="#visitors">Visitors</a>
       <a href="#features">Features</a>
-      <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
-      <a href="#data">Data</a>
+      <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures .OpenAllergens}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
+      <a href="#data">Data{{if .Backups.Problem}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
       <a href="#server">Server</a>
     </nav>
     <div class="header-actions">
@@ -63,6 +63,12 @@
         {{- with .Photos.Failures}}
         <p class="notice-line"><strong>{{len .}} failing {{if eq (len .) 1}}photo{{else}}photos{{end}}</strong> on the menus: <a href="#h-photos">look</a></p>
         {{- end}}
+        {{- with .OpenAllergens}}
+        <p class="notice-line"><strong>{{.}} unknown allergen {{if eq . 1}}name{{else}}names{{end}}</strong> on the menus: <a href="#h-allergens">decide</a></p>
+        {{- end}}
+        {{- with .Backups.Problem}}
+        <p class="notice-line"><strong>Backups</strong>: {{.}}: <a href="#h-backups">look</a></p>
+        {{- end}}
         {{- if .Unseen.Text}}
         <p class="notice-line"><strong>Not acknowledged</strong> {{.Unseen.Text}}</p>
         {{- end}}
@@ -79,22 +85,22 @@
     </div>
     <div class="tiles">
       {{- range .Tiles}}
-      <div class="tile">
+      <a class="tile" href="#{{.Target}}"{{if .Range}} data-range="{{.Range}}"{{end}}>
         <div class="label">{{if .Status}}<span class="dot {{.Status}}" aria-hidden="true"></span>{{end}}{{.Label}}</div>
         <div class="tile-value">{{.Value}}{{with .Change}}{{if .Text}} <span class="change {{.Class}}">{{.Text}}</span>{{end}}{{end}}</div>
         <div class="spark" data-spark="{{.Spark}}" aria-hidden="true"></div>
         <div class="tile-note">{{.Note}}</div>
-      </div>
+      </a>
       {{- end}}
     </div>
   </div>
   <div class="pair wide-first">
     <section class="panel" aria-labelledby="h-days30">
-      <h2 id="h-days30">Browsers per day <small>last 30 days</small></h2>
+      <h2 id="h-days30">Browsers per day <small>last 30 days</small><a class="more" href="#h-traffic" data-range="4320">More</a></h2>
       <figure class="chart" id="days30"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers per day chart"></div></figure>
     </section>
     <section class="panel" aria-labelledby="h-this-week">
-      <h2 id="h-this-week">This week <small>and the average of 4 weeks</small></h2>
+      <h2 id="h-this-week">This week <small>the 3 before in grey, line: average</small><a class="more" href="#h-weekdays">More</a></h2>
       <figure class="chart" id="this-week"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers this week chart"></div></figure>
     </section>
   </div>
@@ -104,7 +110,7 @@
       <div id="latest-refreshes" class="run-days"></div>
     </section>
     <section class="panel" aria-labelledby="h-requests24">
-      <h2 id="h-requests24">Requests <small>last 24 hours</small><a class="more" href="#h-load">More</a></h2>
+      <h2 id="h-requests24">Requests <small>last 24 hours</small><a class="more" href="#h-load" data-range="1440">More</a></h2>
       <figure class="chart" id="requests24"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Requests in the last 24 hours chart"></div></figure>
     </section>
   </div>
@@ -142,9 +148,9 @@
   </section>
   <div class="pair">
     <section class="panel" aria-labelledby="h-weekdays">
-      <h2 id="h-weekdays">Weekdays <small>this week, and the average of the last 4 weeks</small></h2>
+      <h2 id="h-weekdays">Weekdays <small>this week, the 3 before in grey, and the average of the last 4 weeks</small></h2>
       <figure class="chart" id="weekdays"><figcaption class="readout"></figcaption><div class="plot" tabindex="0" aria-label="Browsers by weekday chart"></div><ul class="legend" aria-live="polite"></ul></figure>
-      <p class="tl-help">Point at a weekday for the days behind its average. Only full days count: not the day the statistics began.</p>
+      <p class="tl-help">Point at a weekday for the days behind its average. One that isn't over yet this week has a gap there; its average reaches a week further back. Only full days count: not the day the statistics began.</p>
     </section>
     <section class="panel" aria-labelledby="h-first">
       <h2 id="h-first">First visit of the day <small>when browsers sent their daily report, the last 7 days together</small></h2>
@@ -310,6 +316,41 @@
       </div>
     </section>
   </div>
+  <section class="panel" aria-labelledby="h-allergens">
+    <h2 id="h-allergens">Allergen names <small>that a canteen uses and the site doesn't know; until you decide, its dishes only say "more allergens"</small></h2>
+    <p class="allergens-status" role="status"></p>
+    <div id="live-allergens">
+    {{- if .Allergens}}
+      <ul class="allergen-names">
+        {{- range .Allergens}}
+        <li data-id="{{.Key}}">
+          <form method="post" action="/admin/allergen" data-name="{{.Name}}">
+            <input type="hidden" name="name" value="{{.Key}}">
+            <div class="allergen-name"><span class="status {{if .Open}}closed{{else}}open{{end}}">{{.Name}}</span> <span class="muted">{{.Where}} <span class="when">({{.Since}})</span></span></div>
+            <div class="allergen-as">
+              <select class="search" name="as" data-field="as" aria-label="What {{.Name}} is">
+                <option value="">Not decided yet</option>
+                <optgroup label="Another word for">
+                  {{- range .Same}}
+                  <option value="{{.Value}}"{{if .Chosen}} selected{{end}}>{{.Label}}</option>
+                  {{- end}}
+                </optgroup>
+                <option class="is-new" value="{{.New.Value}}"{{if .New.Chosen}} selected{{end}}>{{.New.Label}}</option>
+                <option value="{{.None.Value}}"{{if .None.Chosen}} selected{{end}}>{{.None.Label}}</option>
+              </select>
+              <span class="allergen-text">
+                <label>English <input class="search" name="en" data-field="en" value="{{.EN}}" maxlength="40" autocomplete="off"></label>
+                <label>German <input class="search" name="de" data-field="de" value="{{.DE}}" maxlength="40" autocomplete="off"></label>
+              </span>
+              <button class="btn" type="submit" aria-label="Save {{.Name}}">Save</button>
+            </div>
+          </form>
+        </li>
+        {{- end}}
+      </ul>
+    {{- else}}<p class="empty"><span class="status open">None so far</span></p>{{end}}
+    </div>
+  </section>
 </div>
 
 <div class="part" id="data" role="region" aria-labelledby="part-data">
@@ -348,6 +389,34 @@
       </ul>
     </div>
   </section>
+  <section class="panel" aria-labelledby="h-backups">
+    <h2 id="h-backups">Backups and recovery <small>encrypted copies outside this server, made every night and kept for a month</small></h2>
+    <div id="live-backups">
+    {{- with .Backups}}
+    {{- if .On}}
+      <div class="backups"{{if .Doing}} data-doing{{end}}>
+        <p class="backups-status" role="status">{{if .Doing}}{{.Doing}}{{else if .Last}}<span class="status {{.LastStatus}}">{{.Last}}</span>{{end}}</p>
+        {{- if .Problem}}
+        <p class="backups-problem"><span class="status closed">{{.Problem}}</span></p>
+        {{- end}}
+        {{- if .Locked}}
+        <p><span class="status open">Locked: the storage refuses to delete them, even to this server</span></p>
+        {{- end}}
+        <p><button class="btn" type="button" data-backup="make"{{if .Doing}} disabled{{end}}>Back up now</button></p>
+        {{- if .New}}
+        <ul class="backup-list">{{template "backups" .New}}</ul>
+        {{- with .Older}}
+        <details class="backups-older" data-id="backups-older"><summary>{{len .}} older</summary><ul class="backup-list">{{template "backups" .}}</ul></details>
+        {{- end}}
+        <p class="muted backups-help"><strong>Check</strong> downloads a backup and opens everything in it, and changes nothing. <strong>Restore</strong> does the same, then restarts the server with it: the statistics and allergen names are as they were then, and menus of past days and sync chains that are missing or damaged come back. Newer ones stay. What it replaces is kept in <code>data/before-restore</code>.</p>
+        {{- else if .Listed}}<p class="empty">None yet: the first is made a minute after the start</p>
+        {{- end}}
+      </div>
+    {{- else}}<p class="empty">Not set up: if this server is lost, so is everything above. <code>docs/deploying.md</code> says how to turn them on.</p>
+    {{- end}}
+    {{- end}}
+    </div>
+  </section>
 </div>
 
 <div class="part" id="server" role="region" aria-labelledby="part-server">
@@ -370,6 +439,9 @@
     </tbody>
   </table>
   </div>
+  {{- if .NextLogs}}
+  <div class="more-logs"><button class="btn" type="button" value="{{.NextLogs}}">Show more</button> <span class="muted">{{len .Logs}} of {{.LogLines}} lines</span></div>
+  {{- end}}
   {{else}}<p class="empty"><span class="status open">None since the last start</span></p>{{end}}
   </div>
   </section>
@@ -393,15 +465,15 @@
         <figcaption><span class="chart-title">Requests</span> <span class="chart-note">without health checks and this page</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Requests chart"></div>
       </figure>
-      <figure class="chart" data-chart="errors">
+      <figure class="chart" id="c-errors" data-chart="errors">
         <figcaption><span class="chart-title">Server errors</span> <span class="chart-note">5xx</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Server errors chart"></div>
       </figure>
-      <figure class="chart" data-chart="page">
+      <figure class="chart" id="c-page" data-chart="page">
         <figcaption><span class="chart-title">Page time</span> <span class="chart-note">95th percentile</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Page time chart"></div>
       </figure>
-      <figure class="chart" data-chart="memory">
+      <figure class="chart" id="c-memory" data-chart="memory">
         <figcaption><span class="chart-title">Memory</span> <span class="chart-note">highest</span><span class="readout"></span></figcaption>
         <div class="plot" tabindex="0" aria-label="Memory chart"></div>
       </figure>
@@ -460,8 +532,31 @@
   </div>
     </section>
   </div>
+  {{- if .CanRestart}}
+  <section class="panel" aria-labelledby="h-restart">
+    <h2 id="h-restart">Restart <small>the container of Mensaplan Zürich; Caddy in front of it keeps running</small></h2>
+    <p class="restart-status" role="status"></p>
+    <p class="restart-text">It saves everything, stops and starts again, which takes a few seconds: who opens the site meanwhile waits that long. It doesn't update to a new version.</p>
+    <button class="btn" type="button" id="restart">Restart</button>
+  </section>
+  {{- end}}
 </div>
 </main>
+<!-- Asks before something that takes effect at once and for everyone: sliding can't happen by accident,
+     as a click can (slide.js). -->
+<dialog class="sheet question" id="slide-question" aria-labelledby="slide-title" tabindex="-1" autofocus>
+  <div class="sheet-head"><h2 class="sheet-title" id="slide-title"></h2></div>
+  <p id="slide-text"></p>
+  <div class="slide"><span id="slide-label"></span><input type="range" min="0" max="100" value="0" aria-labelledby="slide-label"></div>
+  <div class="question-answers"><button class="chip" type="button" id="slide-cancel">Cancel</button></div>
+</dialog>
 <footer class="page-meta container">Version {{.Release}} · up {{.Uptime}} · as of {{.Now}}</footer>
 </body>
 </html>
+{{- define "backups"}}
+  {{- range .}}
+  <li data-id="{{.Name}}"><span class="backup-when">{{.When}}</span> <span class="muted">{{.Ago}} ago, {{.Size}}</span>
+    <span class="backup-do"><button class="btn" type="button" data-backup="check" data-name="{{.Name}}" data-when="{{.When}}" aria-label="Check the backup of {{.When}}">Check</button>
+    <button class="btn" type="button" data-backup="restore" data-name="{{.Name}}" data-when="{{.When}}" aria-label="Restore the backup of {{.When}}">Restore</button></span></li>
+  {{- end}}
+{{- end}}

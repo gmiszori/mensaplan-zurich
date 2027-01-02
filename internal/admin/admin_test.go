@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mensaplan/internal/catalog"
@@ -141,6 +142,51 @@ func TestAccess(t *testing.T) {
 	}
 	if n := keys.fetched.Load() - fetched; n != 1 {
 		t.Errorf("keys fetched %d more times, want 1", n)
+	}
+}
+
+// What a made-up token says goes into the log only in part, and Cloudflare not answering holds up
+// those with a token for keysTimeout at most.
+func TestAccessMadeUpToken(t *testing.T) {
+	check := func(a *Access, alg, kid string) error {
+		header, _ := json.Marshal(map[string]string{"alg": alg, "kid": kid})
+		r := httptest.NewRequest(http.MethodGet, "/admin", nil)
+		r.Header.Set("Cf-Access-Jwt-Assertion", base64.RawURLEncoding.EncodeToString(header)+".e30.AA")
+		_, err := a.Check(r)
+		return err
+	}
+	key, _ := rsa.GenerateKey(rand.Reader, 2048)
+	server := httptest.NewServer(&keyServer{keys: map[string]*rsa.PrivateKey{"k1": key}})
+	defer server.Close()
+	a := &Access{TeamDomain: server.URL, AUD: "app-aud", HTTP: server.Client(), now: time.Now}
+	long := strings.Repeat("x", 10_000)
+	for name, err := range map[string]error{"alg": check(a, long, "k1"), "kid": check(a, "RS256", long)} {
+		if err == nil || len(err.Error()) > 100 || !strings.Contains(err.Error(), long[:40]) {
+			t.Errorf("long %s: %.200v", name, err)
+		}
+	}
+
+	synctest.Test(t, func(t *testing.T) {
+		a := NewAccess("myteam", "aud", &http.Client{Transport: hanging{}})
+		start := time.Now()
+		if err := check(a, "RS256", "k1"); err == nil {
+			t.Error("accepted without keys")
+		}
+		if took := time.Since(start); took != keysTimeout {
+			t.Errorf("waited %s for the keys, want %s", took, keysTimeout)
+		}
+	})
+}
+
+// hanging never answers: it waits until the request is given up, or a minute.
+type hanging struct{}
+
+func (hanging) RoundTrip(r *http.Request) (*http.Response, error) {
+	select {
+	case <-r.Context().Done():
+		return nil, r.Context().Err()
+	case <-time.After(time.Minute):
+		return nil, errors.New("no answer")
 	}
 }
 
@@ -702,6 +748,32 @@ func TestLogRows(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("lines:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// The page has the newest 10 lines, and as many as "Show more" asks for.
+func TestCutLogs(t *testing.T) {
+	for _, tt := range []struct {
+		lines             int
+		asked             string
+		want, wantsNextAt int
+	}{
+		{lines: 0, want: 0},
+		{lines: 10, want: 10},
+		{lines: 11, want: 10, wantsNextAt: 20},
+		{lines: 25, asked: "20", want: 20, wantsNextAt: 30},
+		{lines: 25, asked: "30", want: 25},
+		{lines: 25, asked: "-1", want: 10, wantsNextAt: 20},
+		{lines: 25, asked: "many", want: 10, wantsNextAt: 20},
+	} {
+		v := view{Logs: make([]logRow, tt.lines)}
+		for i := range v.Logs {
+			v.Logs[i].ID = strconv.Itoa(i)
+		}
+		v.cutLogs(tt.asked)
+		if len(v.Logs) != tt.want || v.NextLogs != tt.wantsNextAt || v.LogLines != tt.lines || len(v.Logs) > 0 && v.Logs[0].ID != "0" {
+			t.Errorf("%d lines, asked for %q: %d of %d, next %d, want %d, next %d", tt.lines, tt.asked, len(v.Logs), v.LogLines, v.NextLogs, tt.want, tt.wantsNextAt)
+		}
 	}
 }
 

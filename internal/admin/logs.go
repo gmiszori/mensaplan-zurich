@@ -66,6 +66,23 @@ func (p *Page) logRows(entries []monitor.LogEntry, now time.Time, acked func(mon
 	return rows
 }
 
+// logStep is how many lines of warnings and errors the page has at first, and how many more each
+// "Show more" adds.
+const logStep = 10
+
+// cutLogs leaves only the newest lines of the warnings and errors: as many as asked for
+// (/admin?logs=20), or logStep.
+func (v *view) cutLogs(asked string) {
+	n, err := strconv.Atoi(asked)
+	if err != nil || n < logStep {
+		n = logStep
+	}
+	v.LogLines = len(v.Logs)
+	if n < len(v.Logs) {
+		v.Logs, v.NextLogs = v.Logs[:n], n+logStep
+	}
+}
+
 // summary says what several entries with the same message were about and why they came, e.g.
 // "19 canteens, 3 weeks: server misbehaving".
 func summary(g []monitor.LogEntry) string {

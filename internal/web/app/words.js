@@ -259,9 +259,11 @@ const PLACES = [
   'hwz | sihlhof',
 ];
 
-// Written for something else: a short form, and emoji.
+// Written for something else: a short form, and emoji. "wo" is short for "without" only before a word
+// that is no German one, as "wo" is a German word, too; "nut mit" is the Swiss German "nüt mit".
 const SHORT_FORMS = {
-  schnipo: 'schnitzel pommes', 'any(?:thing)? but': 'without', 'everything but': 'without',
+  schnipo: 'schnitzel pommes', 'w/o': 'without', 'any(?:thing)? but': 'without', 'everything but': 'without',
+  'wo(?= (?:nuts?|peanuts?|dairy|milk|eggs?|soy|shellfish)\\b)': 'without', 'nut mit': 'without',
   '🍕': 'pizza', '🍔': 'burger', '🍟': 'fries', '🍝': 'pasta', '🍜': 'ramen', '🍚': 'rice', '🍛': 'curry', '🥗': 'salad', '🍲': 'stew', '🌶': 'spicy',
   '🍣': 'sushi', '🍤': 'shrimp', '🐟': 'fish', '🍗': 'chicken', '🐔': 'chicken', '🐄': 'beef', '🐮': 'beef', '🐷': 'pork', '🥩': 'meat', '🧀': 'cheese', '🥚': 'egg',
   '🥔': 'potato', '🍅': 'tomato', '🍄': 'mushroom', '🥕': 'carrot', '🥦': 'broccoli', '🥑': 'avocado', '🥜': 'peanut', '🌱': 'vegan', '🌯': 'wrap', '🌮': 'taco', '🥪': 'sandwich', '🍰': 'dessert', '🍫': 'chocolate',

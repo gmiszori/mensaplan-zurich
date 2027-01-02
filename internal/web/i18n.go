@@ -83,7 +83,8 @@ var texts = map[string]map[string]string{
 		"showAnyway":       "Show it anyway",
 		"sharedPassed":     "This link was for %s. Showing %s.",
 		"noAllergenInfo":   "Allergens unknown",
-		"allergensNote":    "Some canteens don't say what is in a dish. Those dishes still show, marked \"Allergens unknown\". Traces aren't covered either. If in doubt, ask at the canteen.",
+		"moreAllergens":    "more allergens",
+		"allergensNote":    "Some canteens don't say what is in a dish. Those dishes still show, marked \"Allergens unknown\". \"More allergens\" on a dish means some that we can't name yet. Traces aren't covered either. If in doubt, ask at the canteen.",
 		"noneLunch":        "No canteen serves lunch on this day.",
 		"noneDinner":       "No canteen serves dinner on this day.",
 		"noLunch":          "No lunch",
@@ -98,7 +99,7 @@ var texts = map[string]map[string]string{
 		"syncPaste":        "Sync link",
 		"syncJoin":         "Join",
 		"syncWorking":      "Setting up…",
-		"syncJoinAsk":      "Join this sync chain? Its settings replace this device's; starred dishes and favourite canteens are combined.",
+		"syncJoinAsk":      "Join this sync chain? Its settings replace this device's; starred dishes and favourite canteens are combined. Whoever gave you its link can then see and change your settings.",
 		"syncJoinLeaves":   "This device leaves the sync chain it is in.",
 		"syncCancel":       "Cancel",
 		"syncOn":           "This device is in a sync chain.",
@@ -112,9 +113,9 @@ var texts = map[string]map[string]string{
 		"syncWarning":      "Anyone with this code or link can see and change your synced settings. Only use it on your own devices.",
 		"syncLeave":        "Disconnect this device",
 		"syncUnavailable":  "Sync chains need a secure connection (https) and a recent browser.",
-		"syncNote":         "Theme, sorting by location, expanded dishes and usage reports stay on each device. A sync chain no device opens for six months is deleted.",
+		"syncNote":         "Theme, sorting by location, expanded dishes and usage reports stay on each device. A sync chain no device opens for three months is deleted.",
 		"syncBadLink":      "That isn't a sync link.",
-		"syncGone":         "This sync chain no longer exists: no device opened it for six months. This device has left it.",
+		"syncGone":         "This sync chain no longer exists: no device opened it for three months. This device has left it.",
 		"syncNoChain":      "That sync link doesn't work any more.",
 		"syncFailed":       "Couldn't create a sync chain. Try again later.",
 		"starredToday":     "★ %d starred dishes on this day's menus.",
@@ -204,6 +205,7 @@ var texts = map[string]map[string]string{
 		"themeLight":       "Light",
 		"themeDark":        "Dark",
 		"updated":          "Menus last updated: %[1]s",
+		"unofficial":       "Not an official ETH or UZH site",
 		"never":            "not yet",
 		"setApp":           "Use as an app",
 		"setAppHelp":       "Add Mensaplan to your home screen. It opens full screen, like an app, and works offline.",
@@ -310,7 +312,8 @@ var texts = map[string]map[string]string{
 		"showAnyway":       "Trotzdem anzeigen",
 		"sharedPassed":     "Dieser Link war für %s. Angezeigt wird %s.",
 		"noAllergenInfo":   "Allergene unbekannt",
-		"allergensNote":    "Manche Mensen geben nicht an, was in einem Gericht ist. Diese Gerichte erscheinen trotzdem, mit dem Hinweis «Allergene unbekannt». Auch Spuren sind nicht berücksichtigt. Frag im Zweifel in der Mensa nach.",
+		"moreAllergens":    "weitere Allergene",
+		"allergensNote":    "Manche Mensen geben nicht an, was in einem Gericht ist. Diese Gerichte erscheinen trotzdem, mit dem Hinweis «Allergene unbekannt». «Weitere Allergene» bei einem Gericht sind solche, die wir noch nicht benennen können. Auch Spuren sind nicht berücksichtigt. Frag im Zweifel in der Mensa nach.",
 		"noneLunch":        "An diesem Tag gibt es in keiner Mensa Mittagessen.",
 		"noneDinner":       "An diesem Tag gibt es in keiner Mensa Abendessen.",
 		"noLunch":          "Kein Mittagessen",
@@ -325,7 +328,7 @@ var texts = map[string]map[string]string{
 		"syncPaste":        "Sync-Link",
 		"syncJoin":         "Beitreten",
 		"syncWorking":      "Wird eingerichtet …",
-		"syncJoinAsk":      "Dieser Sync-Kette beitreten? Ihre Einstellungen ersetzen die dieses Geräts; markierte Gerichte und Lieblingsmensen werden zusammengeführt.",
+		"syncJoinAsk":      "Dieser Sync-Kette beitreten? Ihre Einstellungen ersetzen die dieses Geräts; markierte Gerichte und Lieblingsmensen werden zusammengeführt. Wer dir den Link gegeben hat, kann deine Einstellungen danach sehen und ändern.",
 		"syncJoinLeaves":   "Dieses Gerät verlässt seine bisherige Sync-Kette.",
 		"syncCancel":       "Abbrechen",
 		"syncOn":           "Dieses Gerät ist in einer Sync-Kette.",
@@ -339,9 +342,9 @@ var texts = map[string]map[string]string{
 		"syncWarning":      "Wer diesen Code oder Link hat, kann deine synchronisierten Einstellungen sehen und ändern. Nutze ihn nur auf deinen eigenen Geräten.",
 		"syncLeave":        "Dieses Gerät trennen",
 		"syncUnavailable":  "Sync-Ketten brauchen eine sichere Verbindung (https) und einen aktuellen Browser.",
-		"syncNote":         "Design, Sortierung nach Standort, aufgeklappte Gerichte und Nutzungsstatistik bleiben auf jedem Gerät für sich. Eine Sync-Kette, die sechs Monate lang kein Gerät öffnet, wird gelöscht.",
+		"syncNote":         "Design, Sortierung nach Standort, aufgeklappte Gerichte und Nutzungsstatistik bleiben auf jedem Gerät für sich. Eine Sync-Kette, die drei Monate lang kein Gerät öffnet, wird gelöscht.",
 		"syncBadLink":      "Das ist kein Sync-Link.",
-		"syncGone":         "Diese Sync-Kette gibt es nicht mehr: Sechs Monate lang hat sie kein Gerät geöffnet. Dieses Gerät hat sie verlassen.",
+		"syncGone":         "Diese Sync-Kette gibt es nicht mehr: Drei Monate lang hat sie kein Gerät geöffnet. Dieses Gerät hat sie verlassen.",
 		"syncNoChain":      "Dieser Sync-Link funktioniert nicht mehr.",
 		"syncFailed":       "Die Sync-Kette konnte nicht erstellt werden. Versuch es später nochmal.",
 		"starredToday":     "★ %d markierte Gerichte auf den Menüs dieses Tages.",
@@ -431,6 +434,7 @@ var texts = map[string]map[string]string{
 		"themeLight":       "Hell",
 		"themeDark":        "Dunkel",
 		"updated":          "Menüs zuletzt aktualisiert: %[1]s",
+		"unofficial":       "Keine offizielle Seite von ETH oder UZH",
 		"never":            "noch nie",
 		"setApp":           "Als App nutzen",
 		"setAppHelp":       "Füge Mensaplan zu deinem Home-Bildschirm hinzu. Es öffnet sich im Vollbild wie eine App und funktioniert auch offline.",
@@ -629,7 +633,7 @@ var (
 	}
 )
 
-// shortDay formats a date for the day strip: "Mon 26" / "Mo 26".
+// shortDay formats a date for the day picker's button: "Mon 26" / "Mo 26".
 func shortDay(lang string, d time.Time) string {
 	return fmt.Sprintf("%s %d", weekdaysShort[lang][d.Weekday()], d.Day())
 }

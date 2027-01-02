@@ -5,15 +5,17 @@
 Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄──────────── ETH menu API
                                      (Go, one binary) ◄──────────── app.food2050.ch (UZH and other ZFV canteens)
                                             │         ◄──────────── sv-gastronomie.ch (weights of ETH's portions)
-                                            └─ data/menus.json, data/photos/, data/monitor.json, data/logs/, data/sync/, data/archive/
+                                            └─ data/menus.json, data/photos/, data/monitor.json, data/logs/, data/sync/, data/archive/, data/allergens.json
 ```
 
 1. **Fetching.** On every full hour and whenever a canteen opens for lunch or dinner, the program
-   asks both sources for the current week and the two following ones. On start it does so only
+   asks its sources for the current week and the two following ones. On start it does so only
    if the saved menus of some canteen are older than an hour. The footer's "last updated" is the
    time of the canteen that was last fetched the longest ago. ETH has a
    JSON API. FOOD2050 has no API, so the program reads the data its pages embed for the
-   browser. If a source is down, the menus it delivered earlier stay.
+   browser. If a source is down, the menus it delivered earlier stay. So do those that suddenly are
+   missing in its answer (a canteen's lunch or dinner on FOOD2050, or a canteen at ETH), for three
+   hours: after that, they count as cancelled.
 
    ETH has nutrition values per 100 g only. SV Group, which runs most of ETH's canteens, has the
    portions' weights on its website, so each refresh also reads those, with one request for all
@@ -35,7 +37,8 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    listed under "No lunch" or "No dinner" when they don't.
 3. **Showing.** The server renders the HTML from the stored menus, the same for every visitor,
    with every text in English and German. It uses a page again for up to a minute, as long as the
-   menus stay the same (`rendered.go`). In the browser, `boot.js` sets the
+   menus stay the same, and compresses it only once (`rendered.go`, `gzip.go`); only the link
+   preview differs when a link names a dish. In the browser, `boot.js` sets the
    language (the saved one, else the browser's) and theme before anything is drawn. `app.js` then
    applies the other settings (prices, filters, favourites, starred dishes) while placeholder
    cards show, filters instantly as you type or change settings, and animates opening dishes. The
@@ -68,12 +71,15 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    also drawn as ASCII art for the hidden Informatiker mode; on start, those that have no drawing
    yet. When a FOOD2050 canteen has deleted a photo (404), usually to replace it, its menus are
    fetched again right away to find the new one, once per deleted photo.
-5. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
+5. **Another day.** The day's page replaces the menus in place (`app/switching.js`). On a phone, the
+   canteens of the first two screens show first and those below right after, as laying out all of them
+   at once would freeze a slow phone for seconds.
+6. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
    photos in the browser, and opens them from there when the server doesn't answer in time. After
    an update of the site, the new version comes when the site is opened, or once the visitor
    returns to it after a while, never while they are using it. New menus, though, come into an open
    page, which asks for the days' hashes every minute.
-6. **The order of the canteens.** Favourites first, then, today, the open ones. After that,
+7. **The order of the canteens.** Favourites first, then, today, the open ones. After that,
    `app/habits.js` puts those first whose dishes the visitor usually opens on that weekday. What it
    learns stays in the browser. Sorted by distance, the nearest come first instead, and among
    favourites those with more starred dishes come before the usual ones.
@@ -83,7 +89,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    more. Points of the same weekday and meal count three times, those of the same meal on other days
    once, all others 0.3 times. They halve every 30 days, so a new habit takes over, and a canteen
    counts only once it was opened on two days.
-7. **The order of a canteen's dishes.** Within the budget first, then starred ones, then by up to
+8. **The order of a canteen's dishes.** Within the budget first, then starred ones, then by up to
    two goals from the settings, such as high protein and a low price (`app/goals.js`). For each goal
    a dish gets the number of the day's dishes it beats; the first goal counts three times, the second
    twice. Dishes under 300 kcal come after the others, and those without the values last. The goals
@@ -93,18 +99,20 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 |-----------|------|
 | `main.go` | Starts everything: the refresher in the background and the web server. |
 | `internal/catalog/` | The list of canteens (`canteens.json`): name, campus, address and where each menu comes from. **Add or fix a canteen here.** |
-| `internal/menu/` | The data model (day, meal, dish), the store that saves `data/menus.json`, and clean-up of allergen names and ALL-CAPS names. |
+| `internal/menu/` | The data model (day, meal, dish), the store that saves `data/menus.json`, and clean-up of allergen names and ALL-CAPS names. Allergen names it doesn't know are kept in `data/allergens.json` (`allergens.go`): the admin page lists them under Menus, to say whether each is another word for an allergen, a new one or none. Until then, the dish only says "more allergens". |
 | `internal/eth/` | Reads ETH's weekly menu plans in English and German. |
 | `internal/sv/` | Reads the weights of the portions at ETH's canteens from SV Group's website, as a guest like every visitor there. `sv` in `canteens.json` has the ids. |
 | `internal/food2050/` | Reads FOOD2050 weekly pages and dish pages (prices, photo, nutrition values) by decoding the Next.js data in them. |
-| `internal/refresh/` | Runs both sources on a timer and writes into the store. |
+| `internal/refresh/` | Asks all three sources on a timer and writes into the store. |
 | `internal/archive/` | Keeps the menus of past days in `data/archive/`, shown only on the admin page, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
 | `internal/photos/` | Downloads, resizes and caches dish photos. It serves only photos of dishes on the menus. |
+| `internal/ascii/` | Draws the photos as ASCII art, for the hidden Informatiker mode. |
 | `internal/monitor/` | Counts requests (by kind of route, status and duration), memory and CPU per minute for 7 days, and daily totals for 90 days, saved in `data/monitor.json`. Keeps the latest warnings and errors in memory, and those of the last 30 days in `data/logs/`. Nothing about visitors. |
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |
-| `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after six months unused. |
-| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), and the saved menus (`saved.go`). `app/` holds the parts of its `admin.js`. |
+| `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after three months unused. |
+| `internal/backup/` | Every night, puts the archive, the statistics, the sync chains, the allergen names and the menus into one encrypted file, opens it as a check, and saves it in a bucket outside the server. Restores one when asked to on the admin page (see [Backups](deploying.md#backups)). |
+| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), the saved menus (`saved.go`) and the backups (`backups.go`). `app/` holds the parts of its `admin.js`. |
 | `internal/web/` | The web server: routes, all texts in English and German, the page templates, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments, the JavaScript also without its indentation, so no string in it may go over several lines (a test checks). |
 | `internal/script/` | Joins the parts of `app.js` and `admin.js`. |
 | `test/browser/` | Browser tests of `app.js` and `sw.js` in Chrome and WebKit, with Playwright, and the test site they run against. |
@@ -149,18 +157,22 @@ every minute and has six parts:
 
 - **Overview**: what needs a look, or that all is fine; the headline numbers with what led up to them;
   the browsers per day and this week, the latest refreshes, and the requests of the last 24 hours.
+  A click on a number or chart leads to its bigger version in the other parts.
   *Acknowledge*, there and above the list under Server, marks the warnings and errors up to now as
   seen: the red mark goes away, unless something fails right now or a new error comes. Menu pages
   without dishes, as over the holidays, stay acknowledged until they have some again.
 - **Visitors**: the anonymous usage statistics. Browsers and requests for up to 90 days, the weekdays
-  against their average, the number of sync chains, and where in the site's script errors happened.
+  of this week and the 3 before against their average, the number of sync chains, and where in the site's script errors happened.
 - **Features**: the settings and features in use, from the same statistics: a chart for each, with its
   share per day.
-- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did (pointing
-  at one shows it, a click keeps it shown), and the photos whose download fails, and why. Buttons fetch the menus of one canteen, all that failed or
-  everything again at once, and those photos: one refresh at a time, and only so many in a row.
-- **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of all
-  dishes that can be searched, with the days each was served (`/admin/saved.json`); and what else the
-  data directory holds.
-- **Server**: the latest warnings and errors, the load (requests, server errors, page time, memory and
-  CPU, for up to 7 days), the storage the data directory takes, and totals per day.
+- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did
+  (pointing at one shows it, a click keeps it shown), and the photos whose download fails, and why.
+  Buttons fetch the menus of one canteen, all that failed or everything again at once, and those
+  photos: one refresh at a time, and only so many in a row. Below, the allergen names the site
+  doesn't know, each with what it stands for.
+- **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of
+  all dishes that can be searched, with the days each was served (`/admin/saved.json`); what else
+  the data directory holds; and the backups, to make, check and restore them.
+- **Server**: the latest warnings and errors (10 lines, and 10 more with each *Show more*), the load
+  (requests, server errors, page time, memory and CPU, for up to 7 days), the storage the data
+  directory takes, totals per day, and a button that restarts the server.

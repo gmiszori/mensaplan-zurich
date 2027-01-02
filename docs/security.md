@@ -9,7 +9,8 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   hold plugins, and no other site keeps a hold of their window.
 - **No analytics where a secret is.** A page opened by a sync chain's link doesn't load the
   analytics script. The secret leaves the address bar at once, but browsers go on telling every
-  script of a page the address it was opened with.
+  script of a page the address it was opened with. Only a link pasted into the address of a page
+  that is open already meets the script there; it leaves the address bar at once too.
 - **Escaped output.** Menu texts come from other websites and are always HTML-escaped by Go's
   templates, so a dish name can't inject markup.
 - **No cookies, no readable settings on the server.** The page is the same for everyone; the
@@ -22,9 +23,10 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   their devices. The first device makes a random 256-bit secret, which the others get through a
   link (or its QR code) that has it after `#`, so it never reaches the server or Cloudflare. From
   it, each device derives (HKDF-SHA-256) the chain's 128-bit ID and the AES-256-GCM key its
-  settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, and
-  the day of the last use: no devices, no addresses, nothing readable. A chain unused for six
-  months is deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
+  settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, a
+  counter of their changes, and the day of the last use: no devices, no addresses, nothing readable.
+  The file system also notes when it last changed a chain's file. A chain unused for three months is
+  deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
   the ID is known only to the chain's devices. A new chain costs a puzzle (as usage reports do),
   at most 30 are made at once and then one every 5 seconds, a chain holds at most 12 KB and there
   are at most 20,000, so the disk can't be filled. Asking for chains that don't exist takes
@@ -32,10 +34,11 @@ What protects the site, its server and its visitors. To report a vulnerability, 
 - **Waiting for changes is limited.** A device with the page in view keeps one request open, which
   the server answers when another device changes the chain. Such a request costs an open
   connection and no work. At most 500 wait at a time, and 10 of one chain, well below the
-  connections the containers may have (2048 each); a chain that doesn't exist can't be waited for,
+  connections the containers may have (16,384 each); a chain that doesn't exist can't be waited for,
   and making one costs a puzzle. A device refused asks again after a few seconds, then ever more
   rarely, up to every 5 minutes or so. One chain can be changed 30 times at once and then every
-  2 seconds, so it can't use up what all chains share. Who waits for which chain is known only in
+  2 seconds, and read or waited for 120 times and then twice a second, so it can't use up what all
+  chains share. Who waits for which chain is known only in
   memory, while they wait.
 - **Anonymous statistics only** (with `STATS=on`). `POST /api/stats` takes a report of at most
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's
@@ -68,21 +71,31 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   Access's signed token itself (RS256, audience, issuer and expiry, against the team's published
   keys), so a request that gets around Cloudflare is still refused. Without Access configured, the
   page doesn't exist. It is never cached and asks search engines not to index it.
-- **Limited admin buttons.** All that `/admin` can fetch is menus and failed photos, only
-  from the known sources. The buttons need the same login and work only from the page itself, so
-  another website can't press them. One refresh runs at a time, and after everything was fetched
-  three times in a row, the next is possible about every 3 minutes, so even a stolen login can't
-  flood the sources. The only other button marks warnings and errors as seen. Requests without a
-  login are logged at most once a minute.
+- **Limited admin buttons.** All that `/admin` can fetch is menus and failed photos, only from the
+  known sources. The buttons need the same login and work only from the page itself, so another
+  website can't press them. One refresh runs at a time, and after everything was fetched three times
+  in a row, the next is possible about every 3 minutes, so even a stolen login can't flood the
+  sources. The only other buttons mark warnings and errors as seen, say what an unknown allergen
+  name stands for, make, check and restore backups, one at a time, and restart the server (only its
+  own container: it has no access to Docker). A test tries every address and button without a valid
+  login. Requests without a login are logged at most once a minute.
 - **No accounts, no personal data.** Nothing on the server can be changed from outside: refreshes
   run on the timer, when started on the admin page, or once when a photo on the menus turns out to
   be deleted at its source. Addresses that don't exist get the same small page (or line of text)
   each, which doesn't repeat the address, and no folder lists its files. Responses from the sources
   are size-limited, and so is the work that FOOD2050's page data, whose parts refer to each other,
-  can cause. The logs leave out visitors' addresses and all request headers, so nothing personal is
-  stored. The same goes for the saved warnings and errors (`data/logs/`) and for
-  `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync chains
-  (`data/sync/`) are encrypted with keys only the visitor's devices have.
+  can cause. The logs leave out visitors' addresses and request headers, so nothing personal is
+  stored; at most, the warning about a refused request to `/admin` names the algorithm or key its
+  token claims to be signed with. The same goes for the saved warnings and errors (`data/logs/`) and
+  for `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync
+  chains (`data/sync/`) are encrypted with keys only the visitor's devices have.
+- **Encrypted backups.** What leaves the server at night is one file, encrypted with AES-256-GCM:
+  the storage service sees only its name, which is the time, and its size. A changed or renamed
+  file, or one made with another key, is refused, and a restore writes only the files a backup may
+  hold, by their exact names. The key and the bucket's are in `.env`, never on the admin page or in
+  the log. With a lock rule on the bucket (see [Backups](deploying.md#backups)), even someone who
+  took over the server can't delete or change a backup for its first 30 days. A sync chain that was
+  deleted can stay in the backups for up to a month longer.
 - **Locked-down containers.** The image holds only the program (distroless, about 20 MB). Both
   containers run as unprivileged users on a read-only filesystem with a memory limit, without
   Linux capabilities (Caddy keeps only the one to listen on ports 80 and 443), and can't gain

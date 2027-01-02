@@ -36,7 +36,8 @@ const searchInput = document.getElementById('search');
 // (see switchDay). Today is decided here rather than by the server, because a page saved for
 // offline use (sw.js) may be shown on a later day.
 let cards = [...document.querySelectorAll('.canteen')];
-let isToday = body.dataset.date === zurichDate();
+let shownOn = zurichDate(); // the date when the day was put in the page (see leavePastDay)
+let isToday = body.dataset.date === shownOn;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 // ---------- the settings, kept in this browser only ----------
@@ -64,15 +65,17 @@ const MIGRATIONS = {
   },
 };
 
+let savedSettings = null; // the settings' text in localStorage, as this tab last read or saved it (see followTabs)
 function readSettings() {
   let parsed = {};
   try {
-    parsed = JSON.parse(localStorage.getItem('mp') || '{}');
+    savedSettings = localStorage.getItem('mp');
+    parsed = JSON.parse(savedSettings || '{}');
   } catch { /* storage unavailable or broken: defaults */ }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) parsed = {};
   // Settings from a newer version (after a rollback) are kept as they are: this version
   // uses what it knows and ignores the rest.
-  for (let v = Number.isInteger(parsed.v) ? parsed.v : 0; v < SETTINGS_VERSION; v++) {
+  for (let v = Number.isInteger(parsed.v) && parsed.v > 0 ? parsed.v : 0; v < SETTINGS_VERSION; v++) {
     parsed = MIGRATIONS[v](parsed);
     parsed.v = v + 1;
   }
@@ -88,12 +91,23 @@ function saveSettings() {
 
 // storeSettings saves the settings without syncing them: for those that came from a sync.
 function storeSettings() {
-  try { localStorage.setItem('mp', JSON.stringify(settings)); } catch { /* not saved, still applied */ }
+  const text = JSON.stringify(settings);
+  try {
+    localStorage.setItem('mp', text);
+    savedSettings = text;
+  } catch { /* not saved, still applied */ }
 }
 
 const settings = readSettings();
-for (const key of ['campuses', 'hide', 'fav', 'star']) {
-  settings[key] = Array.isArray(settings[key]) ? settings[key].filter((value) => typeof value === 'string') : [];
+const stringsIn = (list) => (Array.isArray(list) ? list.filter((value) => typeof value === 'string') : []);
+// cleanSettings leaves in saved settings only what the rest of this script can work with.
+function cleanSettings(s) {
+  for (const key of ['campuses', 'hide', 'fav', 'star']) s[key] = stringsIn(s[key]);
+  s.goals = cleanGoals(s.goals);
+  // The language is saved only once the visitor picks one; until then it follows the browser
+  // (boot.js has set <html lang> to it), so other settings don't save it in passing.
+  if (s.lang !== 'de' && s.lang !== 'en') delete s.lang;
+  return s;
 }
 // What the dishes can be sorted by (see goals.js): the place of the value in data-portion (see
 // nutrients in page.go), or the price; whether less of it is better; and the text for a value.
@@ -120,10 +134,7 @@ const MAX_GOALS = 2;
 // Those this version knows, each once, however the list came here.
 const cleanGoals = (list) => (Array.isArray(list)
   ? list.filter((goal, i) => typeof goal === 'string' && Object.hasOwn(GOALS, goal) && !GOALS[goal].searched && list.indexOf(goal) === i).slice(0, MAX_GOALS) : []);
-settings.goals = cleanGoals(settings.goals);
-// The language is saved only once the visitor picks one; until then it follows the browser
-// (boot.js has set <html lang> to it), so other settings don't save it in passing.
-if (settings.lang !== 'de' && settings.lang !== 'en') delete settings.lang;
+cleanSettings(settings);
 const browserLang = root.lang === 'de' ? 'de' : 'en';
 const language = () => settings.lang || browserLang;
 

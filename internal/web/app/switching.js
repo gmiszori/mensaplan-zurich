@@ -6,7 +6,8 @@
 // fade-out (see checkedPage in sw.js), and offline at once. Meanwhile the old menus fade
 // out, and the photos the new day will likely show first start loading (preloadPhotos). As
 // soon as the old menus have faded and the new ones are ready, with their first photos, they
-// fade in, also while the picker is still closing. Only if that takes SKELETON_AFTER longer
+// fade in, also while the picker is still closing; on a phone first the canteens at the top, and
+// the rest right after (holdBack). Only if that takes SKELETON_AFTER longer
 // (new menus coming from the server, a slow connection) do the placeholder cards show in
 // their place, so the screen is never empty for long. The address changes too, so the back
 // button and shared links work as before.
@@ -26,7 +27,7 @@ let switching = null; // the switch under way, aborted by the next
 let fading = null; // the old menus' fade-out, which holds them invisible until the new fade in
 const versionOf = (doc) => new URL(doc.querySelector('script[src*="/static/app.js"]')?.src || '/', location.href).searchParams.get('v');
 
-// switchDay answers true once the day shows, and nothing if it doesn't come or a newer switch
+// switchDay answers true once the whole day shows, and nothing if it doesn't come or a newer switch
 // took over.
 async function switchDay(href, push, failed = () => {}, keep = false) {
   const place = keep ? rememberPlace() : null;
@@ -50,6 +51,16 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
     clearTimeout(giveUp);
     clearTimeout(slow);
   });
+  // The day shown stays.
+  const stay = () => {
+    switching = null;
+    clearTimeout(giveUp);
+    clearTimeout(slow);
+    fade.cancel();
+    fading = null;
+    root.classList.remove('loading', 'waiting');
+    failed();
+  };
   let html = '';
   let url = href;
   try {
@@ -67,13 +78,7 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
     if (!current()) return; // a newer switch took over
     // sw.js tells when the server can't be reached. Without it, a request that failed does.
     if (!hasWorker() && !/^(status|not saved)/.test(error.message)) setConnection('offline');
-    switching = null;
-    clearTimeout(giveUp);
-    clearTimeout(slow);
-    fade.cancel();
-    fading = null;
-    root.classList.remove('loading', 'waiting');
-    failed();
+    stay();
     return;
   }
   clearTimeout(giveUp);
@@ -81,6 +86,10 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   if (versionOf(doc) !== versionOf(document)) {
     clearTimeout(slow);
+    // Going back may bring this page back just as it was left, with its menus faded out.
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && current()) stay();
+    });
     location.assign(url);
     return;
   }
@@ -96,7 +105,7 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   // 0px and all land in the first column (see placeCards); nothing is drawn in between.
   const waiting = root.matches('.loading.waiting'); // boot.js may have left "waiting" alone
   root.classList.remove('loading', 'waiting');
-  showDay(doc, keep);
+  const later = showDay(doc, keep);
   if (place) await restorePlace(place);
   if (!current()) return;
   const photos = firstPhotos();
@@ -113,8 +122,47 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   fade.cancel();
   fading = null;
   fadeInMenus();
-  return true;
+  const { date } = body.dataset;
+  await showLater(later);
+  return (!switching && body.dataset.date === date) || undefined;
 }
+
+// A day is long: on a slow phone, laying out all its canteens takes the browser a second or more, of
+// which the screen shows two or three. So in one column, holdBack hides those below the first
+// screens, and showLater shows them a few at a time once the first are on the screen. In several
+// columns, where a canteen goes depends on all before it, and the computers with room for that are
+// quick.
+const LATER_AFTER = 2; // screens
+const LATER_AT_ONCE = 6; // canteens
+const DISH_LEAST = 60; // px, about as little as a dish takes
+function holdBack() {
+  if (columnsNow > 1) return [];
+  let room = screen.height * LATER_AFTER; // not innerHeight, which has the browser lay out the page
+  const later = [];
+  for (const card of rankCards()) {
+    if (card.hidden) continue;
+    if (room <= 0) later.push(card);
+    room -= DISH_LEAST * visibleDishes(card);
+  }
+  for (const card of later) card.classList.add('later');
+  return later;
+}
+// Also those of a day that a newer switch is about to replace: it may not come.
+async function showLater(later) {
+  for (let i = 0; i < later.length; i += LATER_AT_ONCE) {
+    await drawn();
+    for (const card of later.slice(i, i + LATER_AT_ONCE)) card.classList.remove('later');
+  }
+  if (later.length > 0 && columnsNow > 1) { // the phone was turned meanwhile: now all can be measured
+    lastLayout = '';
+    placeCards();
+  }
+}
+// drawn waits until the browser has drawn what changed, or, in a tab out of sight, a moment.
+const drawn = () => new Promise((resolve) => {
+  requestAnimationFrame(() => setTimeout(resolve));
+  setTimeout(resolve, 300);
+});
 
 // The menus fade in where the placeholders were, without moving, so nothing jumps.
 function fadeInMenus() {
@@ -181,13 +229,15 @@ document.addEventListener('load', (e) => {
 }, true);
 
 // showDay puts the day of doc, a page from the server or sw.js, in place of the one shown.
-// With keep, it is newer menus of the same day: the meal shown and the scrolling stay.
+// With keep, it is newer menus of the same day: the meal shown and the scrolling stay. It returns the
+// canteens that don't show yet (see holdBack).
 function showDay(doc, keep = false) {
   showPhotos(doc);
   showAroundMenus(doc, keep);
   grid.replaceChildren(...doc.getElementById('canteens').children);
   cards = [...grid.querySelectorAll('.canteen')];
-  isToday = body.dataset.date === zurichDate();
+  shownOn = zurichDate();
+  isToday = body.dataset.date === shownOn;
   searchText = buildSearchText();
   if (!keep) {
     state.mealPicked = false; // the address has the meal, if one was picked
@@ -196,15 +246,17 @@ function showDay(doc, keep = false) {
     if (new URLSearchParams(location.search).has('meal')) mealOnLinks();
   }
   showLanguage(); // the new elements' attributes
-  if (!keep) {
+  lastLayout = ''; // new cards: setUpMenus lays them out (see apply)
+  setUpMenus();
+  const later = keep ? [] : holdBack();
+  if (!keep) { // only now: scrolling has the browser lay out the page, which all of the above changes
     window.scrollTo(0, 0);
     setShift(0);
   }
-  lastLayout = ''; // new cards: setUpMenus lays them out (see apply)
-  setUpMenus();
   markCalendar();
   showOtherDay();
   if (!checkSaved()) saveDays();
+  return later;
 }
 
 // showAroundMenus puts in what goes with the day of doc besides its menus: the notes above
@@ -231,6 +283,7 @@ function showAroundMenus(doc, keep = false) {
   if (!body.dataset.saved) shownAt = Date.now();
   if (connection === 'offline') showOffline();
   else offlineNotice.hidden = true;
+  const mealKept = keep && dayLinks.some((link) => new URL(link.href).searchParams.has('meal'));
   const days = document.querySelector('.day-list');
   const newDays = doc.querySelector('.day-list');
   if (days && newDays) replaceAnimated(days, newDays);
@@ -238,6 +291,7 @@ function showAroundMenus(doc, keep = false) {
   document.querySelector('.footer-inner > span').replaceWith(doc.querySelector('.footer-inner > span'));
   if (connection !== 'offline') showUpdated();
   dayLinks = [...document.querySelectorAll('[data-day-link]')];
+  if (mealKept) mealOnLinks();
 }
 
 // replaceAnimated puts to in from's place, going on with from's running animations: the days

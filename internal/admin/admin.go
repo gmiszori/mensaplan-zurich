@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"mensaplan/internal/archive"
+	"mensaplan/internal/backup"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/monitor"
@@ -35,17 +36,21 @@ var files embed.FS
 
 // adminJS is admin.js, joined from its parts, the files in app/ (see script.Join).
 var adminJS = script.Join(files, "app", []string{
-	"base",     // numbers and times as text
-	"charts",   // what each chart shows
-	"kinds",    // the kinds of timeline: minutes, days, a day's clock
-	"timeline", // a timeline and its charts, drawn and zoomed
-	"bars",     // the charts of the overview and by weekday, the tiles' small ones
-	"parts",    // the parts of the page, one shown at a time
-	"saved",    // the saved menus: a day's, and the search through all of them
-	"history",  // the refreshes, as rows of blocks
-	"live",     // the page keeps itself up to date
-	"manage",   // the buttons
-	"start",    // sets the page up
+	"base",      // numbers and times as text
+	"charts",    // what each chart shows
+	"kinds",     // the kinds of timeline: minutes, days, a day's clock
+	"timeline",  // a timeline and its charts, drawn and zoomed
+	"bars",      // the charts of the overview and by weekday, the tiles' small ones
+	"parts",     // the parts of the page, one shown at a time
+	"saved",     // the saved menus: a day's, and the search through all of them
+	"history",   // the refreshes, as rows of blocks
+	"live",      // the page keeps itself up to date
+	"manage",    // the buttons
+	"allergens", // what the allergen names stand for that the site doesn't know
+	"slide",     // asks before a restore or restart, with a slider
+	"backups",   // the backups: made, checked and restored
+	"restart",   // restarts the server
+	"start",     // sets the page up
 })
 
 var page = template.Must(template.ParseFS(files, "admin.html"))
@@ -56,9 +61,11 @@ type Page struct {
 	Monitor *monitor.Monitor
 	Photos  *photos.Handler
 	Store   *menu.Store
-	Catalog *catalog.Catalog
-	Zone    *time.Location
-	Release string // the running version
+	// Allergens, if set, are the names to decide on (see allergens.go).
+	Allergens *menu.AllergenNames
+	Catalog   *catalog.Catalog
+	Zone      *time.Location
+	Release   string // the running version
 	// StaticVersion is the site's static files' version (web.Server.StaticVersion): the page
 	// uses the site's stylesheet.
 	StaticVersion string
@@ -68,6 +75,10 @@ type Page struct {
 	Access  *Access
 	Fetcher Fetcher          // optional: without it, there are no buttons for the menus
 	Archive *archive.Archive // optional: the menus of past days, for the part "Data"
+	Backups *backup.Service  // optional: without it, the part "Data" says there are none
+	// Restart, if set, stops the server, for Docker to start it again.
+	Restart func()
+	Started time.Time // when the server started: how the page sees that it has again
 	// CodeLine, if set, is the code at a place in the site's script (web.CodeLine), shown
 	// beside the errors the usage reports tell of.
 	CodeLine func(place string) string
@@ -100,6 +111,7 @@ func (p *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/admin":
 		v := p.view()
+		v.cutLogs(r.URL.Query().Get("logs"))
 		var b strings.Builder
 		if err := page.Execute(&b, v); err != nil {
 			p.Log.Error("rendering the admin page failed", "err", err)
@@ -144,11 +156,17 @@ type view struct {
 	Stored        []storedRow
 	Canteens      []catalog.Canteen // to choose from in the saved menus
 	Logs          []logRow
-	CanFetch      bool     // there is a Fetcher
+	LogLines      int  // how many there are, with those cutLogs left out
+	NextLogs      int  // how many "Show more" asks for, or 0 if all are there
+	CanFetch      bool // there is a Fetcher
+	CanRestart    bool
 	Targets       []target // what the buttons under Menus can fetch
 	Failing       []target // those whose latest fetch failed
-	Puzzle        bool     // the usage reports' puzzle was sampled in the kept minutes: its chart
-	Sync          bool     // there were sync chains on a kept day: their chart
+	Allergens     []allergenRow
+	OpenAllergens int // how many of them nobody decided on
+	Backups       backupsView
+	Puzzle        bool // the usage reports' puzzle was sampled in the kept minutes: its chart
+	Sync          bool // there were sync chains on a kept day: their chart
 }
 
 // unseen is what hasn't been acknowledged yet. That is about warnings and errors, which stay
@@ -163,8 +181,10 @@ type unseen struct {
 type tile struct {
 	Label, Value, Note string
 	Change             change // beside the value, if there is something to compare with
-	Status             string // "", "good", "warning" or "critical"
+	Status             string // "", "good" or "critical"
 	Spark              string // what its small chart shows (see SPARKS in bars.js)
+	Target             string // the id of the section or chart that shows it bigger
+	Range              int    // the slots the target's timeline then shows, or 0 to leave it
 }
 
 type source struct {
@@ -191,7 +211,7 @@ type photoView struct {
 }
 
 type photoRow struct {
-	Key, URL, Err, When string
+	Key, Err, When string
 }
 
 // view collects what the page shows.
@@ -215,8 +235,11 @@ func (p *Page) view() view {
 		}
 	}
 	v.Portions = p.portions(snap, now)
+	v.CanRestart = p.Restart != nil
 	v.CanFetch, v.Targets = p.Fetcher != nil, p.targets(snap, now)
 	v.Failing = failing(v.Targets)
+	v.Allergens, v.OpenAllergens = p.allergens(now)
+	v.Backups = p.backups(now)
 	v.Days = p.days(snap, now)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
@@ -259,14 +282,14 @@ func (p *Page) view() view {
 	}
 	// The tiles mark server errors not acknowledged yet and a failed refresh.
 	for _, t := range v.Tiles {
-		if t.Status == "warning" || t.Status == "critical" {
+		if t.Status == "critical" {
 			v.Problems = true
 		}
 	}
 	for _, s := range v.Sources {
 		v.Problems = v.Problems || s.Stale
 	}
-	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0
+	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0 || v.OpenAllergens > 0 || v.Backups.Problem != ""
 	return v
 }
 
@@ -284,8 +307,8 @@ func (p *Page) sources(now time.Time) []source {
 	return out
 }
 
-// portions says how the latest reading of the portions' weights went. A failure is no problem
-// that Health turns red for: the menus are complete, and the weights known from before stay.
+// portions says how the latest reading of the portions' weights went. A failure is only a warning
+// beside the sources: the menus are complete, and the weights known from before stay.
 func (p *Page) portions(snap monitor.Snapshot, now time.Time) portionsView {
 	failed := ""
 	for _, r := range slices.Backward(snap.Runs) {
@@ -344,11 +367,11 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 		return "against " + what
 	}
 	tiles := []tile{
-		{Label: "Browsers · 24 h", Value: count(u.Day), Change: u.DayChange, Note: against(u.DayChange, "the 24 h before", "that sent their daily report"), Spark: "browsers"},
-		{Label: "Yesterday", Value: count(u.Yesterday), Change: u.YesterdayChange, Note: against(u.YesterdayChange, "the "+now.AddDate(0, 0, -1).Format("Monday")+" before", "browsers, "+u.Date), Spark: "weekday"},
-		{Label: "Requests · 24 h", Value: count(requests), Change: changed(requests, requestsBefore), Note: count(pages) + " of them page loads", Spark: "requests"},
+		{Label: "Browsers · 24 h", Value: count(u.Day), Change: u.DayChange, Note: against(u.DayChange, "the 24 h before", "that sent their daily report"), Spark: "browsers", Target: "h-traffic", Range: 14 * 144},
+		{Label: "Yesterday", Value: count(u.Yesterday), Change: u.YesterdayChange, Note: against(u.YesterdayChange, "the "+now.AddDate(0, 0, -1).Format("Monday")+" before", "browsers, "+u.Date), Spark: "weekday", Target: "h-weekdays"},
+		{Label: "Requests · 24 h", Value: count(requests), Change: changed(requests, requestsBefore), Note: count(pages) + " of them page loads", Spark: "requests", Target: "h-load", Range: 24 * 60},
 	}
-	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good", Spark: "errors"}
+	errTile := tile{Label: "Server errors", Value: count(errors), Note: "5xx, last 24 h", Status: "good", Spark: "errors", Target: "c-errors", Range: 24 * 60}
 	switch {
 	case errors > 0 && snap.LastError.After(snap.Acked):
 		errTile.Status = "critical"
@@ -359,9 +382,9 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 	if v, ok := percentile(pageTime, 0.95); ok {
 		p95 = "≤ " + ms(v)
 	}
-	tiles = append(tiles, errTile, tile{Label: "Page time p95", Value: p95, Note: "last 24 h", Spark: "page"})
+	tiles = append(tiles, errTile, tile{Label: "Page time p95", Value: p95, Note: "last 24 h", Spark: "page", Target: "c-page", Range: 24 * 60})
 	if last != nil {
-		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines), Spark: "memory"})
+		tiles = append(tiles, tile{Label: "Memory", Value: mib(float64(last.Memory)), Note: fmt.Sprintf("heap %s, %d goroutines", mib(float64(last.Heap)), last.Goroutines), Spark: "memory", Target: "c-memory", Range: 24 * 60})
 	}
 	// The last refresh of everything. What failed in it and has been fetched since isn't
 	// failing any more.
@@ -369,7 +392,7 @@ func (p *Page) tiles(snap monitor.Snapshot, now time.Time, failing int, u usageV
 		if len(r.Only) > 0 {
 			continue
 		}
-		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good", Spark: "refreshes"}
+		t := tile{Label: "Last refresh", Value: duration(now.Sub(r.Start)) + " ago", Note: "took " + duration(r.Took), Status: "good", Spark: "refreshes", Target: "h-refresh"}
 		if failing > 0 {
 			t.Status, t.Note = "critical", fmt.Sprintf("%d failing; took %s", failing, duration(r.Took))
 		}
@@ -397,7 +420,7 @@ func (p *Page) photos(now time.Time) photoView {
 	s := p.Photos.Status()
 	v := photoView{Files: count(s.Files), Size: mib(float64(s.Bytes))}
 	for _, f := range s.Failures {
-		v.Failures = append(v.Failures, photoRow{Key: f.Key, URL: f.URL, Err: f.Err, When: when(f.At.In(p.Zone), now)})
+		v.Failures = append(v.Failures, photoRow{Key: f.Key, Err: f.Err, When: when(f.At.In(p.Zone), now)})
 	}
 	return v
 }

@@ -1,4 +1,4 @@
-// Package archive keeps the menus of past days on the server, after the store forgets them
+// Package archive keeps the menus of past days on the server, before the store forgets them
 // (menu.Store.Prune). The site only shows today and the days ahead; past days are read only on
 // the admin page.
 //
@@ -15,6 +15,8 @@ package archive
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -57,7 +59,7 @@ func (a *Archive) Load() error {
 	a.loaded = true
 	a.since, a.first, a.meals = map[string]string{}, map[string]map[string]string{}, map[string]map[string]Meals{}
 	for _, f := range files {
-		date := strings.TrimSuffix(f.name, ".json.gz")
+		date := strings.TrimSuffix(f, ".json.gz")
 		if canteens, err := a.read(date); err == nil {
 			a.note(date, canteens)
 		}
@@ -113,7 +115,7 @@ func (a *Archive) Days() ([]string, error) {
 	files, err := a.files()
 	days := make([]string, len(files))
 	for i, f := range files {
-		days[i] = strings.TrimSuffix(f.name, ".json.gz")
+		days[i] = strings.TrimSuffix(f, ".json.gz")
 	}
 	return days, err
 }
@@ -145,7 +147,7 @@ func (a *Archive) read(date string) (map[string]menu.Day, error) {
 }
 
 // Save adds days (date -> canteen -> menus) to the archive, replacing a day that is there
-// already.
+// already. A day that fails doesn't keep the others from being saved; the error names it.
 func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 	if len(days) == 0 {
 		return nil
@@ -153,12 +155,14 @@ func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 	if err := os.MkdirAll(a.Dir, 0o755); err != nil {
 		return err
 	}
+	var failed []error
 	for _, date := range slices.Sorted(maps.Keys(days)) {
 		if !fileName.MatchString(date + ".json.gz") {
 			continue
 		}
 		if err := a.write(date, days[date]); err != nil {
-			return err
+			failed = append(failed, fmt.Errorf("%s: %w", date, err))
+			continue
 		}
 		a.mu.Lock()
 		if a.loaded {
@@ -166,7 +170,7 @@ func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 		}
 		a.mu.Unlock()
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // write saves one day: a temporary file, synced and renamed, so a crash never leaves half a
@@ -199,22 +203,8 @@ func (a *Archive) write(date string, canteens map[string]menu.Day) error {
 	return os.Rename(tmp, path)
 }
 
-// Size is how much the archive takes, in bytes, and how many days it holds.
-func (a *Archive) Size() (bytes int64, days int, err error) {
-	files, err := a.files()
-	for _, f := range files {
-		bytes += f.size
-	}
-	return bytes, len(files), err
-}
-
-type file struct {
-	name string
-	size int64
-}
-
-// files lists the archived days, oldest first (os.ReadDir sorts by name).
-func (a *Archive) files() ([]file, error) {
+// files lists the archived days' files, oldest first (os.ReadDir sorts by name).
+func (a *Archive) files() ([]string, error) {
 	entries, err := os.ReadDir(a.Dir)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -222,16 +212,11 @@ func (a *Archive) files() ([]file, error) {
 		}
 		return nil, err
 	}
-	var files []file
+	var files []string
 	for _, e := range entries {
-		if !fileName.MatchString(e.Name()) {
-			continue
+		if fileName.MatchString(e.Name()) {
+			files = append(files, e.Name())
 		}
-		info, err := e.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, file{e.Name(), info.Size()})
 	}
 	return files, nil
 }

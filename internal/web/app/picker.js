@@ -96,10 +96,14 @@ whenPanel.addEventListener('click', (e) => {
   pickDay(link);
 });
 
+// Whether a day is picked with the keyboard, which then goes on from the button. A finger leaves it
+// be: the button would show the focus ring.
+const pickedByKey = () => whenPanel.querySelector(':focus-visible') !== null;
+
 function pickDay(link) {
   if (link.classList.contains('unsaved')) return;
   if (link.getAttribute('aria-current') === 'page') {
-    if (pickerOpen()) showPicker(false);
+    if (pickerOpen()) showPicker(false, pickedByKey());
     return;
   }
   reachable(link).then((ok) => {
@@ -120,7 +124,7 @@ function nameShownDay() {
 }
 
 function openDay(link) {
-  if (pickerOpen()) showPicker(false);
+  if (pickerOpen()) showPicker(false, pickedByKey());
   // The button names the picked day at once, in both languages like the server's both()
   // (lang.go). Should the day not come, the button and the calendar go back.
   const whenDay = document.getElementById('when-day');
@@ -135,6 +139,6 @@ function openDay(link) {
   link.setAttribute('aria-current', 'page');
   switchDay(link.href, true, () => {
     nameShownDay();
-    offerDay(link, false);
+    if (offlineNow()) offerDay(link, false); // else it was only slow, and can be picked again
   });
 }
