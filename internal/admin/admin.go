@@ -35,17 +35,18 @@ var files embed.FS
 
 // adminJS is admin.js, joined from its parts, the files in app/ (see script.Join).
 var adminJS = script.Join(files, "app", []string{
-	"base",     // numbers and times as text
-	"charts",   // what each chart shows
-	"kinds",    // the kinds of timeline: minutes, days, a day's clock
-	"timeline", // a timeline and its charts, drawn and zoomed
-	"bars",     // the charts of the overview and by weekday, the tiles' small ones
-	"parts",    // the parts of the page, one shown at a time
-	"saved",    // the saved menus: a day's, and the search through all of them
-	"history",  // the refreshes, as rows of blocks
-	"live",     // the page keeps itself up to date
-	"manage",   // the buttons
-	"start",    // sets the page up
+	"base",      // numbers and times as text
+	"charts",    // what each chart shows
+	"kinds",     // the kinds of timeline: minutes, days, a day's clock
+	"timeline",  // a timeline and its charts, drawn and zoomed
+	"bars",      // the charts of the overview and by weekday, the tiles' small ones
+	"parts",     // the parts of the page, one shown at a time
+	"saved",     // the saved menus: a day's, and the search through all of them
+	"history",   // the refreshes, as rows of blocks
+	"live",      // the page keeps itself up to date
+	"manage",    // the buttons
+	"allergens", // what the allergen names stand for that the site doesn't know
+	"start",     // sets the page up
 })
 
 var page = template.Must(template.ParseFS(files, "admin.html"))
@@ -56,9 +57,11 @@ type Page struct {
 	Monitor *monitor.Monitor
 	Photos  *photos.Handler
 	Store   *menu.Store
-	Catalog *catalog.Catalog
-	Zone    *time.Location
-	Release string // the running version
+	// Allergens, if set, are the names to decide on (see allergens.go).
+	Allergens *menu.AllergenNames
+	Catalog   *catalog.Catalog
+	Zone      *time.Location
+	Release   string // the running version
 	// StaticVersion is the site's static files' version (web.Server.StaticVersion): the page
 	// uses the site's stylesheet.
 	StaticVersion string
@@ -150,8 +153,10 @@ type view struct {
 	CanFetch      bool     // there is a Fetcher
 	Targets       []target // what the buttons under Menus can fetch
 	Failing       []target // those whose latest fetch failed
-	Puzzle        bool     // the usage reports' puzzle was sampled in the kept minutes: its chart
-	Sync          bool     // there were sync chains on a kept day: their chart
+	Allergens     []allergenRow
+	OpenAllergens int  // how many of them nobody decided on
+	Puzzle        bool // the usage reports' puzzle was sampled in the kept minutes: its chart
+	Sync          bool // there were sync chains on a kept day: their chart
 }
 
 // unseen is what hasn't been acknowledged yet. That is about warnings and errors, which stay
@@ -222,6 +227,7 @@ func (p *Page) view() view {
 	v.Portions = p.portions(snap, now)
 	v.CanFetch, v.Targets = p.Fetcher != nil, p.targets(snap, now)
 	v.Failing = failing(v.Targets)
+	v.Allergens, v.OpenAllergens = p.allergens(now)
 	v.Days = p.days(snap, now)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
@@ -271,7 +277,7 @@ func (p *Page) view() view {
 	for _, s := range v.Sources {
 		v.Problems = v.Problems || s.Stale
 	}
-	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0
+	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0 || v.OpenAllergens > 0
 	return v
 }
 

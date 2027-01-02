@@ -117,6 +117,14 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 		log.Error("menus.json could not be read: moved it aside and started without menus", "moved", moved)
 	}
 
+	allergens, err := menu.OpenAllergenNames(filepath.Join(dataDir, "allergens.json"))
+	if err != nil {
+		return err
+	}
+	if moved := allergens.Moved(); moved != "" {
+		log.Error("allergens.json could not be read: moved it aside, so its allergens have to be decided on again", "moved", moved)
+	}
+
 	mon, err := monitor.Open(filepath.Join(dataDir, "monitor.json"), zurich)
 	if err != nil {
 		return err
@@ -157,7 +165,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	refresher := &refresh.Refresher{
 		Catalog: cat, Store: store, Zone: zurich, Log: log,
 		ETH: ethClient, SV: sv.New(client), Food2050: food2050Client, Photos: photoHandler, Monitor: mon,
-		Archive: past,
+		Archive: past, Allergens: allergens,
 	}
 	photoHandler.Gone = refresher.PhotoGone
 	go photoHandler.DrawASCII(ctx)
@@ -173,7 +181,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	}()
 
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zurich, Log: log, Photos: photoHandler,
+		Catalog: cat, Store: store, Allergens: allergens, Zone: zurich, Log: log, Photos: photoHandler,
 		Domain: os.Getenv("DOMAIN"), Release: strings.TrimSpace(version), History: past,
 		// Menus count as stale after six missed hourly refreshes.
 		StaleAfter: 6 * time.Hour,
@@ -194,7 +202,7 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	go chainsHandler.Run(ctx)
 	site.Sync = chainsHandler
 	site.Admin = adminPage(log, client, &admin.Page{
-		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zurich,
+		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zurich,
 		Release: site.Release, StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: log,
 		Fetcher: refresher, Archive: past, CodeLine: web.CodeLine,
 	})

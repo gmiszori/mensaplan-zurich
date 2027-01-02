@@ -854,6 +854,74 @@ inEachBrowser((t) => {
     }
   });
 
+  test('an allergen name that the site does not know can be decided on, and the dishes follow', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const on = device === PHONE ? ' (phone)' : '';
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich' }).format(new Date());
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url);
+        assert.equal(await page.locator('#live-status a[href="#h-allergens"]').count(), 0);
+        await t.site.allergen(today, `Hühnerei${on}`);
+        await t.site.allergen(today, `Zimt${on}`); // what the dish has now
+        // The page is told by itself: here at once, like after a minute.
+        await page.evaluate(() => update());
+        await page.click('#live-status a[href="#h-allergens"]');
+        await page.waitForFunction(() => document.getElementById('live-allergens').checkVisibility());
+        assert.match(await page.textContent('#live-status .attention'), /2 unknown allergen names on the menus: decide/);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+        const form = (name) => page.locator(`#live-allergens form[data-name="${name}${on}"]`);
+        assert.match(await form('Zimt').textContent(), /ETH, .+: .+ lunch 1, day 1/);
+        // The names of a new allergen are only asked for one.
+        assert.equal(await form('Zimt').locator('[name="en"]').isVisible(), false);
+        await form('Zimt').locator('select').selectOption({ label: 'A new allergen' });
+        await form('Zimt').locator('[name="en"]').fill('Cinnamon');
+
+        // Saving another one meanwhile leaves that as it is.
+        await form('Hühnerei').locator('select').selectOption({ label: 'Eggs' });
+        await form('Hühnerei').getByRole('button').click();
+        await page.waitForFunction((name) => document.querySelector('.allergens-status').textContent === `Saved: ${name}`, `Hühnerei${on}`);
+        await page.waitForFunction((name) => document.querySelector(`#live-allergens form[data-name="${name}"] .status.open`), `Hühnerei${on}`);
+        assert.equal(await form('Hühnerei').locator('select option:checked').textContent(), 'Eggs');
+        assert.equal(await form('Zimt').locator('[name="en"]').inputValue(), 'Cinnamon');
+        assert.equal(await form('Zimt').locator('.status.closed').count(), 1, 'not saved yet');
+
+        // Without a German name, it isn't saved.
+        await form('Zimt').locator('[name="de"]').fill('');
+        await form('Zimt').getByRole('button').click();
+        await page.waitForFunction(() => /^Not saved: a new allergen needs a name/.test(document.querySelector('.allergens-status').textContent));
+        await form('Zimt').locator('[name="de"]').fill('Zimt');
+        await form('Zimt').getByRole('button').click();
+        await page.waitForFunction(() => !document.querySelector('#live-allergens .status.closed'));
+        await page.click('.tabs a[href="#overview"]');
+        assert.equal(await page.locator('#live-status a[href="#h-allergens"]').count(), 0);
+
+        // The site shows it, and can filter it out.
+        const site = await s.context.newPage();
+        await site.goto(`${t.site.url}/?meal=lunch`);
+        const dish = site.locator('.dish[data-allergens*="new-"]');
+        assert.equal(await dish.count(), 1);
+        assert.match(await dish.locator('template.detail').evaluate((d) => d.content.textContent), /Gluten, Cinnamon/);
+        assert.ok(await site.locator('[data-page="hide"] .choice', { hasText: 'Cinnamon' }).count() >= 1);
+
+        // Taken back, it is to be decided on again; then left out.
+        await page.click('.tabs a[href="#menus"]');
+        for (const [label, state] of [['Not decided yet', 'closed'], ['Not an allergen: leave it out', 'open']]) {
+          await form('Zimt').locator('select').selectOption({ label });
+          await form('Zimt').getByRole('button').click();
+          await page.waitForFunction(([name, state]) => document.querySelector(`#live-allergens form[data-name="${name}"] .status.${state}`), [`Zimt${on}`, state]);
+        }
+        await site.reload();
+        assert.equal(await dish.count(), 0);
+        assert.equal(await site.locator('template.detail').evaluateAll((all) => all.filter((d) => d.content.querySelector('.more-allergens')).length), 0);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
   test('the admin page follows the theme set on the site', async () => {
     const s = await launch(t, DESKTOP);
     try {

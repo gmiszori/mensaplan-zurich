@@ -439,6 +439,8 @@ details.expanded .dish-row.has-photo { grid-template-columns: 1fr auto; }
 /* "Allergens unknown", under a dish whose canteen declares none: only while the visitor filters some
    out (html[data-hides-allergens], see apply), as the filter can't tell for this dish. */
 .no-allergens { display: none; font-size: 0.75rem; font-weight: 600; color: color-mix(in srgb, var(--amber-mark) 55%, var(--text)); } /* the amber mixed with the text, to read well */
+/* "more allergens", after a dish's allergens: it has some that the page can't name yet. */
+.more-allergens { font-weight: 600; color: color-mix(in srgb, var(--amber-mark) 55%, var(--text)); }
 html[data-hides-allergens] .dish .no-allergens { display: block; grid-column: -3; order: 1; }
 html[data-hides-allergens] .week-dishes .no-allergens { display: block; padding-bottom: 3px; }
 .week-dish:has(.diet-icon) + .no-allergens { padding-left: 25px; } /* below the name */

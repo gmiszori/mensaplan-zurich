@@ -22,7 +22,7 @@ const keepRendered = time.Minute
 // ready to use.
 type rendered struct {
 	mu      sync.Mutex
-	changes uint64 // the store's when the pages were made (menu.Store.Changes)
+	changes uint64 // those when the pages were made (menuChanges)
 	pages   map[string]*keptPage
 }
 

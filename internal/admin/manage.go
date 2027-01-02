@@ -16,7 +16,7 @@ import (
 // again now instead of at the next refresh. They POST to /admin/refresh and /admin/photos, which
 // start the work and answer at once; admin.js then asks /admin/manage.json until it is done. The
 // one at the top of the overview, also above their list, acknowledges the warnings and errors and
-// the empty menu pages (/admin/ack).
+// the empty menu pages (/admin/ack). Those of the allergen names are in allergens.go.
 
 // Fetcher starts refreshes of the menus (refresh.Refresher).
 type Fetcher interface {
@@ -114,7 +114,7 @@ func (p *Page) act(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	switch r.URL.Path {
 	case "/admin/refresh":
 		p.startRefresh(w, r.FormValue("target"))
@@ -122,6 +122,8 @@ func (p *Page) act(w http.ResponseWriter, r *http.Request) {
 		p.retryPhotos(w, r.FormValue("target"))
 	case "/admin/ack":
 		p.acknowledge(w, r.FormValue("target"), strings.Fields(r.FormValue("empty")))
+	case "/admin/allergen":
+		p.decideAllergen(w, r)
 	default:
 		http.NotFound(w, r)
 	}

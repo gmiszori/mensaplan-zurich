@@ -48,9 +48,11 @@ type Refresher struct {
 	SV       *sv.Client       // optional: the weights of the portions at ETH's canteens
 	Photos   *photos.Handler  // optional: its cached photos are pruned after each refresh
 	Archive  *archive.Archive // optional: keeps the menus of past days
-	Monitor  *monitor.Monitor // optional: gets a summary of each refresh, for the admin page
-	Zone     *time.Location   // Europe/Zurich
-	Log      *slog.Logger
+	// Allergens notes the allergen names that the program doesn't know. Optional.
+	Allergens *menu.AllergenNames
+	Monitor   *monitor.Monitor // optional: gets a summary of each refresh, for the admin page
+	Zone      *time.Location   // Europe/Zurich
+	Log       *slog.Logger
 
 	emptyRuns map[string]int       // "canteen/meal" -> refreshes in a row its FOOD2050 page had no dishes
 	missing   map[string]time.Time // since when menus are missing that were there before, see missingLong
@@ -59,7 +61,7 @@ type Refresher struct {
 	// pages are read concurrently, so they are counted atomically.
 	run     monitor.Run
 	details struct{ fetched, cached, failed atomic.Int32 }
-	unknown map[[2]string]bool // source and allergen name: those logged in this refresh, see logUnknown
+	unknown map[[2]string]bool // source and allergen name: those seen in this refresh, see noteUnknown
 
 	// What FOOD2050's freshness depends on: when the last refresh of everything ended, and the
 	// canteens that failed then and haven't loaded since.
@@ -355,9 +357,10 @@ func stopped(ctx context.Context, err error) bool {
 	return ctx.Err() != nil && errors.Is(err, context.Canceled)
 }
 
-// logUnknown warns about the allergens of a day's dishes that the page doesn't show, as the
-// source names them in a way this program doesn't know: once per refresh for each name.
-func (r *Refresher) logUnknown(source, canteen string, dishes []menu.Dish) {
+// noteUnknown notes the allergens of a day's dishes that the source names in a way this program
+// doesn't know, for the operator to decide on the admin page, and warns about each new one. One that
+// can't be noted is warned about once per refresh.
+func (r *Refresher) noteUnknown(source, canteen string, dishes []menu.Dish) {
 	for _, d := range dishes {
 		for _, name := range d.UnknownAllergens {
 			if key := [2]string{source, name}; !r.unknown[key] {
@@ -365,7 +368,13 @@ func (r *Refresher) logUnknown(source, canteen string, dishes []menu.Dish) {
 					r.unknown = map[[2]string]bool{}
 				}
 				r.unknown[key] = true
-				r.Log.Warn("unknown allergen, not shown: add it to internal/menu/normalize.go", "source", source, "name", name, "canteen", canteen, "dish", d.Name.DE)
+				added, err := r.Allergens.Note(name, source, canteen, d.Name.DE, r.run.Start)
+				switch {
+				case err != nil:
+					r.Log.Warn("unknown allergen, can't be noted for the admin page", "err", err, "source", source, "name", name, "canteen", canteen, "dish", d.Name.DE)
+				case added:
+					r.Log.Warn("unknown allergen: decide on the admin page what it is", "source", source, "name", name, "canteen", canteen, "dish", d.Name.DE)
+				}
 			}
 		}
 	}
@@ -404,7 +413,7 @@ func (r *Refresher) refreshETH(ctx context.Context, from, to time.Time) {
 				first = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, r.Zone)
 			}
 			for _, day := range menus[c.ETH] {
-				r.logUnknown("ETH", c.ID, slices.Concat(day.Lunch.Dishes, day.Dinner.Dishes))
+				r.noteUnknown("ETH", c.ID, slices.Concat(day.Lunch.Dishes, day.Dinner.Dishes))
 			}
 			// Before the menus are replaced, which has pages made anew (see menu.Store.Changes).
 			r.Store.MarkFetched(c.ID, r.run.Start)
@@ -675,7 +684,7 @@ func (r *Refresher) food2050Week(ctx context.Context, c catalog.Canteen, weekSta
 			for _, it := range list {
 				meal.Dishes = append(meal.Dishes, it.Dish)
 			}
-			r.logUnknown("FOOD2050", c.ID, meal.Dishes)
+			r.noteUnknown("FOOD2050", c.ID, meal.Dishes)
 			days[date] = day
 		}
 	}

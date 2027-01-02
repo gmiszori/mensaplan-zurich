@@ -79,8 +79,8 @@ func AllergenSet(names []string) []string {
 }
 
 // UnknownAllergens lists the names that are neither one of the 14 allergens nor left out on
-// purpose. A dish that has one contains something the page doesn't say, so they are logged (see
-// refresh.Refresher).
+// purpose. A dish that has one contains something the page can't name until the operator decides what
+// it is (see AllergenNames).
 func UnknownAllergens(names []string) []string {
 	var out []string
 	for _, n := range names {

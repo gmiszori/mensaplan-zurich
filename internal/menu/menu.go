@@ -37,8 +37,9 @@ type Dish struct {
 	Nutrition   *Nutrition `json:"nutrition,omitempty"` // nil if the source published none
 
 	// UnknownAllergens are the source's allergen names that Allergens lacks because this program
-	// doesn't know them (see the function of that name), for the log of the refresh. Not saved.
-	UnknownAllergens []string `json:"-"`
+	// doesn't know them (see the function of that name). What they stand for is decided on the admin
+	// page (see AllergenNames).
+	UnknownAllergens []string `json:"unknownAllergens,omitempty"`
 }
 
 // Nutrition is what a dish contains per 100 g, and the portion's weight, 0 when the source

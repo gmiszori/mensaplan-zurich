@@ -29,9 +29,11 @@ var files embed.FS
 type Server struct {
 	Catalog *catalog.Catalog
 	Store   *menu.Store
-	Photos  http.Handler
-	Zone    *time.Location
-	Log     *slog.Logger
+	// Allergens, if set, knows what the sources' other allergen names stand for.
+	Allergens *menu.AllergenNames
+	Photos    http.Handler
+	Zone      *time.Location
+	Log       *slog.Logger
 	// StaleAfter is how old a source's last successful refresh may be before /healthz lists
 	// it as stale.
 	StaleAfter time.Duration
@@ -230,6 +232,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	s.sendDay(w, r, key, kept, now, func() pageData { return s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now) }, q.Get("dish"))
 }
 
+// menuChanges counts the changes to what the pages show: the menus, and the names of allergens.
+func (s *Server) menuChanges() uint64 { return s.Store.Changes() + s.Allergens.Changes() }
+
 // sendDay answers with the page that build decides on, from the pages kept if it is one of them
 // (see pageKey), and with the preview of a dish if its link names one (see share.js).
 func (s *Server) sendDay(w http.ResponseWriter, r *http.Request, key string, kept bool, now time.Time, build func() pageData, dish string) {
@@ -240,7 +245,7 @@ func (s *Server) sendDay(w http.ResponseWriter, r *http.Request, key string, kep
 	}
 	lang := r.URL.Query().Get("lang")
 	if kept {
-		page, err := s.pages.get(key, now, s.Store.Changes, func() (*renderedPage, error) { return s.renderKept(data()) })
+		page, err := s.pages.get(key, now, s.menuChanges, func() (*renderedPage, error) { return s.renderKept(data()) })
 		if err != nil {
 			s.sendPage(w, r, nil, nil, err)
 			return

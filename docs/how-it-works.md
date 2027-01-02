@@ -5,7 +5,7 @@
 Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄──────────── ETH menu API
                                      (Go, one binary) ◄──────────── app.food2050.ch (UZH and other ZFV canteens)
                                             │         ◄──────────── sv-gastronomie.ch (weights of ETH's portions)
-                                            └─ data/menus.json, data/photos/, data/monitor.json, data/logs/, data/sync/, data/archive/
+                                            └─ data/menus.json, data/photos/, data/monitor.json, data/logs/, data/sync/, data/archive/, data/allergens.json
 ```
 
 1. **Fetching.** On every full hour and whenever a canteen opens for lunch or dinner, the program
@@ -96,7 +96,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 |-----------|------|
 | `main.go` | Starts everything: the refresher in the background and the web server. |
 | `internal/catalog/` | The list of canteens (`canteens.json`): name, campus, address and where each menu comes from. **Add or fix a canteen here.** |
-| `internal/menu/` | The data model (day, meal, dish), the store that saves `data/menus.json`, and clean-up of allergen names and ALL-CAPS names. |
+| `internal/menu/` | The data model (day, meal, dish), the store that saves `data/menus.json`, and clean-up of allergen names and ALL-CAPS names. Allergen names it doesn't know are kept in `data/allergens.json` (`allergens.go`): the admin page lists them under Menus, to say whether each is another word for an allergen, a new one or none. Until then, the dish only says "more allergens". |
 | `internal/eth/` | Reads ETH's weekly menu plans in English and German. |
 | `internal/sv/` | Reads the weights of the portions at ETH's canteens from SV Group's website, as a guest like every visitor there. `sv` in `canteens.json` has the ids. |
 | `internal/food2050/` | Reads FOOD2050 weekly pages and dish pages (prices, photo, nutrition values) by decoding the Next.js data in them. |
@@ -161,12 +161,14 @@ every minute and has six parts:
   of this week and the 3 before against their average, the number of sync chains, and where in the site's script errors happened.
 - **Features**: the settings and features in use, from the same statistics: a chart for each, with its
   share per day.
-- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did (pointing
-  at one shows it, a click keeps it shown), and the photos whose download fails, and why. Buttons fetch the menus of one canteen, all that failed or
-  everything again at once, and those photos: one refresh at a time, and only so many in a row.
-- **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of all
-  dishes that can be searched, with the days each was served (`/admin/saved.json`); and what else the
-  data directory holds.
+- **Menus**: how each source did in the refreshes of the last 7 days, what each refresh did
+  (pointing at one shows it, a click keeps it shown), and the photos whose download fails, and why.
+  Buttons fetch the menus of one canteen, all that failed or everything again at once, and those
+  photos: one refresh at a time, and only so many in a row. Below, the allergen names the site
+  doesn't know, each with what it stands for.
+- **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of
+  all dishes that can be searched, with the days each was served (`/admin/saved.json`); and what
+  else the data directory holds.
 - **Server**: the latest warnings and errors (10 lines, and 10 more with each *Show more*), the load
   (requests, server errors, page time, memory and CPU, for up to 7 days), the storage the data
   directory takes, and totals per day.

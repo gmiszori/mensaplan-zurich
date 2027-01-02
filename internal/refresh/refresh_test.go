@@ -893,8 +893,8 @@ func TestStoppedRefresh(t *testing.T) {
 	}
 }
 
-// Each allergen name that isn't known is logged once per refresh and source, however many dishes
-// have it.
+// Each allergen name that isn't known is noted for the admin page and logged once, whoever uses it and
+// however many dishes have it; the dishes keep it. Without the notes, it is logged at every refresh.
 func TestUnknownAllergens(t *testing.T) {
 	r := newTestRefresher(t, nil)
 	var logs bytes.Buffer
@@ -913,6 +913,24 @@ func TestUnknownAllergens(t *testing.T) {
 		}
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})
+	names, err := menu.OpenAllergenNames(filepath.Join(t.TempDir(), "allergens.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Allergens = names
+	r.Once(context.Background())
+	r.Once(context.Background())
+	if n := strings.Count(logs.String(), "unknown allergen"); n != 1 || len(names.List()) != 1 {
+		t.Errorf("%d warnings and %d names, want one of each; log:\n%s", n, len(names.List()), logs.String())
+	}
+	if got := names.List()[0]; got.Name != "Zimt" || got.Source != "ETH" || got.Canteen != "only-eth" || got.Dish != "Soup" || !got.Open {
+		t.Errorf("noted: %+v", got)
+	}
+	if got := r.Store.On(today.Format(time.DateOnly))["a"].Lunch.Dishes[0].UnknownAllergens; fmt.Sprint(got) != "[zimt]" {
+		t.Errorf("the dish's other names: %v", got)
+	}
+	r.Allergens = nil
+	logs.Reset()
 	for refresh := 1; refresh <= 2; refresh++ {
 		r.Once(context.Background())
 		for _, want := range []string{"source=ETH name=Zimt canteen=only-eth dish=Soup", "source=FOOD2050 name=zimt canteen=a dish=Curry"} {

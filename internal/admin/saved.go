@@ -249,8 +249,9 @@ func (p *Page) stored(snap monitor.Snapshot, now time.Time) []storedRow {
 		{"Menus the site shows", "menus.json", span(p.Store.Dates()), bytesText(size.Menus)},
 		{"Menus of past days", "archive/", span(p.archived()), bytesText(size.Archive)},
 		{"Dish photos", "photos/", count(p.Photos.Status().Files) + " files, for the dishes on the menus", bytesText(size.Photos)},
+		{"Other allergen names", "allergens.json", counted(len(p.Allergens.List()), "name") + ", and what they stand for", ""},
 		{"Sync chains", "sync/", counted(chains, "chain") + ", encrypted: only the visitors' devices can read them", ""},
 		{"Statistics and refreshes", "monitor.json", fmt.Sprintf("totals of %s, as shown on this page", counted(len(snap.Days), "day")), ""},
-		{"Warnings and errors", "logs/", "those of the last 30 days", bytesText(size.Other) + " with the two above"},
+		{"Warnings and errors", "logs/", "those of the last 30 days", bytesText(size.Other) + " with the three above"},
 	}
 }

@@ -1,7 +1,7 @@
 // The parts of the page that show what the server knows; the rest never changes, or is drawn from
 // the charts' data.
 const MANAGE = ['#live-fetch', '#live-photos'];
-const LIVE = ['.tabs a[href="#overview"]', '.tabs a[href="#menus"]', '#live-status', '#live-logs', '#live-days', '#live-features-note', '#live-stored', '#live-errors', '.page-meta', ...MANAGE];
+const LIVE = ['.tabs a[href="#overview"]', '.tabs a[href="#menus"]', '#live-status', '#live-logs', '#live-days', '#live-features-note', '#live-stored', '#live-errors', '#live-allergens', '.page-meta', ...MANAGE];
 const written = new Map(); // by part: its HTML as the server wrote it, without what was opened or marked since
 const answered = new Map(); // by part: the number of the latest update shown in it
 let updates = 0;
@@ -21,7 +21,15 @@ function swap(selector, page) {
   const key = (el) => [el.tagName, el.getAttribute('href'), el.closest('[data-id]')?.dataset.id, JSON.stringify(el.dataset)].join(' ');
   const focused = part.contains(document.activeElement) ? document.activeElement : null;
 
+  const edited = part.querySelectorAll('form[data-edited]');
   part.replaceChildren(...next.childNodes);
+  // What was chosen and typed in a form but not sent yet.
+  for (const was of edited) {
+    const form = part.querySelector(`[data-id="${CSS.escape(was.closest('[data-id]').dataset.id)}"] form`);
+    if (!form) continue;
+    form.dataset.edited = '';
+    for (const el of was.querySelectorAll('[data-field]')) form.elements[el.name].value = el.value;
+  }
 
   for (const d of part.querySelectorAll('details')) {
     if (!open.has(d.dataset.id)) continue;

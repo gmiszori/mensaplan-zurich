@@ -110,6 +110,11 @@ func main() {
 		log.Fatal(err)
 	}
 
+	allergens, err := menu.OpenAllergenNames(filepath.Join(dir, "allergens.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	// The photo source: a 1200x800 picture in a colour of its own for every address.
 	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := fnv.New32a()
@@ -141,7 +146,7 @@ func main() {
 		log.Fatal(err)
 	}
 	site := &web.Server{
-		Catalog: cat, Store: store, Zone: zone, Log: logger, Release: Release, History: past,
+		Catalog: cat, Store: store, Allergens: allergens, Zone: zone, Log: logger, Release: Release, History: past,
 		Photos: photoHandler, StaleAfter: 6 * time.Hour,
 	}
 	if err := writeHistory(filepath.Join(dir, "monitor.json"), zone); err != nil {
@@ -164,7 +169,7 @@ func main() {
 	mon.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "photo unavailable", http.StatusBadGateway)
 	})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/photos/aa.jpg", nil))
-	t := &controls{store: store, catalog: cat, photoSource: source.URL, warnings: slog.New(mon.Logs)}
+	t := &controls{store: store, allergens: allergens, catalog: cat, photoSource: source.URL, warnings: slog.New(mon.Logs)}
 	site.Stats = &stats.Handler{Count: t.countStats, Bits: 8, Place: web.ErrorPlace} // solved at once: the tests wait only seconds
 	syncChains, err := chains.Open(filepath.Join(dir, "sync"), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -173,7 +178,7 @@ func main() {
 	syncChains.Bits = 8
 	site.Sync = syncChains
 	site.Admin = &admin.Page{
-		Monitor: mon, Photos: photoHandler, Store: store, Catalog: cat, Zone: zone, Release: "test",
+		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zone, Release: "test",
 		StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: logger,
 		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine,
 	}
@@ -357,6 +362,7 @@ func lastWeek(dir string, cat *catalog.Catalog, zone *time.Location) (*archive.A
 type controls struct {
 	site        http.Handler
 	store       *menu.Store
+	allergens   *menu.AllergenNames
 	catalog     *catalog.Catalog
 	photoSource string
 	warnings    *slog.Logger // the admin page's list
@@ -391,6 +397,17 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.edit(w, day, func(d *menu.Day) {
 			d.Lunch.Dishes = append([]menu.Dish{}, d.Lunch.Dishes...)
 			d.Lunch.Dishes[0].Allergens = nil
+			if r.URL.Query().Has("known") { // and back
+				d.Lunch.Dishes[0].Allergens = []string{"gluten"}
+			}
+		})
+		return
+	case "/__test/allergen": // a name that the site doesn't know, on that day's first lunch dish
+		day, name := r.URL.Query().Get("day"), r.URL.Query().Get("name")
+		c.edit(w, day, func(d *menu.Day) {
+			d.Lunch.Dishes = append([]menu.Dish{}, d.Lunch.Dishes...)
+			d.Lunch.Dishes[0].UnknownAllergens = []string{name}
+			_, _ = c.allergens.Note(name, "ETH", c.catalog.Canteens[0].ID, d.Lunch.Dishes[0].Name.DE, time.Now())
 		})
 		return
 	case "/__test/fetched":

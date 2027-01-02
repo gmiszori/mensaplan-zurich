@@ -29,7 +29,7 @@
       <a href="#overview">Overview{{if .Problems}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
       <a href="#visitors">Visitors</a>
       <a href="#features">Features</a>
-      <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
+      <a href="#menus">Menus{{if or .Failing .Empty .Photos.Failures .OpenAllergens}}<span class="dot critical" aria-hidden="true"></span><span class="sr-only"> (something needs a look)</span>{{end}}</a>
       <a href="#data">Data</a>
       <a href="#server">Server</a>
     </nav>
@@ -62,6 +62,9 @@
         {{- end}}
         {{- with .Photos.Failures}}
         <p class="notice-line"><strong>{{len .}} failing {{if eq (len .) 1}}photo{{else}}photos{{end}}</strong> on the menus: <a href="#h-photos">look</a></p>
+        {{- end}}
+        {{- with .OpenAllergens}}
+        <p class="notice-line"><strong>{{.}} unknown allergen {{if eq . 1}}name{{else}}names{{end}}</strong> on the menus: <a href="#h-allergens">decide</a></p>
         {{- end}}
         {{- if .Unseen.Text}}
         <p class="notice-line"><strong>Not acknowledged</strong> {{.Unseen.Text}}</p>
@@ -310,6 +313,41 @@
       </div>
     </section>
   </div>
+  <section class="panel" aria-labelledby="h-allergens">
+    <h2 id="h-allergens">Allergen names <small>that a canteen uses and the site doesn't know; until you decide, its dishes only say "more allergens"</small></h2>
+    <p class="allergens-status" role="status"></p>
+    <div id="live-allergens">
+    {{- if .Allergens}}
+      <ul class="allergen-names">
+        {{- range .Allergens}}
+        <li data-id="{{.Key}}">
+          <form method="post" action="/admin/allergen" data-name="{{.Name}}">
+            <input type="hidden" name="name" value="{{.Key}}">
+            <div class="allergen-name"><span class="status {{if .Open}}closed{{else}}open{{end}}">{{.Name}}</span> <span class="muted">{{.Where}} <span class="when">({{.Since}})</span></span></div>
+            <div class="allergen-as">
+              <select class="search" name="as" data-field="as" aria-label="What {{.Name}} is">
+                <option value="">Not decided yet</option>
+                <optgroup label="Another word for">
+                  {{- range .Same}}
+                  <option value="{{.Value}}"{{if .Chosen}} selected{{end}}>{{.Label}}</option>
+                  {{- end}}
+                </optgroup>
+                <option class="is-new" value="{{.New.Value}}"{{if .New.Chosen}} selected{{end}}>{{.New.Label}}</option>
+                <option value="{{.None.Value}}"{{if .None.Chosen}} selected{{end}}>{{.None.Label}}</option>
+              </select>
+              <span class="allergen-text">
+                <label>English <input class="search" name="en" data-field="en" value="{{.EN}}" maxlength="40" autocomplete="off"></label>
+                <label>German <input class="search" name="de" data-field="de" value="{{.DE}}" maxlength="40" autocomplete="off"></label>
+              </span>
+              <button class="btn" type="submit" aria-label="Save {{.Name}}">Save</button>
+            </div>
+          </form>
+        </li>
+        {{- end}}
+      </ul>
+    {{- else}}<p class="empty"><span class="status open">None so far</span></p>{{end}}
+    </div>
+  </section>
 </div>
 
 <div class="part" id="data" role="region" aria-labelledby="part-data">

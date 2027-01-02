@@ -60,6 +60,8 @@ async function startSite() {
     change: (day) => fetch(`${url}/__test/change?day=${day}`, { method: 'POST' }).then((r) => r.text()),
     photo: (day) => fetch(`${url}/__test/photo?day=${day}`, { method: 'POST' }).then((r) => r.text()),
     unknown: (day) => fetch(`${url}/__test/unknown?day=${day}`, { method: 'POST' }).then((r) => r.text()),
+    known: (day) => fetch(`${url}/__test/unknown?day=${day}&known`, { method: 'POST' }).then((r) => r.text()),
+    allergen: (day, name) => fetch(`${url}/__test/allergen?${new URLSearchParams({ day, name })}`, { method: 'POST' }).then((r) => r.text()),
     fetched: (at) => fetch(`${url}/__test/fetched?at=${at}`, { method: 'POST' }),
     mode: (query = '') => fetch(`${url}/__test/mode?${query}`, { method: 'POST' }),
     log: () => fetch(`${url}/__test/log`).then((r) => r.json()),

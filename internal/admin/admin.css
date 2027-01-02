@@ -295,6 +295,20 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   .target .btn { grid-area: auto; }
 }
 
+/* The allergen names to decide on (allergens.js). Only a new allergen needs its two names. */
+.allergens-status { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+.allergens-status:empty { display: none; }
+.allergen-names { list-style: none; }
+.allergen-names form { display: grid; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.allergen-name { min-width: 0; font-size: 0.8rem; overflow-wrap: anywhere; }
+.allergen-name .status { font-size: 0.9rem; font-weight: 600; white-space: normal; }
+.allergen-as, .allergen-text { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.allergen-as .search { width: auto; max-width: 100%; padding: 7px 14px; font-size: 0.85rem; }
+.allergen-text label { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-sub); }
+.allergen-text .search { width: 140px; }
+.allergen-as:not(:has(.is-new:checked)) .allergen-text { display: none; }
+@media (min-width: 1000px) { .allergen-names form { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } }
+
 /* ---------- The saved menus (saved.js) ---------- */
 .saved-controls .search { width: auto; padding: 8px 14px; font-size: 0.85rem; }
 .saved-day { display: flex; align-items: center; gap: 8px; }
