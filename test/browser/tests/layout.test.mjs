@@ -481,6 +481,10 @@ inEachBrowser((t) => {
         await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
         const seen = await page.evaluate(async () => {
           const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+          // A slow computer may take longer to scroll than any fixed time.
+          const until = async (done) => {
+            for (const start = performance.now(); !done() && performance.now() - start < 5000;) await new Promise(requestAnimationFrame);
+          };
           const bar = document.getElementById('topbar');
           const height = bar.offsetHeight;
           // How much of the bar shows: below the window's top, or behind the clock above it.
@@ -498,7 +502,8 @@ inEachBrowser((t) => {
             return most;
           };
           scrollTo(0, 600);
-          await wait(300);
+          await until(() => shows() <= 0);
+          await wait(300); // the page rests
           const star = [...document.querySelectorAll('.canteen:not([hidden]) [data-favourite]')].find((el) => el.getBoundingClientRect().top > 100);
           const starred = await during(() => star.click());
           const first = document.querySelector('.canteen:not([hidden])').contains(star);
@@ -507,11 +512,13 @@ inEachBrowser((t) => {
           const unstarred = await during(() => star.click());
           const far = scrollY;
           await during(() => star.click());
+          const place = () => [Math.round(bar.getBoundingClientRect().bottom), getComputedStyle(bar).opacity];
           scrollBy(0, -20);
-          await wait(400);
-          const up = [Math.round(bar.getBoundingClientRect().bottom), getComputedStyle(bar).opacity];
-          scrollTo(0, 0);
+          await until(() => `${place()}` === '20,1');
           await wait(300);
+          const up = place();
+          scrollTo(0, 0);
+          await until(() => Math.round(bar.getBoundingClientRect().top) === 0);
           return { height, starred, first, top, y, unstarred, far, up, end: Math.round(bar.getBoundingClientRect().top) };
         });
         const what = `${app ? 'app' : 'phone'}: ${JSON.stringify(seen)}`;

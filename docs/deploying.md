@@ -78,7 +78,8 @@ git push origin v1.0.0
 ```
 
 The Release workflow then creates the GitHub Release, listing the commits since the previous
-tag. It fails if the tag and `VERSION` differ.
+tag. It first waits for CI to pass on that commit, and fails if CI did, or if the tag and
+`VERSION` differ.
 
 What a release brings for visitors is in `internal/web/changelog.json`, newest first, in English
 and German: `features` are what is new, `fixes` the problems of released versions that it fixes.

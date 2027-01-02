@@ -93,13 +93,18 @@ export async function launch(t, options = PHONE) {
     });
   };
   await attach(await start());
-  session.reopen = async () => {
+  const closeContext = async () => {
+    // A request a test answers itself (route) may still be on its way: closing isn't its failure.
+    await session.context.unrouteAll({ behavior: 'ignoreErrors' });
     await session.context.close();
+  };
+  session.reopen = async () => {
+    await closeContext();
     await attach(await start());
     return session.page;
   };
   session.close = async () => {
-    await session.context.close();
+    await closeContext();
     rmSync(dir, { recursive: true, force: true });
   };
   return session;

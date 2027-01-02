@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  actions: read # how CI went
 
 jobs:
   release:
@@ -21,6 +22,23 @@ jobs:
           persist-credentials: false # nothing here pushes
       # The VERSION file is what the running site reports, so it must match the tag.
       - run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME" || (echo "VERSION is $(cat VERSION), tag is $GITHUB_REF_NAME" && exit 1)
+      # The tag is pushed right after the commit, so CI may still be running: a release only
+      # follows once it has passed.
+      - name: Wait for CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          for _ in $(seq 80); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&head_sha=$commit" --jq '.workflow_runs[0] | "\(.status) \(.conclusion)"')
+            case "$result" in
+              'completed success') exit 0 ;;
+              completed*) echo "::error::CI of $commit: $result. Run its failed jobs again, then this one."; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo "::error::CI of $commit hasn't passed after 40 minutes: $result"
+          exit 1
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
