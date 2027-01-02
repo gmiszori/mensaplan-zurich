@@ -709,9 +709,11 @@ html[data-no-footer] main { padding-bottom: var(--dock-room); }
   padding-top: 18px; padding-bottom: 18px;
 }
 .endorse { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; white-space: nowrap; }
-/* On phones the time has a line of its own, with the links left and right below it. */
+/* On phones the time and the note that the site is unofficial have a line of their own each, with the
+   links left and right below them. */
 @media (max-width: 699px) {
-  .footer-inner > span:first-child { flex-basis: 100%; text-align: center; }
+  .footer-inner > span:not(.endorse) { flex-basis: 100%; text-align: center; }
+  .unofficial { margin-top: -8px; }
 }
 .endorse a { color: var(--text); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 @media (hover: hover) { .endorse a:hover { text-decoration-thickness: 2px; } }

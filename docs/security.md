@@ -25,7 +25,7 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   it, each device derives (HKDF-SHA-256) the chain's 128-bit ID and the AES-256-GCM key its
   settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, a
   counter of their changes, and the day of the last use: no devices, no addresses, nothing readable.
-  The file system also notes when it last changed a chain's file. A chain unused for six months is
+  The file system also notes when it last changed a chain's file. A chain unused for three months is
   deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
   the ID is known only to the chain's devices. A new chain costs a puzzle (as usage reports do),
   at most 30 are made at once and then one every 5 seconds, a chain holds at most 12 KB and there
@@ -34,10 +34,11 @@ What protects the site, its server and its visitors. To report a vulnerability, 
 - **Waiting for changes is limited.** A device with the page in view keeps one request open, which
   the server answers when another device changes the chain. Such a request costs an open
   connection and no work. At most 500 wait at a time, and 10 of one chain, well below the
-  connections the containers may have (2048 each); a chain that doesn't exist can't be waited for,
+  connections the containers may have (16,384 each); a chain that doesn't exist can't be waited for,
   and making one costs a puzzle. A device refused asks again after a few seconds, then ever more
   rarely, up to every 5 minutes or so. One chain can be changed 30 times at once and then every
-  2 seconds, so it can't use up what all chains share. Who waits for which chain is known only in
+  2 seconds, and read or waited for 120 times and then twice a second, so it can't use up what all
+  chains share. Who waits for which chain is known only in
   memory, while they wait.
 - **Anonymous statistics only** (with `STATS=on`). `POST /api/stats` takes a report of at most
   1 KB with a fixed set of fields and values (anything else is refused), only from the site's

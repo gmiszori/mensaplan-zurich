@@ -1,10 +1,12 @@
 package food2050
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -419,6 +421,24 @@ func TestWeekNotADate(t *testing.T) {
 	}
 	if len(days) != 2 || len(days["2026-10-26"]) != 1 || len(days["2026-10-29"]) != 1 {
 		t.Errorf("days %q, want the two dates", keys(days))
+	}
+}
+
+// A dish that can't be read is left out and logged, and the day keeps its others.
+func TestBrokenDish(t *testing.T) {
+	client, page := serve(t, embed(`1:{"__typename":"OutletMenuChannelCalendarRangeDay","from":{"dateLocal":"2026-10-26T00:00:00+01:00"},"menuItems":[`+
+		`{"id":"1","served":{"name":"Curry"}},{"id":"2","served":{"name":["not","a","name"]}},{"id":"3","served":{"name":"Soup"}}]}`+"\n"))
+	var logs bytes.Buffer
+	client.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	days, err := client.Week(context.Background(), page, time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := days["2026-10-26"]; len(got) != 2 || got[0].Dish.Name.DE != "Curry" || got[1].Dish.Name.DE != "Soup" {
+		t.Errorf("dishes %+v, want the two that can be read", got)
+	}
+	if n := strings.Count(logs.String(), "can't be read"); n != 1 {
+		t.Errorf("%d warnings, want 1:\n%s", n, logs.String())
 	}
 }
 

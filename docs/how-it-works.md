@@ -13,7 +13,9 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    if the saved menus of some canteen are older than an hour. The footer's "last updated" is the
    time of the canteen that was last fetched the longest ago. ETH has a
    JSON API. FOOD2050 has no API, so the program reads the data its pages embed for the
-   browser. If a source is down, the menus it delivered earlier stay.
+   browser. If a source is down, the menus it delivered earlier stay. So do those that suddenly are
+   missing in its answer (a canteen's lunch or dinner on FOOD2050, or a canteen at ETH), for three
+   hours: after that, they count as cancelled.
 
    ETH has nutrition values per 100 g only. SV Group, which runs most of ETH's canteens, has the
    portions' weights on its website, so each refresh also reads those, with one request for all
@@ -35,7 +37,8 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    listed under "No lunch" or "No dinner" when they don't.
 3. **Showing.** The server renders the HTML from the stored menus, the same for every visitor,
    with every text in English and German. It uses a page again for up to a minute, as long as the
-   menus stay the same (`rendered.go`). In the browser, `boot.js` sets the
+   menus stay the same, and compresses it only once (`rendered.go`, `gzip.go`); only the link
+   preview differs when a link names a dish. In the browser, `boot.js` sets the
    language (the saved one, else the browser's) and theme before anything is drawn. `app.js` then
    applies the other settings (prices, filters, favourites, starred dishes) while placeholder
    cards show, filters instantly as you type or change settings, and animates opening dishes. The
@@ -104,7 +107,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/monitor/` | Counts requests (by kind of route, status and duration), memory and CPU per minute for 7 days, and daily totals for 90 days, saved in `data/monitor.json`. Keeps the latest warnings and errors in memory, and those of the last 30 days in `data/logs/`. Nothing about visitors. |
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |
-| `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after six months unused. |
+| `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after three months unused. |
 | `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), and the saved menus (`saved.go`). `app/` holds the parts of its `admin.js`. |
 | `internal/web/` | The web server: routes, all texts in English and German, the page templates, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments, the JavaScript also without its indentation, so no string in it may go over several lines (a test checks). |
 | `internal/script/` | Joins the parts of `app.js` and `admin.js`. |

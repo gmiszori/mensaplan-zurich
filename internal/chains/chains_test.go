@@ -139,9 +139,9 @@ func TestExpire(t *testing.T) {
 			t.Fatalf("new chain: %d", a.code)
 		}
 	}
-	// One is used again five months later, the other not; a month after that, the unused one
+	// One is used again two months later, the other not; a month after that, the unused one
 	// is gone.
-	now = now.AddDate(0, 5, 0)
+	now = now.AddDate(0, 2, 0)
 	call(h, http.MethodPost, "/api/sync/pull", map[string]any{"id": id})
 	now = now.AddDate(0, 1, 5)
 	if err := h.expire(); err != nil {
@@ -338,6 +338,36 @@ func TestChangeLimit(t *testing.T) {
 	now = now.Add(4 * time.Second)
 	if a := call(h, http.MethodPost, "/api/sync/push", map[string]any{"id": id, "rev": rev, "data": blob}); a.code != http.StatusOK {
 		t.Errorf("a few seconds later: %d", a.code)
+	}
+}
+
+// Nor can one chain be read, or waited for, so often that the others can't be.
+func TestReadLimit(t *testing.T) {
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	h := newHandler(t, &now)
+	call(h, http.MethodPost, "/api/sync/push", solved(h, id))
+	call(h, http.MethodPost, "/api/sync/push", solved(h, other))
+	answered := 0
+	for i := range 2000 {
+		target := "/api/sync/pull"
+		if i%2 == 1 {
+			target = "/api/sync/wait" // for another version than the device has, so it answers at once
+		}
+		if call(h, http.MethodPost, target, map[string]any{"id": id, "rev": 7}).code == http.StatusOK {
+			answered++
+		}
+	}
+	if answered != 120 {
+		t.Errorf("%d answers at once, want the burst of 120", answered)
+	}
+	for _, target := range []string{"/api/sync/pull", "/api/sync/wait"} {
+		if a := call(h, http.MethodPost, target, map[string]any{"id": other, "rev": 7}); a.code != http.StatusOK {
+			t.Errorf("%s of another chain: %d", target, a.code)
+		}
+	}
+	now = now.Add(time.Second)
+	if a := call(h, http.MethodPost, "/api/sync/pull", map[string]any{"id": id}); a.code != http.StatusOK {
+		t.Errorf("a second later: %d", a.code)
 	}
 }
 

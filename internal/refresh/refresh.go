@@ -4,8 +4,9 @@
 // hour, so restarting fetches nothing again soon after a refresh.
 //
 // A source that fails leaves the menus it delivered earlier untouched, so a website being
-// down for a while only means slightly older data, never an empty app. The same goes for a
-// FOOD2050 page that suddenly has no dishes for a week it had dishes for. A source that answers
+// down for a while only means slightly older data, never an empty app. The same goes for the lunch
+// or dinner of a FOOD2050 canteen that suddenly has no dishes for a week it had dishes for, and for
+// a canteen that ETH leaves out, for some hours (see missingFor). A source that answers
 // but has no menus at all for three weeks counts as failed too: that happens when its API or
 // website changed, not because every canteen closed. And so does one whose answer makes this
 // program panic.
@@ -51,7 +52,8 @@ type Refresher struct {
 	Zone     *time.Location   // Europe/Zurich
 	Log      *slog.Logger
 
-	emptyRuns map[string]int // "canteen/meal" -> refreshes in a row its FOOD2050 page had no dishes
+	emptyRuns map[string]int       // "canteen/meal" -> refreshes in a row its FOOD2050 page had no dishes
+	missing   map[string]time.Time // since when menus are missing that were there before, see missingLong
 
 	// The refresh running now, for Monitor. Only Once and what it calls write run; the detail
 	// pages are read concurrently, so they are counted atomically.
@@ -173,6 +175,25 @@ func (r *Refresher) toRefetch() []string {
 // /healthz lists it as empty (one to three hours). FOOD2050 sometimes answers with empty weeks
 // for a few minutes (seen around midnight), which shouldn't set off an alarm.
 const emptyAfter = 3
+
+// missingFor is how long menus that suddenly are missing at their source are kept: most likely the
+// answer is broken (FOOD2050's CDN has served empty copies of full pages for an hour). After that,
+// the canteen must have cancelled them.
+const missingFor = 3 * time.Hour
+
+// missingLong notes that the menus called key are missing, and reports whether they have been for
+// missingFor. They no longer are once key is deleted from r.missing.
+func (r *Refresher) missingLong(key string) bool {
+	since, noted := r.missing[key]
+	if !noted {
+		if r.missing == nil {
+			r.missing = map[string]time.Time{}
+		}
+		since = time.Now()
+		r.missing[key] = since
+	}
+	return time.Since(since) >= missingFor
+}
 
 // Run refreshes on every full hour and at every opening time in today's menus, and when Fetch or
 // PhotoGone asks for it, until ctx is cancelled. It starts with a refresh only if some canteen's
@@ -369,17 +390,41 @@ func (r *Refresher) refreshETH(ctx context.Context, from, to time.Time) {
 		return
 	}
 	r.addPortions(ctx, menus)
+	var kept []string
 	for _, c := range r.Catalog.Canteens {
 		if c.ETH != 0 {
+			first := from
+			if key := "eth/" + c.ID; len(menus[c.ETH]) > 0 || !r.hasMenus(c.ID, from, to) {
+				delete(r.missing, key)
+			} else if !r.missingLong(key) {
+				kept = append(kept, c.ID)
+				continue
+			} else { // the days before today did have them
+				now := time.Now().In(r.Zone)
+				first = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, r.Zone)
+			}
 			for _, day := range menus[c.ETH] {
 				r.logUnknown("ETH", c.ID, slices.Concat(day.Lunch.Dishes, day.Dinner.Dishes))
 			}
 			// Before the menus are replaced, which has pages made anew (see menu.Store.Changes).
 			r.Store.MarkFetched(c.ID, r.run.Start)
-			r.Store.Replace(c.ID, from.Format(time.DateOnly), to.Format(time.DateOnly), menus[c.ETH])
+			r.Store.Replace(c.ID, first.Format(time.DateOnly), to.Format(time.DateOnly), menus[c.ETH])
 		}
 	}
+	if len(kept) > 0 {
+		r.Log.Warn("ETH suddenly has no menus of some canteens, keeping the previous ones", "canteens", kept)
+	}
 	r.Store.MarkUpdated("eth", time.Now())
+}
+
+// hasMenus reports whether the store has menus of a canteen on any day from first to last.
+func (r *Refresher) hasMenus(canteen string, first, last time.Time) bool {
+	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
+		if _, ok := r.Store.On(d.Format(time.DateOnly))[canteen]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // refreshFood2050 fetches each FOOD2050 canteen that r.run includes, week by week. A
@@ -420,20 +465,27 @@ func (r *Refresher) refreshFood2050(ctx context.Context, monday time.Time) {
 				}
 				continue
 			}
-			if page := r.suddenlyEmpty(c, weekStart, pageDishes); page != nil {
-				r.Log.Warn("FOOD2050 page suddenly has no dishes, keeping previous menus", "canteen", c.ID, "meal", page.Meal, "week", weekStart.Format(time.DateOnly), "url", page.URL)
-				if problem[c.ID] == "" {
-					problem[c.ID] = "week " + weekStart.Format(time.DateOnly) + ": " + page.Meal + " page suddenly has no dishes"
+			keeping, served := false, 0
+			for _, page := range c.Food2050 {
+				if r.keepMissing(c, page, weekStart, pageDishes[page.URL], days) {
+					keeping = true
+					r.Log.Warn("FOOD2050 page suddenly has no dishes, keeping previous menus", "canteen", c.ID, "meal", page.Meal, "week", weekStart.Format(time.DateOnly), "url", page.URL)
+					if problem[c.ID] == "" {
+						problem[c.ID] = "week " + weekStart.Format(time.DateOnly) + ": " + page.Meal + " page suddenly has no dishes"
+					}
 				}
-				continue
+				perPage[page.URL] += pageDishes[page.URL]
+				served += pageDishes[page.URL]
+			}
+			dishes += served
+			if keeping && served == 0 {
+				continue // all of it stays as it is
 			}
 			if days != nil {
-				loaded++
 				results = append(results, result{c.ID, weekStart, days})
 			}
-			for page, n := range pageDishes {
-				perPage[page] += n
-				dishes += n
+			if days != nil && !keeping {
+				loaded++
 			}
 		}
 		// A page that loads but has no dishes in any week has most likely moved: FOOD2050
@@ -551,28 +603,41 @@ func pageResults(cat *catalog.Catalog, problem map[string]string, empty []emptyP
 	return pages
 }
 
-// suddenlyEmpty returns the first of a canteen's pages that has no dishes in the week starting
-// at weekStart although the store has dishes for its meal in that week, or nil. Such a page is
-// most likely a broken answer (FOOD2050's CDN has served empty copies of full pages for an
-// hour), so the week counts as failed and keeps its menus. If the page stays empty, the source
-// goes stale; a menu that really moved is noticed that way.
-func (r *Refresher) suddenlyEmpty(c catalog.Canteen, weekStart time.Time, pageDishes map[string]int) *catalog.Food2050Page {
-	for i, page := range c.Food2050 {
-		if pageDishes[page.URL] > 0 {
-			continue
+// keepMissing puts the menus of one of a canteen's pages that the store has for the week starting at
+// weekStart into days, the menus just fetched, if the page suddenly has no dishes (count) in that
+// week, and reports whether it did. The canteen then counts as failed; if the page stays empty, the
+// source goes stale, and a menu that moved is noticed that way. Once they have been missing for
+// missingFor, only the days before today keep theirs, and that is no failure.
+func (r *Refresher) keepMissing(c catalog.Canteen, page catalog.Food2050Page, weekStart time.Time, count int, days map[string]menu.Day) bool {
+	mealOf := func(d *menu.Day) *menu.Meal {
+		if page.Meal == "dinner" {
+			return &d.Dinner
 		}
-		for d := range 7 {
-			day := r.Store.On(weekStart.AddDate(0, 0, d).Format(time.DateOnly))[c.ID]
-			meal := day.Lunch
-			if page.Meal == "dinner" {
-				meal = day.Dinner
-			}
-			if len(meal.Dishes) > 0 {
-				return &c.Food2050[i]
-			}
+		return &d.Lunch
+	}
+	key := c.ID + "/" + page.Meal + "/" + weekStart.Format(time.DateOnly)
+	before := map[string]menu.Meal{}
+	for d := range 7 {
+		date := weekStart.AddDate(0, 0, d).Format(time.DateOnly)
+		day := r.Store.On(date)[c.ID]
+		if meal := *mealOf(&day); len(meal.Dishes) > 0 {
+			before[date] = meal
 		}
 	}
-	return nil
+	if count > 0 || len(before) == 0 {
+		delete(r.missing, key)
+		return false
+	}
+	long := r.missingLong(key)
+	today := time.Now().In(r.Zone).Format(time.DateOnly)
+	for date, meal := range before {
+		if !long || date < today {
+			day := days[date]
+			*mealOf(&day) = meal
+			days[date] = day
+		}
+	}
+	return !long
 }
 
 // food2050Week builds one canteen's menus for one week, and counts the dishes on each of its

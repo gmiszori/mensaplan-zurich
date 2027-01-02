@@ -150,10 +150,13 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 		log.Error("reading the archive failed: no dish is marked new", "err", err)
 	}
 
+	food2050Client := food2050.New(client)
+	food2050Client.Log = log
+
 	// Menus are refreshed in the background; the site serves what the store has meanwhile.
 	refresher := &refresh.Refresher{
 		Catalog: cat, Store: store, Zone: zurich, Log: log,
-		ETH: ethClient, SV: sv.New(client), Food2050: food2050.New(client), Photos: photoHandler, Monitor: mon,
+		ETH: ethClient, SV: sv.New(client), Food2050: food2050Client, Photos: photoHandler, Monitor: mon,
 		Archive: past,
 	}
 	photoHandler.Gone = refresher.PhotoGone

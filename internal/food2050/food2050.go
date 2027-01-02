@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"net/url"
@@ -42,6 +43,8 @@ const Origin = "https://app.food2050.ch"
 
 // Client fetches pages. Use New.
 type Client struct {
+	Log *slog.Logger // optional: told of dishes that can't be read
+
 	http   *http.Client
 	origin *url.URL
 }
@@ -108,7 +111,15 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 		if date < monday || date > sunday || !menu.IsDate(date) {
 			continue
 		}
-		for _, it := range d.MenuItems {
+		for _, raw := range d.MenuItems {
+			// Each by itself: one that can't be read doesn't take the day's others with it.
+			var it menuItem
+			if err := json.Unmarshal(raw, &it); err != nil {
+				if c.Log != nil {
+					c.Log.Warn("FOOD2050 dish can't be read, leaving it out", "url", u, "date", date, "err", err)
+				}
+				continue
+			}
 			if it.recipe() == nil || seen[it.ID] {
 				continue
 			}
@@ -193,7 +204,7 @@ type weekDay struct {
 	From struct {
 		DateLocal string `json:"dateLocal"` // "2026-10-26T00:00:00+01:00"
 	} `json:"from"`
-	MenuItems []menuItem `json:"menuItems"`
+	MenuItems []json.RawMessage `json:"menuItems"` // each a menuItem
 }
 
 type menuItem struct {

@@ -10,7 +10,7 @@
 // From the secret, each device works out the chain's ID and the key that encrypts its settings
 // (HKDF, AES-GCM): the server (see internal/chains) keeps only the encrypted settings under the
 // ID, can't read them, and doesn't know whose they are. Creating a chain costs a puzzle (see
-// stats.js). A device leaves by forgetting the secret; a chain no device opened for six months
+// stats.js). A device leaves by forgetting the secret; a chain no device opened for three months
 // is deleted on the server.
 //
 // A change shows on the other devices at once: each one with the site in view waits at the server
@@ -390,7 +390,7 @@ async function runSync(told) {
       const pulled = await syncCall('pull', { id: keys.id });
       if (left()) return;
       if (pulled.status === 404) {
-        // Deleted after six months unused, or a link to a chain that never was.
+        // Deleted after three months unused, or a link to a chain that never was.
         leaveChain(chain.rev > 0 ? 'syncGone' : 'syncNoChain');
         return;
       }

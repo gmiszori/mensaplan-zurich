@@ -9,6 +9,8 @@
       { "en": "On a slow connection, a day that didn't load can be picked again.", "de": "Bei langsamer Verbindung lässt sich ein Tag, der nicht geladen wurde, nochmals wählen." },
       { "en": "Going back to the page after an update shows the menus again, and a page left open overnight moves on to the new day.", "de": "Nach einem Update zeigt die Seite beim Zurückgehen die Menüs wieder, und eine über Nacht offen gelassene Seite wechselt zum neuen Tag." },
       { "en": "Sync says \"Synced\" only once your last change has been sent.", "de": "Die Synchronisierung sagt erst «Synchronisiert», wenn deine letzte Änderung gesendet ist." },
+      { "en": "A sync chain that no device opens is now deleted after three months instead of six.", "de": "Eine Sync-Kette, die kein Gerät öffnet, wird jetzt nach drei statt sechs Monaten gelöscht." },
+      { "en": "When a canteen cancels its dinner, its lunch stays up to date, and the other way round.", "de": "Streicht eine Mensa das Abendessen, bleibt ihr Mittagessen aktuell, und umgekehrt." },
       { "en": "The search understands \"-nuts\" and \"w/o nuts\" as without nuts.", "de": "Die Suche versteht «-nuts» und «w/o nuts» als ohne Nüsse." }
     ]
   },
