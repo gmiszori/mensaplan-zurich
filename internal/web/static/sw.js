@@ -453,7 +453,8 @@ async function saveStatic(html) {
   const cache = await caches.open(name);
   // Not the launch images (see launchImages in static.go): the page doesn't show them, and
   // there are some 24.
-  const urls = new Set((html.match(/\/static\/[^"'\s]+/g) || [])
+  // Only what the page links to: a dish's description may have such an address in its text, too.
+  const urls = new Set([...html.matchAll(/\s(?:href|src)="(\/static\/[^"]+)"/g)].map(([, path]) => path)
     .filter((path) => !path.startsWith('/static/launch/'))
     .map((path) => new URL(path, self.location).href));
   try {

@@ -50,6 +50,16 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
     clearTimeout(giveUp);
     clearTimeout(slow);
   });
+  // The day shown stays.
+  const stay = () => {
+    switching = null;
+    clearTimeout(giveUp);
+    clearTimeout(slow);
+    fade.cancel();
+    fading = null;
+    root.classList.remove('loading', 'waiting');
+    failed();
+  };
   let html = '';
   let url = href;
   try {
@@ -67,13 +77,7 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
     if (!current()) return; // a newer switch took over
     // sw.js tells when the server can't be reached. Without it, a request that failed does.
     if (!hasWorker() && !/^(status|not saved)/.test(error.message)) setConnection('offline');
-    switching = null;
-    clearTimeout(giveUp);
-    clearTimeout(slow);
-    fade.cancel();
-    fading = null;
-    root.classList.remove('loading', 'waiting');
-    failed();
+    stay();
     return;
   }
   clearTimeout(giveUp);
@@ -81,6 +85,10 @@ async function switchDay(href, push, failed = () => {}, keep = false) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   if (versionOf(doc) !== versionOf(document)) {
     clearTimeout(slow);
+    // Going back may bring this page back just as it was left, with its menus faded out.
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted && current()) stay();
+    });
     location.assign(url);
     return;
   }
@@ -187,7 +195,8 @@ function showDay(doc, keep = false) {
   showAroundMenus(doc, keep);
   grid.replaceChildren(...doc.getElementById('canteens').children);
   cards = [...grid.querySelectorAll('.canteen')];
-  isToday = body.dataset.date === zurichDate();
+  shownOn = zurichDate();
+  isToday = body.dataset.date === shownOn;
   searchText = buildSearchText();
   if (!keep) {
     state.mealPicked = false; // the address has the meal, if one was picked
@@ -231,6 +240,7 @@ function showAroundMenus(doc, keep = false) {
   if (!body.dataset.saved) shownAt = Date.now();
   if (connection === 'offline') showOffline();
   else offlineNotice.hidden = true;
+  const mealKept = keep && dayLinks.some((link) => new URL(link.href).searchParams.has('meal'));
   const days = document.querySelector('.day-list');
   const newDays = doc.querySelector('.day-list');
   if (days && newDays) replaceAnimated(days, newDays);
@@ -238,6 +248,7 @@ function showAroundMenus(doc, keep = false) {
   document.querySelector('.footer-inner > span').replaceWith(doc.querySelector('.footer-inner > span'));
   if (connection !== 'offline') showUpdated();
   dayLinks = [...document.querySelectorAll('[data-day-link]')];
+  if (mealKept) mealOnLinks();
 }
 
 // replaceAnimated puts to in from's place, going on with from's running animations: the days

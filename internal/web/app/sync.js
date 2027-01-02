@@ -43,6 +43,7 @@ const syncPage = dialog.querySelector('[data-page="sync"]');
 // Times of changes are whole seconds, as the chain keeps them.
 const syncClock = () => Math.floor(Date.now() / 1000);
 
+let savedChain = null; // the chain's text in localStorage, as this tab last read or saved it (see followTabs)
 let chain = readChain();
 let syncedAt = 0;
 let syncState = 'pending'; // how the last sync went: synced, pending or failed
@@ -56,7 +57,8 @@ let retryTimer = 0;
 
 function readChain() {
   try {
-    const c = JSON.parse(localStorage.getItem(SYNC_KEY));
+    savedChain = localStorage.getItem(SYNC_KEY);
+    const c = JSON.parse(savedChain);
     if (c && typeof c.secret === 'string' && c.items && c.times) {
       // From before the goals: what they are now came from "Cheapest first" (see MIGRATIONS), and
       // is as old as that. As a new change, it would win over goals chosen on another device.
@@ -71,9 +73,11 @@ function readChain() {
 }
 
 function saveChain() {
+  const text = chain && JSON.stringify(chain);
   try {
-    if (chain) localStorage.setItem(SYNC_KEY, JSON.stringify(chain));
+    if (chain) localStorage.setItem(SYNC_KEY, text);
     else localStorage.removeItem(SYNC_KEY);
+    savedChain = text;
   } catch { /* synced again next time */ }
 }
 
@@ -122,11 +126,11 @@ function noteSettingsChange() {
 }
 
 // The settings as synced: { v: 1, s: { key: [value, time] }, star: { key: [name or null, time] },
-// fav: { id: [id or null, time] } }.
-function localDoc(of = chain) {
+// fav: { id: [id or null, time] } }. values are the settings it has.
+function localDoc(of = chain, values = settings) {
   return {
     v: 1,
-    s: Object.fromEntries(SYNCED.map((key) => [key, [settings[key] ?? null, of.times[key] || 0]])),
+    s: Object.fromEntries(SYNCED.map((key) => [key, [values[key] ?? null, of.times[key] || 0]])),
     star: { ...of.items.star }, // a copy: lastSeen mustn't change with the chain
     fav: { ...of.items.fav },
   };
@@ -164,9 +168,17 @@ const sorted = (v) => (v && typeof v === 'object' && !Array.isArray(v)
 function applyDoc(doc) {
   const before = sorted([syncedNow(), [...settings.star].sort(), [...settings.fav].sort()]);
   const modeBefore = settings.mode;
+  takeDoc(doc);
+  if (sorted([syncedNow(), [...settings.star].sort(), [...settings.fav].sort()]) === before) return;
+  storeSettings();
+  if (settings.mode !== modeBefore) showMode();
+  showSyncedSettings();
+}
+
+function takeDoc(doc) {
   for (const key of SYNCED) {
     let value = doc.s[key]?.[0] ?? null;
-    if (['hide', 'campuses'].includes(key) && value !== null && !Array.isArray(value)) value = null;
+    if (['hide', 'campuses'].includes(key)) value = stringsIn(value);
     if (key === 'goals') value = cleanGoals(value);
     if (value === null) delete settings[key];
     else settings[key] = value;
@@ -180,10 +192,6 @@ function applyDoc(doc) {
   }
   chain.items = { star: { ...doc.star }, fav: { ...doc.fav } }; // copies, as in localDoc
   chain.base = syncedNow();
-  if (sorted([syncedNow(), [...settings.star].sort(), [...settings.fav].sort()]) === before) return;
-  storeSettings();
-  if (settings.mode !== modeBefore) showMode();
-  showSyncedSettings();
 }
 
 // showSyncedSettings shows settings that came from another device, as if chosen here.
@@ -199,7 +207,59 @@ function showSyncedSettings() {
   lastLayout = '';
   showSearch(); // also applies the filters
   if (!dialog.querySelector('.sheet-page[data-page="star"]').hidden) showStarredNext(); // its list is new
+  if (weekSheet.open) showWeek(); // the filters leave out other dishes now
 }
+
+// ---- other tabs ----
+
+// Every open tab keeps the settings and the chain in memory and saves them whole. So it has to take
+// over what another tab saved, or its own next change would undo that: an allergen filtered out
+// there, say. Nothing is saved for it, so tabs don't go on answering each other, unless this tab
+// has a newer change that the other one's saving has just overwritten.
+function followTabs() {
+  try {
+    if (localStorage.getItem('mp') === savedSettings && localStorage.getItem(SYNC_KEY) === savedChain) return;
+  } catch { return; } // no storage, nothing shared
+  const before = { ...settings };
+  const saved = cleanSettings(readSettings()); // the defaults, if the visitor cleared the site's data
+  const theirs = readChain();
+  // In a chain, every change has its time: what it syncs is merged by those, as with another device.
+  // The settings may be here a moment before the chain that has their times.
+  const sameChain = chain !== null && theirs?.secret === chain.secret;
+  for (const key of new Set([...Object.keys(settings), ...Object.keys(saved)])) {
+    if (sameChain && [...SYNCED, 'star', 'fav'].includes(key)) continue;
+    if (key in saved) settings[key] = saved[key];
+    else delete settings[key];
+  }
+  if (sameChain) {
+    const doc = localDoc(theirs, theirs.base ?? settings);
+    takeDoc(mergeDocs(localDoc(), doc));
+    chain.rev = Math.max(chain.rev, theirs.rev);
+    if (sorted(localDoc()) !== sorted(doc)) {
+      storeSettings();
+      saveChain();
+    }
+  } else if (chain || theirs) { // the other tab joined a chain, or left it
+    forgetChain();
+    chain = theirs;
+    showSync();
+    if (document.visibilityState === 'visible') syncNow(); // else once it is
+  }
+  if (sorted(settings) === sorted(before)) return;
+  if (settings.mode !== before.mode) showMode();
+  for (const key of ['theme', 'openAll', 'near']) if (settings[key] !== before[key]) applySetting[key]();
+  showSyncedSettings();
+}
+window.addEventListener('storage', (e) => {
+  if (['mp', SYNC_KEY, null].includes(e.key)) followTabs(); // null: everything was cleared
+});
+// Browsers stop tabs out of sight, which then aren't told.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') followTabs();
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) followTabs();
+});
 
 // ---- encryption ----
 
@@ -338,6 +398,8 @@ async function runSync(told) {
       remote = { rev: pulled.data.rev, doc: await decrypt(keys, pulled.data.data) };
       if (left()) return;
     }
+    followTabs(); // or what another tab has just saved would be overwritten
+    if (left()) return;
     const merged = mergeDocs(localDoc(), remote.doc);
     applyDoc(merged);
     chain.rev = remote.rev;
@@ -389,8 +451,11 @@ async function listen() {
     failures = 0;
     syncNow(answer.data);
   } else if (answer?.status === 204) {
-    failures = 0;
-    syncedJustNow();
+    // Nothing new there, but a change made here may not have been sent yet: it is tried again.
+    if (lastSeen && sorted(mergeDocs(localDoc(), lastSeen.doc)) === sorted(lastSeen.doc)) {
+      failures = 0;
+      syncedJustNow();
+    }
     listen();
   } else {
     // Too many devices waiting, a server in trouble, or no such chain any more: the next sync

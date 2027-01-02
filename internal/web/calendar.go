@@ -2,7 +2,10 @@ package web
 
 import (
 	"html/template"
+	"slices"
 	"time"
+
+	"mensaplan/internal/menu"
 )
 
 // This file builds the calendar of the day picker.
@@ -30,8 +33,10 @@ type calendarDay struct {
 }
 
 // buildCalendar lays out the days with menus (sorted, YYYY-MM-DD) as whole weeks for the day
-// picker, with selected marked.
+// picker, with selected marked. What isn't a date is left out: counting the weeks from it would
+// start in the year 1.
 func buildCalendar(dates []string, selected string, zone *time.Location) calendar {
+	dates = slices.DeleteFunc(slices.Clone(dates), func(d string) bool { return !menu.IsDate(d) })
 	if len(dates) == 0 {
 		return calendar{}
 	}

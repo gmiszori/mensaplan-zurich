@@ -506,6 +506,17 @@ func (c *controls) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return body
 		})
 		return
+	case strings.HasPrefix(r.URL.Path, "/static/") && r.URL.Query().Has("v") && deployed:
+		// The site only knows its own version. What the pages link now is the current one, and
+		// any other an old one (see cacheStatic in package web).
+		q := r.URL.Query()
+		v, current := strings.CutSuffix(q.Get("v"), "0")
+		if !current {
+			v = "old"
+		}
+		q.Set("v", v)
+		r = r.Clone(r.Context())
+		r.URL.RawQuery = q.Encode()
 	case r.URL.Path == "/api/days" && deployed:
 		rewrite(w, r, c.site, func(body []byte) []byte { return dayHash.ReplaceAll(body, []byte("${1}0")) }, "X-Mensaplan-Version")
 		return

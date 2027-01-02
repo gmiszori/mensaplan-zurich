@@ -143,6 +143,20 @@ inEachBrowser((t) => {
     }
   });
 
+  test('settings of a version there never was are brought up to date like the oldest', async () => {
+    const s = await launch(t);
+    try {
+      const { page } = s;
+      await page.addInitScript(() => localStorage.setItem('mp', JSON.stringify({ v: -1, diet: 'vegan' })));
+      await page.goto(`${t.site.url}/`);
+      await page.waitForFunction(() => !document.documentElement.classList.contains('loading'));
+      assert.deepEqual(await page.$$eval('.dish', (dishes) => [...new Set(dishes.filter((d) => d.checkVisibility()).map((d) => d.dataset.diet))]), ['vegan']);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('in a sync chain, goals chosen on one device win over another\'s old "Cheapest first"', async () => {
     const a = await launch(t);
     const b = await launch(t);

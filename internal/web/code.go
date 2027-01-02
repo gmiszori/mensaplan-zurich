@@ -175,7 +175,9 @@ func serveStatic(static fs.FS) http.Handler {
 			serveCode(w, r, name)
 			return
 		}
-		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") { // no lists of files
+		// No lists of files; and a path that isn't valid, such as %ff, would count as an error of
+		// the server.
+		if r.URL.Path == "" || strings.HasSuffix(r.URL.Path, "/") || !fs.ValidPath(strings.TrimPrefix(r.URL.Path, "/")) {
 			http.NotFound(w, r)
 			return
 		}

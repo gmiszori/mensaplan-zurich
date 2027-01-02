@@ -47,7 +47,10 @@ function sortDishes(list, scores) {
   const firstOver = order.findIndex(overBudget);
   if (firstOver < 0) order.push(label);
   else order.splice(firstOver, 0, label);
-  if (order.some((item, i) => item !== list.children[i])) list.append(...order);
+  if (order.every((item, i) => item === list.children[i])) return;
+  const focused = document.activeElement; // moving an element takes the focus away
+  list.append(...order);
+  if (focused !== document.activeElement && list.contains(focused)) focused.focus({ preventScroll: true });
 }
 function sortLists(lists) {
   const scores = { lunch: scoreDishes('lunch'), dinner: scoreDishes('dinner') };
@@ -160,11 +163,17 @@ function markStarred(dishes) {
   }
 }
 
-// The list of starred dishes in the settings sheet, each a row that unstars it.
+// The list of starred dishes in the settings sheet, each a row that unstars it. Rows that were there
+// stay, as they say when the dish is next on the menu (see showStarredNext).
 function showStarredList() {
   const group = document.querySelector('[data-setting="star"]');
-  group.querySelectorAll('button').forEach((row) => row.remove());
+  const before = new Map([...group.querySelectorAll('button')].map((row) => [row.value, row]));
+  for (const row of before.values()) row.remove();
   for (const name of settings.star) {
+    if (before.has(name)) {
+      group.append(before.get(name));
+      continue;
+    }
     const row = Object.assign(document.createElement('button'), { className: 'choice', type: 'button', value: name });
     const label = Object.assign(document.createElement('span'), { textContent: name });
     label.dataset.dishName = ''; // see nerdText

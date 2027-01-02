@@ -27,6 +27,12 @@ func TestPuzzles(t *testing.T) {
 	if err := p.Check(token, nonce, now); err != ErrUsed {
 		t.Errorf("used again: %v", err)
 	}
+	// Line breaks, which decoding skips, don't make another challenge of it.
+	for _, broken := range []string{token + "\n", token[:10] + "\r\n" + token[10:]} {
+		if err := p.Check(broken, Solve(broken, 8), now); err != ErrChallenge {
+			t.Errorf("used again with a line break: %v", err)
+		}
+	}
 	late := p.New(now, 8)
 	if err := p.Check(late, Solve(late, 8), now.Add(Life+time.Second)); err != ErrChallenge {
 		t.Errorf("too old: %v", err)

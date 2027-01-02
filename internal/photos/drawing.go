@@ -89,10 +89,7 @@ func (h *Handler) nextUndrawn() (key string, ok bool) {
 // tried again when it is asked for.
 func (h *Handler) drawSaved(key string, large bool) bool {
 	src, dst := h.photoPath(key, large), h.asciiPath(key, large)
-	if _, err := os.Stat(dst); err == nil {
-		return false
-	}
-	if _, err := os.Stat(src); err != nil {
+	if exists(dst) || !exists(src) {
 		return false
 	}
 	if _, known := h.Lookup(key); !known {
@@ -129,7 +126,7 @@ func (h *Handler) serveASCII(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 	path := h.asciiPath(key, large)
-	if _, err := os.Stat(path); err != nil {
+	if !exists(path) {
 		src := h.photoPath(key, large)
 		if !h.available(w, r, key, src) {
 			return
@@ -150,7 +147,7 @@ func (h *Handler) serveASCII(w http.ResponseWriter, r *http.Request, name string
 func (h *Handler) draw(src, dst string, large bool) (err error) {
 	h.drawing.Lock()
 	defer h.drawing.Unlock()
-	if _, err := os.Stat(dst); err == nil {
+	if exists(dst) {
 		return nil
 	}
 	defer func() {

@@ -3,6 +3,7 @@
 // as long as it lasts, and nothing waits for the network meanwhile. The test site's hang mode
 // plays flight mode.
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { connection, forgetPhotos, inEachBrowser, launch, noticeShown, openSite, switchTo, waitFor } from './helpers.mjs';
 
@@ -110,6 +111,63 @@ inEachBrowser((t) => {
       await opened;
       assert.ok(ms < 2500, `the menus took ${ms} ms`);
       await page.waitForFunction(() => !document.getElementById('offline').hidden, null, { timeout: 2000 });
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await t.site.mode();
+      await s.close();
+    }
+  });
+
+  test('a dish that has the address of a file in its description does not keep its day from being saved', async () => {
+    // Between the browser and the test site, to change the pages also for the offline worker.
+    const proxy = createServer(async (request, answer) => {
+      const response = await fetch(t.site.url + request.url, { headers: { 'X-Mensaplan-Page': request.headers['x-mensaplan-page'] ?? '' }, redirect: 'manual' });
+      let data = Buffer.from(await response.arrayBuffer());
+      if (request.url.startsWith('/?') || request.url === '/') data = Buffer.from(String(data).replaceAll('With a side of test data', 'See /static/not-there.png for more'));
+      answer.writeHead(response.status, Object.fromEntries([...response.headers].filter(([name]) => !/^(content-(encoding|length)|transfer-encoding|connection|date)$/.test(name))));
+      answer.end(data);
+    });
+    await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+    const s = await launch(t);
+    try {
+      const { page } = s;
+      await page.goto(`http://127.0.0.1:${proxy.address().port}/`);
+      assert.match(await page.locator('.dish-desc').first().textContent(), /not-there/);
+      const days = await page.$$eval('.cal a[data-day-link]', (links) => links.length);
+      await waitFor(page, async (n) => (await (await caches.open('mp-pages')).keys()).length === n, days);
+      // With all that the page links to.
+      const missing = await page.evaluate(async () => {
+        const linked = [...document.querySelectorAll('link[href^="/static/"]:not([rel="apple-touch-startup-image"]), script[src^="/static/"]')].map((el) => el.href || el.src);
+        const saved = await Promise.all(linked.map((url) => caches.match(url)));
+        return linked.length < 5 ? linked : linked.filter((_, i) => !saved[i]);
+      });
+      assert.deepEqual(missing, []);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+      proxy.close();
+      proxy.closeAllConnections();
+    }
+  });
+
+  test('on a slow connection, a day that did not come can be picked again', async () => {
+    const s = await openSite(t);
+    try {
+      const { page, days } = s;
+      await page.evaluate(async (day) => (await caches.open('mp-pages')).delete(new URL(`/?day=${day}`, location.href).href), days[3]);
+      await t.site.mode('pagedelay=4000'); // longer than the offline worker waits
+      await page.click('#when');
+      await page.waitForSelector('#when.morphed', { state: 'attached' });
+      const link = `.cal a[href="/?day=${days[3]}"]`;
+      await page.click(link);
+      await page.waitForFunction((l) => document.querySelector(l).getAttribute('aria-current') === 'page', link);
+      // It didn't come: the day shown stays.
+      await page.waitForFunction((l) => document.querySelector(l).getAttribute('aria-current') === null, link);
+      assert.equal(await page.evaluate(() => document.body.dataset.date), days[0]);
+      assert.equal(await noticeShown(page), false);
+      assert.equal(await page.locator('.cal a.unsaved').count(), 0);
+      await t.site.mode();
+      await switchTo(page, days[3]);
       assert.deepEqual(s.errors, []);
     } finally {
       await t.site.mode();

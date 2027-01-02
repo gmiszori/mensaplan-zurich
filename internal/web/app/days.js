@@ -29,7 +29,7 @@ function dayMatches(day, canteens, meal) {
   const wanted = (!query.exact && query.meal) || meal;
   const dishes = canteens.filter((canteen) => campusMatches(canteen.campus) && (!openNow || isOpen(canteen.hours)))
     .flatMap((canteen) => canteen[wanted].filter(fitsSettings)
-      .map((dish) => ({ data: dish, text: textOfDish(canteen, dish), day, meal: wanted, hours: canteen.hours })));
+      .map((dish) => ({ data: dish, text: query.blank ? null : textOfDish(canteen, dish), day, meal: wanted, hours: canteen.hours })));
   return query.blank || query.leavesOut ? dishes.length > 0 : findDishes(dishes, query).size > 0;
 }
 

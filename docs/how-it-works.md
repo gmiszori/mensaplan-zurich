@@ -9,7 +9,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 ```
 
 1. **Fetching.** On every full hour and whenever a canteen opens for lunch or dinner, the program
-   asks both sources for the current week and the two following ones. On start it does so only
+   asks its sources for the current week and the two following ones. On start it does so only
    if the saved menus of some canteen are older than an hour. The footer's "last updated" is the
    time of the canteen that was last fetched the longest ago. ETH has a
    JSON API. FOOD2050 has no API, so the program reads the data its pages embed for the
@@ -97,7 +97,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/eth/` | Reads ETH's weekly menu plans in English and German. |
 | `internal/sv/` | Reads the weights of the portions at ETH's canteens from SV Group's website, as a guest like every visitor there. `sv` in `canteens.json` has the ids. |
 | `internal/food2050/` | Reads FOOD2050 weekly pages and dish pages (prices, photo, nutrition values) by decoding the Next.js data in them. |
-| `internal/refresh/` | Runs both sources on a timer and writes into the store. |
+| `internal/refresh/` | Asks all three sources on a timer and writes into the store. |
 | `internal/archive/` | Keeps the menus of past days in `data/archive/`, shown only on the admin page, never deleted. Knows when each canteen first served each dish, for the "New" mark, and which meals it served on each day. |
 | `internal/photos/` | Downloads, resizes and caches dish photos. It serves only photos of dishes on the menus. |
 | `internal/ascii/` | Draws the photos as ASCII art, for the hidden Informatiker mode. |

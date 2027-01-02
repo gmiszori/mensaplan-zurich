@@ -16,9 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"mensaplan/internal/admin"
 	"mensaplan/internal/archive"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
+	"mensaplan/internal/monitor"
 	"mensaplan/internal/photos"
 	"mensaplan/internal/script"
 )
@@ -713,6 +715,14 @@ func TestStaticFiles(t *testing.T) {
 			t.Errorf("%s: status %d, want no list of files", path, w.Code)
 		}
 	}
+	// A file that can't exist isn't found, like any other that doesn't.
+	for _, path := range []string{"/static/%ff", "/static/launch/%ff.png", "/static/none.js"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", path, w.Code)
+		}
+	}
 	// The indentation goes, so no string (`...`) may go over several lines.
 	scripts := script.Join(files, "app", appParts)
 	for _, name := range []string{"static/boot.js", "static/sw.js", "static/pow.js"} {
@@ -1071,6 +1081,63 @@ func TestTomorrow(t *testing.T) {
 	}
 }
 
+// A refresh may change the days while "tomorrow" is worked out.
+func TestTomorrowDuringRefresh(t *testing.T) {
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := (&Server{Zone: time.UTC, Store: store, Photos: http.NotFoundHandler(), Log: slog.Default()}).Handler()
+	now := time.Now().UTC()
+	days := map[string]menu.Day{}
+	for d := -6; d <= 1; d++ {
+		days[now.AddDate(0, 0, d).Format(time.DateOnly)] = menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}
+	}
+	tomorrow := now.AddDate(0, 0, 1).Format(time.DateOnly)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	defer func() { close(stop); <-stopped }()
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				store.Replace("a", "2000-01-01", "2999-01-01", days)
+				store.Prune(tomorrow)
+			}
+		}
+	}()
+	for range 20_000 {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/?day=tomorrow", nil))
+		if got := w.Header().Get("Location"); got != "/?day="+tomorrow {
+			t.Fatalf("%q, want %s", got, tomorrow)
+		}
+	}
+}
+
+// Days that aren't dates, from a damaged menus.json, are neither shown nor in the day picker, which
+// would count its weeks from the year 1.
+func TestDamagedDays(t *testing.T) {
+	zone, _ := time.LoadLocation("Europe/Zurich")
+	if c := buildCalendar([]string{"2026-12-1~", "2026-12-16", "2026-12-9x"}, "2026-12-16", zone); len(c.Weeks) != 1 || !c.Weeks[0][2].Selected {
+		t.Errorf("%d weeks, want the one of the date", len(c.Weeks))
+	}
+	if c := buildCalendar([]string{"2026-12-1~"}, "2026-12-16", zone); len(c.Weeks) != 0 {
+		t.Errorf("%d weeks without any date", len(c.Weeks))
+	}
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	soup := menu.Day{Lunch: menu.Meal{Dishes: []menu.Dish{{Name: menu.Same("Soup")}}}}
+	store.Replace("a", "2026-12-01", "2026-12-31", map[string]menu.Day{"2026-12-16": soup, "2026-12-1~": soup, "2026-12-3": soup})
+	if got := (&Server{Zone: zone, Store: store}).offered("2026-12-16"); !slices.Equal(got, []string{"2026-12-16"}) {
+		t.Errorf("offered: %q, want the date only", got)
+	}
+}
+
 // A dish is new the first day its canteen serves it, as far as the archive and the store's
 // earlier days know, once the canteen's menus are known for NewAfter days.
 func TestNewDishes(t *testing.T) {
@@ -1206,6 +1273,72 @@ func TestRenderedPages(t *testing.T) {
 			t.Errorf("step %d: made %d times, want %d", i, made, step.want)
 		}
 	}
+}
+
+// Only the current version of a static file may be kept for long: another one, of a page from
+// before or after a deploy, would be kept with this version's content. Every link the server
+// writes has the current one.
+func TestStaticCaching(t *testing.T) {
+	cat, err := catalog.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := menu.Open(filepath.Join(t.TempDir(), "menus.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Zone: time.UTC, Store: store, Catalog: cat, Photos: http.NotFoundHandler(), Log: slog.Default()}
+	s.Admin = &admin.Page{Store: store, Catalog: cat, Zone: time.UTC, Log: slog.Default(), StaticVersion: s.StaticVersion(),
+		Monitor: openMonitor(t), Photos: &photos.Handler{Dir: t.TempDir(), Lookup: store.PhotoURL}}
+	h := s.Handler()
+	get := func(target string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("GET", target, nil)
+		r.Header.Set("Accept", "text/html")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	cached := func(target string) string {
+		t.Helper()
+		w := get(target)
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status %d", target, w.Code)
+		}
+		return w.Header().Get("Cache-Control")
+	}
+	const year, day = "public, max-age=31536000, immutable", "public, max-age=86400"
+	link := regexp.MustCompile(`/static/[^"?\s]+\?v=[^"\s]*`)
+	links := map[string]bool{"/static/pow.js?v=" + s.version: true} // stats.js writes it with the page's version
+	for page, atLeast := range map[string]int{"/": 20, "/offline": 2, "/no-such-page": 2, "/admin": 1} {
+		found := link.FindAllString(get(page).Body.String(), -1)
+		if len(found) < atLeast {
+			t.Errorf("%s: only %d links with a version", page, len(found))
+		}
+		for _, l := range found {
+			links[l] = true
+		}
+	}
+	for l := range links {
+		if got := cached(l); got != year {
+			t.Errorf("%s: Cache-Control %q, want %q", l, got, year)
+		}
+	}
+	for target, want := range map[string]string{
+		"/static/app.js": day, "/favicon.ico": day, "/static/app.js?v=": "no-store", "/static/app.js?v=0": "no-store", "/static/app.js?v=" + s.version + "0": "no-store",
+	} {
+		if got := cached(target); got != want {
+			t.Errorf("%s: Cache-Control %q, want %q", target, got, want)
+		}
+	}
+}
+
+func openMonitor(t *testing.T) *monitor.Monitor {
+	t.Helper()
+	m, err := monitor.Open(filepath.Join(t.TempDir(), "monitor.json"), time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
 }
 
 // A browser that has the current static files, or service worker, isn't sent them again.

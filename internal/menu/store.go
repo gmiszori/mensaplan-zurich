@@ -293,13 +293,14 @@ func (s *Store) On(date string) map[string]Day {
 	return maps.Clone(s.data.Days[date])
 }
 
-// Dates returns all dates that have at least one menu, sorted.
+// Dates returns all dates that have at least one menu, sorted. What isn't a date, in a damaged
+// file, is left out: the pages work out weeks and weekdays from them.
 func (s *Store) Dates() []string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var dates []string
 	for date, canteens := range s.data.Days {
-		if len(canteens) > 0 {
+		if len(canteens) > 0 && IsDate(date) {
 			dates = append(dates, date)
 		}
 	}
@@ -307,20 +308,28 @@ func (s *Store) Dates() []string {
 	return dates
 }
 
+// Past returns the menus before the given date, by date, for the archive: a copy, as On does.
+func (s *Store) Past(before string) map[string]map[string]Day {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	past := map[string]map[string]Day{}
+	for date, canteens := range s.data.Days {
+		if date < before && len(canteens) > 0 {
+			past[date] = maps.Clone(canteens)
+		}
+	}
+	return past
+}
+
 // Prune forgets menus before the given date and cached detail pages of those days, and
 // rebuilds the photo index, so photos of dishes no longer on any menu become unknown (and
-// their cached files can be deleted, see photos.Handler.Prune). It returns the menus it
-// forgot, by date, for the archive.
-func (s *Store) Prune(before string) (removed map[string]map[string]Day) {
+// their cached files can be deleted, see photos.Handler.Prune).
+func (s *Store) Prune(before string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.changes++
-	removed = map[string]map[string]Day{}
-	for date, canteens := range s.data.Days {
+	for date := range s.data.Days {
 		if date < before {
-			if len(canteens) > 0 {
-				removed[date] = canteens
-			}
 			delete(s.data.Days, date)
 		}
 	}
@@ -336,7 +345,6 @@ func (s *Store) Prune(before string) (removed map[string]map[string]Day) {
 			s.indexPhotos(day)
 		}
 	}
-	return removed
 }
 
 // Moved returns where Open moved the store's file because it couldn't be read, or "" if it

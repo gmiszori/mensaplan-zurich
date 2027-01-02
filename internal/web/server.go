@@ -201,8 +201,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	// with menus, else the day after today (which then says it has none, and shows the next).
 	if q.Get("day") == "tomorrow" {
 		next := now.AddDate(0, 0, 1).Format(time.DateOnly)
-		if i := slices.IndexFunc(s.Store.Dates(), func(d string) bool { return d > today }); i >= 0 {
-			next = s.Store.Dates()[i]
+		dates := s.Store.Dates() // once: a refresh may change them
+		if i := slices.IndexFunc(dates, func(d string) bool { return d > today }); i >= 0 {
+			next = dates[i]
 		}
 		q.Set("day", next)
 		w.Header().Set("Cache-Control", "no-store")

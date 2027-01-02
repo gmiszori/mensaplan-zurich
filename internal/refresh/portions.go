@@ -56,7 +56,11 @@ func (r *Refresher) addPortions(ctx context.Context, menus map[int]map[string]me
 
 	limited, cancel := context.WithTimeout(ctx, portionsTimeout)
 	defer cancel()
-	published, err := r.SV.Dishes(limited, weeks)
+	var published map[int]map[string][]sv.Dish
+	err := r.caught("SV", func() (err error) {
+		published, err = r.SV.Dishes(limited, weeks)
+		return err
+	})
 	dishes, found := 0, 0
 	for _, s := range services {
 		for _, d := range s.dishes {

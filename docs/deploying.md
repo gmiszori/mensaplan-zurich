@@ -18,12 +18,50 @@ except through the proxy.
    ```
    The third command is needed only once: Caddy runs as user 10003, and its certificate volumes have
    to belong to it.
+4. With Cloudflare in front, turn on Authenticated Origin Pulls. Without it, the server answers
+   anyone who knows its address, past Cloudflare. With it, Caddy accepts only connections that
+   present the certificate Cloudflare sends for this zone, issued by the CA in
+   `origin-pull-ca.pem` (for your own copy, put your CA's certificate there). First turn it on in
+   Cloudflare, as `docs/authenticated-origin-pulls.md` in the
+   [webserver-proxy](https://github.com/gmiszori/webserver-proxy) describes, and only then set
+   `ORIGIN_PULL=on` in `.env` and run `docker compose up -d`: the other way round, nobody can open
+   the site. Check: `curl -i --resolve <DOMAIN>:443:<the server's address> https://<DOMAIN>` now
+   fails with a TLS error (`certificate required`), and the site still opens in a browser.
 
-To update, pull the new code and run `docker compose up --build -d` again. Menus and photos live
-in the `data` volume and certificates in `caddy_data`, so restarts and updates lose nothing.
+## Updating
+
+```bash
+git pull
+docker compose up --build -d
+docker compose exec -T caddy caddy reload --adapter caddyfile --config - < Caddyfile
+```
+
+Not between 10:45 and 13:30, when people look for their lunch. While Mensaplan Zürich restarts,
+Caddy tries again for up to 10 seconds, so visitors wait a moment instead of seeing an error.
+
+The last command is for a changed `Caddyfile`, which `up` alone doesn't pick up: it is mounted as a
+single file, and the running container keeps the old one when git replaces it. The reload drops no
+request, and a `Caddyfile` with an error is refused while the old one stays in use. After a change
+of `origin-pull-ca.pem`, mounted the same way, run `docker compose restart caddy` instead: the site
+is then away for up to 10 seconds.
+
+Menus and photos live in the `data` volume and certificates in `caddy_data`, so restarts and updates
+lose nothing.
+
 All images are pinned by digest: Caddy in `docker-compose.yml`, Go and the runtime image in the
 `Dockerfile`. To update one, change its tag and digest there
 (`docker buildx imagetools inspect <image>` shows the digest).
+
+To go back to an earlier version, check out its tag and run the same two commands:
+
+```bash
+git checkout v2.0.5
+docker compose up --build -d
+docker compose exec -T caddy caddy reload --adapter caddyfile --config - < Caddyfile
+```
+
+The saved data stays: in a test, 2.0.5 opened what 2.1.0 had written. Before the next update, go back
+to the latest code with `git checkout main`.
 
 ## Versions
 
@@ -69,7 +107,7 @@ so: for requests with URI path equal to `/`, set *Eligible for cache*, Edge TTL 
 header if present*, and Browser TTL *Respect origin*, so browsers keep asking again.
 
 Logs: `docker compose logs -f`. Caddy writes one line per request, without the visitor's
-address or any request header. Docker keeps at most 30 MB of logs per container, and deletes them
+address or any header. Docker keeps at most 30 MB of logs per container, and deletes them
 when an update replaces the container. The warnings and errors of Mensaplan Zürich itself are
 therefore also saved in the `data` volume for 30 days, in a file per day (`logs/2026-12-17.jsonl`,
 one JSON object per line). To copy them out:
@@ -111,5 +149,6 @@ reaches the server another way.
 4. Check: `curl -i https://<DOMAIN>/admin` is redirected to the Cloudflare login, and the page
    opens in a browser after logging in.
 
-For local development, `ADMIN_DEV=1 go run .` serves `/admin` without a login. That works only
-while `DOMAIN` is unset or `localhost`.
+For local development, `ADMIN_DEV=1 ADDR=127.0.0.1:8080 go run .` serves `/admin` without a login.
+That works only while `DOMAIN` is unset or `localhost`. Without `ADDR`, others on the same network
+could open it too.

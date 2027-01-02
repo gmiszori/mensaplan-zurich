@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -78,6 +79,42 @@ func TestAllergenSet(t *testing.T) {
 	}
 }
 
+// The plain names of the allergens, in both languages: a name that isn't known is a dish shown
+// without its allergen.
+func TestAllergenNames(t *testing.T) {
+	for id, names := range map[string][]string{
+		"gluten":      {"Gluten", "Weizen", "Roggen", "Gerste", "Hafer", "oat", "Oats", "Dinkel", "Cereals containing gluten"},
+		"crustaceans": {"Crustacean", "Krebstiere"},
+		"eggs":        {"Ei", " EI ", "Eier", "Egg", "Eggs"},
+		"fish":        {"Fish", "Fisch"},
+		"peanuts":     {"Peanut", "Erdnuss", "Erdnüsse"},
+		"soy":         {"Soybean", "Sojabohne", "Sojabohnen"},
+		"milk":        {"Milch", "Laktose"},
+		"nuts": {"Nut", "treeNuts", "Tree nuts", "Nuss", "Hartschalenobst", "Mandel", "Mandeln", "Almonds", "Haselnuss", "Haselnüsse", "Hazelnuts",
+			"Walnuss", "Walnüsse", "Baumnuss", "Walnuts", "Cashewnuss", "Cashewnüsse", "Pekannüsse", "Paranüsse", "Pistazien", "Macadamianüsse", "queenslandNut"},
+		"celery":    {"Sellerie"},
+		"mustard":   {"Senf"},
+		"sesame":    {"Sesam"},
+		"sulphites": {"Sulphite", "Sulphur dioxide and sulphites", "Schwefeldioxid"},
+		"lupin":     {"Lupine", "Lupinen", "Lupins"},
+		"molluscs":  {"Mollusc", "Weichtiere"},
+	} {
+		for _, name := range names {
+			if got, _ := Allergen(name); got != id {
+				t.Errorf("Allergen(%q) = %q, want %q", name, got, id)
+			}
+		}
+	}
+	for alias, id := range allergenAliases {
+		if !slices.Contains(Allergens, id) {
+			t.Errorf("%q stands for %q, which isn't an allergen", alias, id)
+		}
+	}
+	if got := UnknownAllergens([]string{"Ei", "Histamine", "Zimt", ""}); !reflect.DeepEqual(got, []string{"Zimt", ""}) {
+		t.Errorf("unknown: %q", got)
+	}
+}
+
 func TestStoreReplaceAndReload(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "menus.json")
 	s, err := Open(path)
@@ -139,19 +176,21 @@ func TestPruneForgetsOldPhotos(t *testing.T) {
 	}
 	s.Replace("a", "2026-10-26", "2026-10-26", photo("https://example.com/old.jpg"))
 	s.Replace("a", "2026-10-26", "2026-10-26", photo("https://example.com/new.jpg"))
-	if removed := s.Prune("2026-10-01"); len(removed) != 0 {
-		t.Errorf("pruned %v, nothing before", removed)
+	if past := s.Past("2026-10-01"); len(past) != 0 {
+		t.Errorf("past menus %v, want none before", past)
 	}
+	s.Prune("2026-10-01")
 	if _, ok := s.PhotoURL(PhotoKey("https://example.com/old.jpg")); ok {
 		t.Error("photo of a replaced dish is still known")
 	}
 	if _, ok := s.PhotoURL(PhotoKey("https://example.com/new.jpg")); !ok {
 		t.Error("photo of a current dish is unknown")
 	}
-	// Pruning returns the days it forgets, for the archive.
-	removed := s.Prune("2026-10-27")
-	if len(removed) != 1 || removed["2026-10-26"]["a"].Lunch.Dishes[0].Name.EN != "Soup" || len(s.Dates()) != 0 {
-		t.Errorf("pruned %v, left %v", removed, s.Dates())
+	// Past has the days that pruning forgets, for the archive.
+	past := s.Past("2026-10-27")
+	s.Prune("2026-10-27")
+	if len(past) != 1 || past["2026-10-26"]["a"].Lunch.Dishes[0].Name.EN != "Soup" || len(s.Dates()) != 0 {
+		t.Errorf("past menus %v, left after pruning %v", past, s.Dates())
 	}
 }
 
@@ -241,5 +280,21 @@ func TestWeekStart(t *testing.T) {
 		if got := WeekStart(d.Add(15 * time.Hour)).Format(time.DateOnly); got != c.monday {
 			t.Errorf("WeekStart(%s) = %s, want %s", c.day, got, c.monday)
 		}
+	}
+}
+
+// What isn't a date, in a damaged file, is no day with menus.
+func TestDamagedDates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "menus.json")
+	day := `{"a":{"lunch":{"dishes":[{"name":{"en":"Soup"}}]}}}`
+	if err := os.WriteFile(path, []byte(`{"version":1,"days":{"2026-12-1~":`+day+`,"2026-02-30":`+day+`,"2026-12-16":`+day+`}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Dates(); !reflect.DeepEqual(got, []string{"2026-12-16"}) {
+		t.Errorf("dates %q, want the real one only", got)
 	}
 }

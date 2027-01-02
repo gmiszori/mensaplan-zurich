@@ -71,8 +71,10 @@ func (p *Puzzles) New(now time.Time, zeros int) string {
 // Check makes sure token is a challenge of this server, unused and not too old, and nonce (16
 // hex digits) solves it. It then marks the challenge used.
 func (p *Puzzles) Check(token, nonce string, now time.Time) error {
+	// Decoding skips line breaks, so without its length checked, one challenge with breaks added
+	// in other places would count as many.
 	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(raw) != payloadSize+macSize || raw[0] != version {
+	if err != nil || len(raw) != payloadSize+macSize || len(token) != base64.RawURLEncoding.EncodedLen(len(raw)) || raw[0] != version {
 		return ErrChallenge
 	}
 	payload := raw[:payloadSize]

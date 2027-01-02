@@ -9,7 +9,8 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   hold plugins, and no other site keeps a hold of their window.
 - **No analytics where a secret is.** A page opened by a sync chain's link doesn't load the
   analytics script. The secret leaves the address bar at once, but browsers go on telling every
-  script of a page the address it was opened with.
+  script of a page the address it was opened with. Only a link pasted into the address of a page
+  that is open already meets the script there; it leaves the address bar at once too.
 - **Escaped output.** Menu texts come from other websites and are always HTML-escaped by Go's
   templates, so a dish name can't inject markup.
 - **No cookies, no readable settings on the server.** The page is the same for everyone; the
@@ -22,9 +23,10 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   their devices. The first device makes a random 256-bit secret, which the others get through a
   link (or its QR code) that has it after `#`, so it never reaches the server or Cloudflare. From
   it, each device derives (HKDF-SHA-256) the chain's 128-bit ID and the AES-256-GCM key its
-  settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, and
-  the day of the last use: no devices, no addresses, nothing readable. A chain unused for six
-  months is deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
+  settings are encrypted with. `data/sync/` keeps only the encrypted settings under the ID, a
+  counter of their changes, and the day of the last use: no devices, no addresses, nothing readable.
+  The file system also notes when it last changed a chain's file. A chain unused for six months is
+  deleted. Anyone with the ID could read the encrypted settings or overwrite them, but
   the ID is known only to the chain's devices. A new chain costs a puzzle (as usage reports do),
   at most 30 are made at once and then one every 5 seconds, a chain holds at most 12 KB and there
   are at most 20,000, so the disk can't be filled. Asking for chains that don't exist takes
@@ -79,10 +81,11 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   be deleted at its source. Addresses that don't exist get the same small page (or line of text)
   each, which doesn't repeat the address, and no folder lists its files. Responses from the sources
   are size-limited, and so is the work that FOOD2050's page data, whose parts refer to each other,
-  can cause. The logs leave out visitors' addresses and all request headers, so nothing personal is
-  stored. The same goes for the saved warnings and errors (`data/logs/`) and for
-  `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync chains
-  (`data/sync/`) are encrypted with keys only the visitor's devices have.
+  can cause. The logs leave out visitors' addresses and request headers, so nothing personal is
+  stored; at most, the warning about a refused request to `/admin` names the algorithm or key its
+  token claims to be signed with. The same goes for the saved warnings and errors (`data/logs/`) and
+  for `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync
+  chains (`data/sync/`) are encrypted with keys only the visitor's devices have.
 - **Locked-down containers.** The image holds only the program (distroless, about 20 MB). Both
   containers run as unprivileged users on a read-only filesystem with a memory limit, without
   Linux capabilities (Caddy keeps only the one to listen on ports 80 and 443), and can't gain

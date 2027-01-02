@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -104,7 +105,7 @@ func (c *Client) Week(ctx context.Context, pageURL string, day time.Time) (map[s
 			continue
 		}
 		date := d.From.DateLocal[:10]
-		if date < monday || date > sunday {
+		if date < monday || date > sunday || !menu.IsDate(date) {
 			continue
 		}
 		for _, it := range d.MenuItems {
@@ -284,6 +285,12 @@ func (n *number) UnmarshalJSON(b []byte) error {
 		return nil
 	}
 	f, err := strconv.ParseFloat(s, 64)
+	// "NaN" and "Inf" parse, and 1e400 is infinite too. JSON has no such numbers, so with one in
+	// the store no menu could be saved. A negative amount is left out (see nutrition).
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		*n = -1
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -343,6 +350,8 @@ func (d *dish) toDish() (menu.Dish, bool) {
 		Name:        menu.Same(name),
 		Description: menu.Same(menu.CleanText(d.Description)),
 		Allergens:   menu.AllergenSet(names),
+
+		UnknownAllergens: menu.UnknownAllergens(names),
 	}
 	switch {
 	case d.IsVegan:
@@ -408,5 +417,8 @@ func (c *Client) fetch(ctx context.Context, pageURL string) (*nextData, error) {
 func parseAmount(s string) (float64, error) {
 	var f float64
 	_, err := fmt.Sscan(strings.ReplaceAll(s, ",", "."), &f)
+	if math.IsNaN(f) || math.IsInf(f, 0) { // they parse, but can't be saved as JSON
+		return 0, fmt.Errorf("%q is not an amount", s)
+	}
 	return f, err
 }

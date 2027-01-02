@@ -35,6 +35,10 @@ type Dish struct {
 	Per100g     bool       `json:"per100g,omitempty"`   // buffets are sold by weight, some dishes too (see SoldByWeight)
 	Photo       string     `json:"photo,omitempty"`     // URL of the full-size photo at the source, "" if none
 	Nutrition   *Nutrition `json:"nutrition,omitempty"` // nil if the source published none
+
+	// UnknownAllergens are the source's allergen names that Allergens lacks because this program
+	// doesn't know them (see the function of that name), for the log of the refresh. Not saved.
+	UnknownAllergens []string `json:"-"`
 }
 
 // Nutrition is what a dish contains per 100 g, and the portion's weight, 0 when the source
@@ -98,4 +102,11 @@ func PhotoKey(url string) string {
 func WeekStart(t time.Time) time.Time {
 	y, m, d := t.Date()
 	return time.Date(y, m, d-(int(t.Weekday())+6)%7, 0, 0, 0, 0, t.Location())
+}
+
+// IsDate reports whether s is a date as the store has them, "2026-10-26". Sources and damaged
+// files may have others.
+func IsDate(s string) bool {
+	_, err := time.Parse(time.DateOnly, s)
+	return err == nil
 }

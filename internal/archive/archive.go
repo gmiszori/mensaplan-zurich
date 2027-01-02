@@ -1,4 +1,4 @@
-// Package archive keeps the menus of past days on the server, after the store forgets them
+// Package archive keeps the menus of past days on the server, before the store forgets them
 // (menu.Store.Prune). The site only shows today and the days ahead; past days are read only on
 // the admin page.
 //
@@ -15,6 +15,8 @@ package archive
 import (
 	"compress/gzip"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -145,7 +147,7 @@ func (a *Archive) read(date string) (map[string]menu.Day, error) {
 }
 
 // Save adds days (date -> canteen -> menus) to the archive, replacing a day that is there
-// already.
+// already. A day that fails doesn't keep the others from being saved; the error names it.
 func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 	if len(days) == 0 {
 		return nil
@@ -153,12 +155,14 @@ func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 	if err := os.MkdirAll(a.Dir, 0o755); err != nil {
 		return err
 	}
+	var failed []error
 	for _, date := range slices.Sorted(maps.Keys(days)) {
 		if !fileName.MatchString(date + ".json.gz") {
 			continue
 		}
 		if err := a.write(date, days[date]); err != nil {
-			return err
+			failed = append(failed, fmt.Errorf("%s: %w", date, err))
+			continue
 		}
 		a.mu.Lock()
 		if a.loaded {
@@ -166,7 +170,7 @@ func (a *Archive) Save(days map[string]map[string]menu.Day) error {
 		}
 		a.mu.Unlock()
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // write saves one day: a temporary file, synced and renamed, so a crash never leaves half a

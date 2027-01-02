@@ -88,7 +88,9 @@ The program reads three optional environment variables: `ADDR` (default `:8080`)
 
 `STATS=on` also turns on the anonymous usage report.
 
-For the [admin page](docs/deploying.md#admin-page), start it with `ADMIN_DEV=1 go run .`.
+For the [admin page](docs/deploying.md#admin-page), start it with
+`ADMIN_DEV=1 ADDR=127.0.0.1:8080 go run .`. It has no login then, and without `ADDR`, others on the
+same Wi-Fi could open it too.
 
 ### Browser tests
 

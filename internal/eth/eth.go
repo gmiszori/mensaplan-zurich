@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"slices"
@@ -152,13 +153,13 @@ type meal struct {
 // per 100 g only, without the portion's weight.
 func (m *meal) nutrition() *menu.Nutrition {
 	kJ, err := strconv.ParseFloat(m.Energy, 64)
-	if err != nil || kJ <= 0 {
+	if err != nil || math.IsNaN(kJ) || math.IsInf(kJ, 0) || kJ <= 0 {
 		return nil
 	}
 	per100g := menu.Nutrients{"energy": kJ / menu.KJPerKcal}
 	for key, s := range map[string]string{"fat": m.Fat, "saturates": m.Saturates, "carbohydrates": m.Carbohydrates,
 		"sugars": m.Sugar, "protein": m.Protein, "salt": m.Salt} {
-		if v, err := strconv.ParseFloat(s, 64); err == nil && v >= 0 {
+		if v, err := strconv.ParseFloat(s, 64); err == nil && v >= 0 && !math.IsInf(v, 0) { // not for NaN either
 			per100g[key] = v
 		}
 	}
@@ -382,9 +383,16 @@ func toDish(en, de *meal, untranslated map[string]bool) (menu.Dish, bool) {
 	desc.EN, desc.DE = uncut(desc.EN, desc.DE)
 	name.EN, name.DE = menu.TidyName(name.EN), menu.TidyName(name.DE)
 
+	// Those of both languages: either entry may lack some, and one shown too many is better than
+	// one too few.
 	var allergenNames []string
 	for _, a := range en.Allergens {
 		allergenNames = append(allergenNames, a.Desc)
+	}
+	if de != nil && de != en {
+		for _, a := range de.Allergens {
+			allergenNames = append(allergenNames, a.Desc)
+		}
 	}
 	dish := menu.Dish{
 		Name:        name,
@@ -393,6 +401,8 @@ func toDish(en, de *meal, untranslated map[string]bool) (menu.Dish, bool) {
 		Per100g:     strings.Contains(en.Unit, "100"),
 		Photo:       photoURL(en.ImageURL),
 		Nutrition:   en.nutrition(),
+
+		UnknownAllergens: menu.UnknownAllergens(allergenNames),
 	}
 	dish.Diet = diet(en, dish.Allergens)
 	for _, p := range en.Prices {
@@ -416,16 +426,23 @@ func toDish(en, de *meal, untranslated map[string]bool) (menu.Dish, bool) {
 	return dish, true
 }
 
+// dietClasses are the meal classes that say what diet a dish is, with their German names: a dish
+// that is only on the German menu has those.
+var dietClasses = map[string]string{
+	"vegan": "vegan", "vegetarian": "vegetarian", "vegetarisch": "vegetarian",
+	"fish": "fish", "fisch": "fish", "meat": "meat", "fleisch": "meat",
+}
+
 // diet reads the meal classes ("Vegan", "Meat", ...). Meals classed only as "Pasta" or
 // "Salad" count as meat if a meat type is listed and fish if they contain fish; otherwise
 // we do not know, and say nothing rather than guess.
 func diet(m *meal, allergens []string) string {
-	classes := map[string]bool{}
+	diets := map[string]bool{}
 	for _, c := range m.Classes {
-		classes[strings.ToLower(c.Desc)] = true
+		diets[dietClasses[strings.ToLower(c.Desc)]] = true
 	}
 	for _, d := range []string{"vegan", "vegetarian", "fish", "meat"} {
-		if classes[d] {
+		if diets[d] {
 			return d
 		}
 	}

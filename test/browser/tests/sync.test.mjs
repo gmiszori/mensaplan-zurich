@@ -271,6 +271,79 @@ inEachBrowser((t) => {
     }
   });
 
+  test('a change that is refused stays unsent, whatever else the server answers', async () => {
+    const s = await launch(t, { ...PHONE, serviceWorkers: 'block' });
+    try {
+      await s.page.addInitScript(() => { Math.random = () => 0; }); // tried again after 2.5 s, then 5 s
+      await s.page.goto(`${t.site.url}/`);
+      await ready(s);
+      await openSyncPage(s);
+      await s.page.click('#sync-start');
+      await s.page.waitForSelector('[data-sync-view="on"]:not([hidden])', { timeout: 20000 });
+      const sent = [];
+      await s.page.route('**/api/sync/push', (r) => {
+        sent.push(Date.now());
+        return r.fulfill({ status: 429, body: 'too many' });
+      });
+      // The server's answer when no other device changed anything, sooner than it gives it.
+      await s.page.route('**/api/sync/wait', async (r) => {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        await r.fulfill({ status: 204 }).catch(() => {});
+      });
+      await s.page.evaluate(() => document.querySelector('[data-setting="protein"]').click());
+      await s.page.waitForFunction(() => /^Couldn't sync/.test(document.getElementById('sync-status').innerText));
+      await s.page.waitForTimeout(1200);
+      assert.match(await s.page.locator('#sync-status').innerText(), /^Couldn't sync/);
+      await s.page.waitForTimeout(5500);
+      assert.equal(sent.length, 2, 'it is tried again ever more rarely');
+      // Sent at last, it says so, also when a wait ends after that.
+      await s.page.unroute('**/api/sync/push');
+      await s.page.waitForFunction(() => /^Synced \d/.test(document.getElementById('sync-status').innerText), null, { timeout: 10000 });
+      await s.page.waitForTimeout(1000);
+      assert.match(await s.page.locator('#sync-status').innerText(), /^Synced \d/);
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
+  test('filters that are no lists in the chain count as none', async () => {
+    const a = await launch(t, { ...PHONE, serviceWorkers: 'block' });
+    const b = await launch(t, { ...PHONE, serviceWorkers: 'block' });
+    try {
+      // Device A sends what no version of the site does.
+      await a.page.route('**/static/app.js*', async (r) => {
+        const response = await r.fetch();
+        await r.fulfill({ response, body: (await response.text()).replace(/\}\)\(\);\s*$/, 'window.site = { settings, saveSettings };\n})();') });
+      });
+      await a.page.goto(`${t.site.url}/`);
+      await ready(a);
+      await openSyncPage(a);
+      await a.page.click('#sync-start');
+      await a.page.waitForSelector('[data-sync-view="on"]:not([hidden])', { timeout: 20000 });
+      const { secret } = await chainOf(a);
+      await withSettings(b.page, { v: 3, hide: ['nuts'], campuses: ['zentrum'] });
+      await b.page.goto(new URL(`/#sync=${secret}`, t.site.url).href);
+      await ready(b);
+      await b.page.click('#sync-join');
+      await waitFor(b.page, () => JSON.parse(localStorage.getItem('mp-sync') || 'null')?.rev >= 1);
+      await a.page.evaluate(() => {
+        Object.assign(window.site.settings, { hide: 'gluten', campuses: [5, 'zentrum', null], price: 'staff' });
+        window.site.saveSettings();
+      });
+      await waitFor(b.page, () => JSON.parse(localStorage.getItem('mp')).price === 'staff');
+      const { hide, campuses } = await settingsOf(b);
+      assert.deepEqual([hide, campuses], [[], ['zentrum']]);
+      // The filters still work.
+      await b.page.evaluate(() => document.querySelector('#settings [data-setting="hide"] button[value="gluten"]').click());
+      assert.deepEqual((await settingsOf(b)).hide, ['gluten']);
+      assert.deepEqual(b.errors, []);
+    } finally {
+      await a.close();
+      await b.close();
+    }
+  });
+
   test('the share button hands the sync link, and nothing else, to the share sheet', async () => {
     for (const canShare of [true, false]) {
       const s = await launch(t);
