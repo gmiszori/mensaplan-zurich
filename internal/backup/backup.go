@@ -2,9 +2,9 @@
 // back: the archive of past menus, the statistics, the sync chains and what the allergen names stand
 // for (see inBackup).
 //
-// Every night, the files go into one encrypted file (file.go), which is saved in a bucket of another
-// service (s3.go), downloaded again and opened as in a real restore, so a backup that couldn't be
-// used is noticed the same night. Those of the last Keep are kept. The admin page lists them, and can
+// Every night, the files go into one encrypted file (file.go), which is opened as in a real restore,
+// saved in a bucket of another service (s3.go) and downloaded again to compare, so a backup that
+// couldn't be used is noticed the same night. Those of the last Keep are kept. The admin page lists them, and can
 // make, check and restore one (restore.go).
 //
 // Whoever takes over the server has the bucket's key too. What keeps them from deleting the backups
@@ -16,6 +16,7 @@
 package backup
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -176,11 +177,15 @@ func (s *Service) Run(ctx context.Context) {
 // nightly makes a backup if it is time for one.
 func (s *Service) nightly(ctx context.Context) {
 	s.mu.Lock()
-	listed := s.state.Listed
+	listed, wait := s.state.Listed, s.time().Sub(s.failed) < again
 	s.mu.Unlock()
 	if !listed {
-		if err := s.list(ctx); err != nil {
-			s.note(ctx, err)
+		if wait {
+			return
+		}
+		err := s.list(ctx)
+		s.note(ctx, err) // also that it works again: the next backup may be a day away
+		if err != nil {
 			return
 		}
 	}
@@ -327,18 +332,27 @@ func (s *Service) list(ctx context.Context) error {
 	return nil
 }
 
-// make makes a backup, checks it as it arrived, and deletes those that are too old.
+// make makes a backup, makes sure that it can be restored and arrived, and deletes those that are too
+// old. One that can't be restored isn't saved: tried again every hour, they would fill the bucket,
+// which keeps each for a month.
 func (s *Service) make(ctx context.Context) (name string, c Contents, err error) {
 	name = s.time().UTC().Format(nameForm)
 	sealed, err := pack(s.Dir, name, s.Key)
 	if err != nil {
 		return name, c, err
 	}
+	if c, err = check(s.Dir, sealed, name, s.Key, s.Zone); err != nil {
+		return name, c, fmt.Errorf("checking it: %w", err)
+	}
 	if err := s.Storage.Put(ctx, name, sealed); err != nil {
 		return name, c, fmt.Errorf("saving it: %w", err)
 	}
-	if c, err = s.check(ctx, name); err != nil {
-		return name, c, fmt.Errorf("checking it: %w", err)
+	arrived, err := s.Storage.Get(ctx, name)
+	if err != nil {
+		return name, c, fmt.Errorf("reading it again: %w", err)
+	}
+	if !bytes.Equal(arrived, sealed) {
+		return name, c, errors.New("the storage has another file than was sent")
 	}
 	s.tryLock(ctx)
 	if err := s.list(ctx); err != nil {

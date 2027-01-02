@@ -398,3 +398,48 @@ func TestNightly(t *testing.T) {
 		t.Error("not the newest first")
 	}
 }
+
+// A backup that can't be restored or doesn't arrive as it was is a failure, and the first isn't even
+// saved: with a lock, one an hour would fill the bucket.
+func TestUnusableBackup(t *testing.T) {
+	dir := fill(t)
+	whole := read(t, dir, "archive/2026-12-01.json.gz")
+	put(t, dir, "archive/2026-12-01.json.gz", "cut sh")
+	storage := &memory{files: map[string][]byte{}}
+	s := &Service{Dir: dir, Storage: storage, Key: key, Zone: zurich, Log: quiet}
+	s.nightly(t.Context())
+	if p := s.State().Problem; !strings.Contains(p, "archive/2026-12-01.json.gz is damaged") || len(storage.files) != 0 {
+		t.Errorf("with a damaged file: problem %q, %d files saved", p, len(storage.files))
+	}
+	put(t, dir, "archive/2026-12-01.json.gz", whole)
+	if _, _, err := (&Service{Dir: dir, Storage: changing{storage}, Key: key, Zone: zurich, Log: quiet}).make(t.Context()); err == nil {
+		t.Error("changed on the way: no error")
+	}
+}
+
+// changing is a storage that damages what it gets.
+type changing struct{ *memory }
+
+func (c changing) Put(ctx context.Context, name string, data []byte) error {
+	return c.memory.Put(ctx, name, append(bytes.Clone(data), 0))
+}
+
+// While the storage can't be reached after a start, it is asked once an hour; once it answers, that is
+// no problem any more, also if no backup is due.
+func TestUnreachableAtStart(t *testing.T) {
+	now := time.Date(2027, 1, 10, 12, 0, 0, 0, zurich)
+	storage := &memory{files: map[string][]byte{now.Add(-8 * time.Hour).UTC().Format(nameForm): {1}}, locked: true, err: errors.New("down")}
+	s := &Service{Dir: fill(t), Storage: storage, Key: key, Zone: zurich, Log: quiet, now: func() time.Time { return now }}
+	s.nightly(t.Context())
+	storage.err = nil
+	now = now.Add(5 * time.Minute)
+	s.nightly(t.Context())
+	if state := s.State(); !strings.Contains(state.Problem, "down") || state.Listed {
+		t.Errorf("asked again after five minutes: %+v", state)
+	}
+	now = now.Add(time.Hour)
+	s.nightly(t.Context())
+	if state := s.State(); state.Problem != "" || len(state.Backups) != 1 {
+		t.Errorf("an hour later: %+v", state)
+	}
+}

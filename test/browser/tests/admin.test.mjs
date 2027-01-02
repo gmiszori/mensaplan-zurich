@@ -981,6 +981,8 @@ inEachBrowser((t) => {
         if (device === PHONE) await drag(slide, 0, 1);
         else { // by keyboard
           await slide.locator('input').focus();
+          await page.keyboard.press('End');
+          assert.deepEqual([await question.isVisible(), await started()], [true, false], 'one key says yes');
           for (let n = 0; n < 99; n++) await page.keyboard.press('ArrowRight');
           assert.equal(await started(), false);
           await page.keyboard.press('ArrowRight');

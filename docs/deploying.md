@@ -68,8 +68,8 @@ to the latest code with `git checkout main`.
 Most of the `data` volume can't be had again once the server is gone: the menus of past days, the
 statistics, the sync chains and what the allergen names stand for. Every night at 3:30 they can be
 saved outside the server, in a bucket of any storage service that speaks Amazon's S3 protocol. Each
-backup is encrypted before it leaves the server, then downloaded and opened as a check. It is kept
-for 31 days. Photos aren't in it, as they come back by themselves.
+backup is opened as a check and encrypted before it leaves the server, then downloaded again to see
+that it arrived whole. It is kept for 31 days. Photos aren't in it, as they come back by themselves.
 
 With Cloudflare R2 (free up to 10 GB; a backup takes a few MB):
 

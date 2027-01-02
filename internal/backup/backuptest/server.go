@@ -73,7 +73,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodGet && name == "":
 		s.list(w, r.FormValue("prefix"), r.FormValue("continuation-token"))
 	case s.locked && s.files[name] != nil && (r.Method == http.MethodPut || r.Method == http.MethodDelete):
-		w.WriteHeader(http.StatusForbidden)
+		w.WriteHeader(http.StatusConflict)
 		_, _ = io.WriteString(w, "<Error><Code>ObjectLockedByBucketPolicy</Code></Error>")
 	case r.Method == http.MethodPut:
 		s.files[name] = bytes.Clone(body)

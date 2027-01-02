@@ -1,6 +1,7 @@
 // askToSlide returns what asks before something that takes effect at once and for everyone, and answers
 // true once the slider was moved to its end. Let go before, it goes back. Only its knob can be taken
-// hold of (see .slide in admin.css), so no click or tap says yes. By keyboard, the arrow keys move it.
+// hold of (see .slide in admin.css), so no click or tap says yes. By keyboard, the arrow keys move it,
+// but no single key goes to the end.
 function askToSlide() {
   const box = document.getElementById('slide-question');
   const slider = box.querySelector('input');
@@ -11,6 +12,7 @@ function askToSlide() {
   let held = false;
   let yes = false;
   slider.addEventListener('pointerdown', () => { held = true; });
+  slider.addEventListener('keydown', (e) => { if (e.key === 'End') e.preventDefault(); });
   slider.addEventListener('input', () => move(slider.value));
   slider.addEventListener('change', () => { // let go, or a key
     if (slider.value === slider.max) {

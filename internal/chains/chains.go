@@ -53,7 +53,7 @@ const (
 	// asks again: less than the server's WriteTimeout (see main.go) and than Cloudflare's 100 s.
 	WaitFor = 50 * time.Second
 	// MaxWaiting is the most devices that wait at a time. Each takes a connection of the server
-	// and up to two of Caddy; the server may have 2048 (see docker-compose.yml).
+	// and up to two of Caddy; the server may have 16384 (see docker-compose.yml).
 	MaxWaiting = 500
 	// MaxWaitingPerChain is the most devices of one chain that wait at a time.
 	MaxWaitingPerChain = 10
