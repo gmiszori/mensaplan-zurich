@@ -62,7 +62,8 @@ type Server struct {
 	launch  []launchImage // see launchImages
 	changes []release     // changelog.json, see changelog.go
 
-	pages rendered // the pages made in the last minute, see there
+	pages  rendered   // the pages made in the last minute, see there
+	making sync.Mutex // held while a page is made that isn't kept, see home
 
 	days struct { // the last answer of dayHashes, see there
 		sync.Mutex
@@ -86,7 +87,7 @@ func (s *Server) Handler() http.Handler {
 		},
 		// The address of a dish's large photo, by its key.
 		"largePhoto": func(key string) string { return "/photos/" + key + photos.LargeSuffix + ".jpg" },
-	}).ParseFS(files, "templates/page.html"))
+	}).ParseFS(files, "templates/page.html", "templates/preview.html"))
 
 	changes, err := readChangelog(changelogJSON)
 	if err != nil {
@@ -191,10 +192,9 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		data := s.buildPage(pageLang, date, "", day.Add(12*time.Hour)) // as if on that day
-		data.SiteURL = s.siteURL(r)
-		page, err := s.render(data)
-		s.sendPage(w, page, err)
+		s.sendDay(w, r, "past "+date, s.Domain != "" && s.Domain != "localhost", now, func() pageData {
+			return s.buildPage(pageLang, date, "", day.Add(12*time.Hour)) // as if on that day
+		}, "")
 		return
 	}
 	// "Tomorrow", a shortcut of the app on the home screen (see manifest.json), is the next day
@@ -226,24 +226,44 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	render := func() ([]byte, error) {
-		data := s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now)
-		data.SiteURL = s.siteURL(r)
-		data.dishPreview(q.Get("dish"), q.Get("lang")) // a shared dish's link (see share.js)
-		return s.render(data)
-	}
-	var page []byte
-	var err error
-	if s.keepsRendered(q) {
-		page, err = s.pages.get(q.Get("day")+" "+q.Get("meal"), now, s.Store.Changes, render)
-	} else {
-		page, err = render()
-	}
-	s.sendPage(w, page, err)
+	key, kept := s.pageKey(q)
+	s.sendDay(w, r, key, kept, now, func() pageData { return s.buildPage(pageLang, q.Get("day"), q.Get("meal"), now) }, q.Get("dish"))
 }
 
-// sendPage answers with a page, or says that rendering it failed.
-func (s *Server) sendPage(w http.ResponseWriter, page []byte, err error) {
+// sendDay answers with the page that build decides on, from the pages kept if it is one of them
+// (see pageKey), and with the preview of a dish if its link names one (see share.js).
+func (s *Server) sendDay(w http.ResponseWriter, r *http.Request, key string, kept bool, now time.Time, build func() pageData, dish string) {
+	data := func() pageData {
+		data := build()
+		data.SiteURL = s.siteURL(r)
+		return data
+	}
+	lang := r.URL.Query().Get("lang")
+	if kept {
+		page, err := s.pages.get(key, now, s.Store.Changes, func() (*renderedPage, error) { return s.renderKept(data()) })
+		if err != nil {
+			s.sendPage(w, r, nil, nil, err)
+			return
+		}
+		html, gzip, err := s.withDish(page, dish, lang)
+		s.sendPage(w, r, html, gzip, err)
+		return
+	}
+	// One at a time: there is no end of such addresses, and making many of their pages at once
+	// would leave nothing for everyone else.
+	html, err := func() ([]byte, error) {
+		s.making.Lock()
+		defer s.making.Unlock()
+		page := data()
+		page.dishPreview(dish, lang)
+		return s.render(page)
+	}()
+	s.sendPage(w, r, html, nil, err)
+}
+
+// sendPage answers with a page, compressed if that is there and the visitor can read it, or says
+// that rendering it failed.
+func (s *Server) sendPage(w http.ResponseWriter, r *http.Request, html, gzip []byte, err error) {
 	if err != nil {
 		s.Log.Error("rendering page", "err", err)
 		http.Error(w, "could not show the menus", http.StatusInternalServerError)
@@ -256,7 +276,12 @@ func (s *Server) sendPage(w http.ResponseWriter, page []byte, err error) {
 	// canteens are open, app.js works out in the browser.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("CDN-Cache-Control", "max-age=60")
-	_, _ = w.Write(page)
+	w.Header().Add("Vary", "Accept-Encoding")
+	if gzip != nil && acceptsGzip(r) {
+		w.Header().Set("Content-Encoding", "gzip")
+		html = gzip
+	}
+	_, _ = w.Write(html)
 }
 
 // health answers as long as the server runs; Docker's health check uses it. It also says when

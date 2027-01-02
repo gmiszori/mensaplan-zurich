@@ -26,20 +26,7 @@
   {{- end}}
   <!-- How the link looks when shared in a message or post (Open Graph, also read by
        iMessage, WhatsApp, Slack, Telegram, ...): the site, or a shared dish (see dishPreview). -->
-  {{- with .Preview}}
-  <meta property="og:type" content="website">
-  <meta property="og:site_name" content="Mensaplan Zürich">
-  <meta property="og:title" content="{{.Title}}">
-  <meta property="og:description" content="{{.Description}}">
-  <meta property="og:url" content="{{$.SiteURL}}{{.Path}}">
-  <meta property="og:image" content="{{$.SiteURL}}{{.Image}}">
-  {{- with .ImageWidth}}
-  <meta property="og:image:width" content="{{.}}">{{end}}
-  {{- with .ImageHeight}}
-  <meta property="og:image:height" content="{{.}}">{{end}}
-  <meta property="og:image:alt" content="{{.ImageAlt}}">
-  <meta property="og:locale" content="{{if eq .Lang "de"}}de_CH{{else}}en_US{{end}}">
-  {{- end}}
+  {{- template "preview.html" .}}
   <meta name="twitter:card" content="summary_large_image">
   <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
   <!-- The text font: without this, its download only starts once the stylesheet is read. -->

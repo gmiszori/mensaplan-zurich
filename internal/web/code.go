@@ -74,6 +74,15 @@ var code = sync.OnceValue(func() map[string][]byte {
 	return out
 })
 
+// codeGzip is code compressed, once for all visitors (see gzip.go).
+var codeGzip = sync.OnceValue(func() map[string][]byte {
+	out := map[string][]byte{}
+	for name, data := range code() {
+		out[name] = gzipped(data)
+	}
+	return out
+})
+
 // appPart is a part of app.js as browsers get it: its lines, without comments, and the line of
 // app.js its first one is.
 type appPart struct {
@@ -186,5 +195,15 @@ func serveStatic(static fs.FS) http.Handler {
 }
 
 func serveCode(w http.ResponseWriter, r *http.Request, name string) {
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(code()[name]))
+	data := code()[name]
+	w.Header().Add("Vary", "Accept-Encoding")
+	if acceptsGzip(r) {
+		data = codeGzip()[name]
+		w.Header().Set("Content-Encoding", "gzip")
+		// Another copy than the one that isn't compressed, so its ETag (see tagged) differs.
+		if tag, ok := strings.CutSuffix(w.Header().Get("ETag"), `"`); ok {
+			w.Header().Set("ETag", tag+`.gz"`)
+		}
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }

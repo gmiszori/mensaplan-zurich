@@ -1246,12 +1246,12 @@ func TestRenderedPages(t *testing.T) {
 	if n := len(s.pages.pages); n != 4 {
 		t.Errorf("%d pages kept, want 4", n)
 	}
-	// Those of any address someone makes up aren't kept.
-	for _, target := range []string{"/?day=2999-01-01", "/?day=foo", "/?meal=foo", "/?dish=01234567"} {
+	// Those of any address someone makes up aren't kept, but one for all days that can't be read.
+	for _, target := range []string{"/?day=2999-01-01", "/?day=foo", "/?day=2027-02-31", "/?meal=foo", "/?dish=01234567"} {
 		get(target)
 	}
-	if n := len(s.pages.pages); n != 4 {
-		t.Errorf("%d pages kept after made-up addresses, want 4", n)
+	if n := len(s.pages.pages); n != 5 {
+		t.Errorf("%d pages kept after made-up addresses, want 5", n)
 	}
 	serve("Curry")
 	if page := get("/"); !strings.Contains(page, "Curry") || strings.Contains(page, "Soup") {
@@ -1261,7 +1261,7 @@ func TestRenderedPages(t *testing.T) {
 	// A minute later, or on another day, the page is made again.
 	made := 0
 	at := func(now time.Time) {
-		_, _ = s.pages.get("test", now, store.Changes, func() ([]byte, error) { made++; return nil, nil })
+		_, _ = s.pages.get("test", now, store.Changes, func() (*renderedPage, error) { made++; return &renderedPage{}, nil })
 	}
 	noon := time.Date(2026, 12, 14, 12, 0, 0, 0, zone)
 	midnight := time.Date(2026, 12, 15, 0, 0, 0, 0, zone)
