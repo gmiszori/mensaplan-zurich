@@ -108,7 +108,8 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
 | `internal/stats/` | Receives the anonymous usage reports (`POST /api/stats`) and checks them against the fixed list of fields. |
 | `internal/puzzle/` | The puzzles (proof of work) a browser solves before a usage report counts or a sync chain is created. |
 | `internal/chains/` | Keeps the sync chains in `data/sync/`: each one's encrypted settings, which the server can't read, deleted after three months unused. |
-| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), and the saved menus (`saved.go`). `app/` holds the parts of its `admin.js`. |
+| `internal/backup/` | Every night, puts the archive, the statistics, the sync chains, the allergen names and the menus into one encrypted file, saves it in a bucket outside the server, and opens it again as a check. Restores one when asked to on the admin page (see [Backups](deploying.md#backups)). |
+| `internal/admin/` | The admin page (`/admin`): the check of the Cloudflare Access token, the page in the site's design, its buttons that fetch menus and photos again (`manage.go`), the data its charts and rows of refreshes are drawn from (`/admin/data.json`), the saved menus (`saved.go`) and the backups (`backups.go`). `app/` holds the parts of its `admin.js`. |
 | `internal/web/` | The web server: routes, all texts in English and German, the page templates, the changelog (`changelog.json`, see [Versions](deploying.md#versions)), and `static/` (CSS, fonts, icons, the service worker). `app/` holds the parts of `app.js`, a file per topic; `code.go` lists them in the order they are joined. The CSS and JavaScript are served without their comments, the JavaScript also without its indentation, so no string in it may go over several lines (a test checks). |
 | `internal/script/` | Joins the parts of `app.js` and `admin.js`. |
 | `test/browser/` | Browser tests of `app.js` and `sw.js` in Chrome and WebKit, with Playwright, and the test site they run against. |
@@ -167,8 +168,8 @@ every minute and has six parts:
   photos: one refresh at a time, and only so many in a row. Below, the allergen names the site
   doesn't know, each with what it stands for.
 - **Data**: the saved menus, those the site shows and those of the archive, by day or as a list of
-  all dishes that can be searched, with the days each was served (`/admin/saved.json`); and what
-  else the data directory holds.
+  all dishes that can be searched, with the days each was served (`/admin/saved.json`); what else
+  the data directory holds; and the backups, to make, check and restore them.
 - **Server**: the latest warnings and errors (10 lines, and 10 more with each *Show more*), the load
   (requests, server errors, page time, memory and CPU, for up to 7 days), the storage the data
-  directory takes, and totals per day.
+  directory takes, totals per day, and a button that restarts the server.

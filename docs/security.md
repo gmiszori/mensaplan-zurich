@@ -75,8 +75,10 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   known sources. The buttons need the same login and work only from the page itself, so another
   website can't press them. One refresh runs at a time, and after everything was fetched three times
   in a row, the next is possible about every 3 minutes, so even a stolen login can't flood the
-  sources. The only other buttons mark warnings and errors as seen and say what an unknown
-  allergen name stands for. Requests without a login are logged at most once a minute.
+  sources. The only other buttons mark warnings and errors as seen, say what an unknown allergen
+  name stands for, make, check and restore backups, one at a time, and restart the server (only its
+  own container: it has no access to Docker). A test tries every address and button without a valid
+  login. Requests without a login are logged at most once a minute.
 - **No accounts, no personal data.** Nothing on the server can be changed from outside: refreshes
   run on the timer, when started on the admin page, or once when a photo on the menus turns out to
   be deleted at its source. Addresses that don't exist get the same small page (or line of text)
@@ -87,6 +89,13 @@ What protects the site, its server and its visitors. To report a vulnerability, 
   token claims to be signed with. The same goes for the saved warnings and errors (`data/logs/`) and
   for `data/monitor.json`: requests are counted by kind of route, status and duration only. Sync
   chains (`data/sync/`) are encrypted with keys only the visitor's devices have.
+- **Encrypted backups.** What leaves the server at night is one file, encrypted with AES-256-GCM:
+  the storage service sees only its name, which is the time, and its size. A changed or renamed
+  file, or one made with another key, is refused, and a restore writes only the files a backup may
+  hold, by their exact names. The key and the bucket's are in `.env`, never on the admin page or in
+  the log. With a lock rule on the bucket (see [Backups](deploying.md#backups)), even someone who
+  took over the server can't delete or change a backup for its first 30 days. A sync chain that was
+  deleted can stay in the backups for up to a month longer.
 - **Locked-down containers.** The image holds only the program (distroless, about 20 MB). Both
   containers run as unprivileged users on a read-only filesystem with a memory limit, without
   Linux capabilities (Caddy keeps only the one to listen on ports 80 and 443), and can't gain

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"mensaplan/internal/archive"
+	"mensaplan/internal/backup"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/menu"
 	"mensaplan/internal/monitor"
@@ -46,6 +47,9 @@ var adminJS = script.Join(files, "app", []string{
 	"live",      // the page keeps itself up to date
 	"manage",    // the buttons
 	"allergens", // what the allergen names stand for that the site doesn't know
+	"slide",     // asks before a restore or restart, with a slider
+	"backups",   // the backups: made, checked and restored
+	"restart",   // restarts the server
 	"start",     // sets the page up
 })
 
@@ -71,6 +75,10 @@ type Page struct {
 	Access  *Access
 	Fetcher Fetcher          // optional: without it, there are no buttons for the menus
 	Archive *archive.Archive // optional: the menus of past days, for the part "Data"
+	Backups *backup.Service  // optional: without it, the part "Data" says there are none
+	// Restart, if set, stops the server, for Docker to start it again.
+	Restart func()
+	Started time.Time // when the server started: how the page sees that it has again
 	// CodeLine, if set, is the code at a place in the site's script (web.CodeLine), shown
 	// beside the errors the usage reports tell of.
 	CodeLine func(place string) string
@@ -148,13 +156,15 @@ type view struct {
 	Stored        []storedRow
 	Canteens      []catalog.Canteen // to choose from in the saved menus
 	Logs          []logRow
-	LogLines      int      // how many there are, with those cutLogs left out
-	NextLogs      int      // how many "Show more" asks for, or 0 if all are there
-	CanFetch      bool     // there is a Fetcher
+	LogLines      int  // how many there are, with those cutLogs left out
+	NextLogs      int  // how many "Show more" asks for, or 0 if all are there
+	CanFetch      bool // there is a Fetcher
+	CanRestart    bool
 	Targets       []target // what the buttons under Menus can fetch
 	Failing       []target // those whose latest fetch failed
 	Allergens     []allergenRow
-	OpenAllergens int  // how many of them nobody decided on
+	OpenAllergens int // how many of them nobody decided on
+	Backups       backupsView
 	Puzzle        bool // the usage reports' puzzle was sampled in the kept minutes: its chart
 	Sync          bool // there were sync chains on a kept day: their chart
 }
@@ -225,9 +235,11 @@ func (p *Page) view() view {
 		}
 	}
 	v.Portions = p.portions(snap, now)
+	v.CanRestart = p.Restart != nil
 	v.CanFetch, v.Targets = p.Fetcher != nil, p.targets(snap, now)
 	v.Failing = failing(v.Targets)
 	v.Allergens, v.OpenAllergens = p.allergens(now)
+	v.Backups = p.backups(now)
 	v.Days = p.days(snap, now)
 	v.Photos = p.photos(now)
 	v.Usage = p.usage(snap, now)
@@ -277,7 +289,7 @@ func (p *Page) view() view {
 	for _, s := range v.Sources {
 		v.Problems = v.Problems || s.Stale
 	}
-	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0 || v.OpenAllergens > 0
+	v.Problems = v.Problems || len(v.Empty) > 0 || len(v.Photos.Failures) > 0 || v.OpenAllergens > 0 || v.Backups.Problem != ""
 	return v
 }
 

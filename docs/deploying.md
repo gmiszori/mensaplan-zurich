@@ -63,6 +63,52 @@ docker compose exec -T caddy caddy reload --adapter caddyfile --config - < Caddy
 The saved data stays: in a test, 2.0.5 opened what 2.1.0 had written. Before the next update, go back
 to the latest code with `git checkout main`.
 
+## Backups
+
+Most of the `data` volume can't be had again once the server is gone: the menus of past days, the
+statistics, the sync chains and what the allergen names stand for. Every night at 3:30 they can be
+saved outside the server, in a bucket of any storage service that speaks Amazon's S3 protocol. Each
+backup is encrypted before it leaves the server, then downloaded and opened as a check. It is kept
+for 31 days. Photos aren't in it, as they come back by themselves.
+
+With Cloudflare R2 (free up to 10 GB; a backup takes a few MB):
+
+1. In the Cloudflare dashboard, turn on R2 and create a bucket, in the EU jurisdiction if the data
+   should stay there.
+2. Under R2, *Manage API tokens*, create one with *Object Read & Write* for only that bucket.
+3. Make the key for the encryption with `openssl rand -hex 32`. **Keep a copy of it away from the
+   server**, for example in a password manager: without it, no backup can be opened.
+4. Fill in the four `BACKUP_` settings in `.env` and run `docker compose up -d`.
+5. On the admin page, under Data, press *Back up now*: after a few seconds, it lists the backup and
+   says what it holds.
+
+**Lock the bucket**, in its settings under *Bucket lock rules*: a rule for all files, 30 days. Someone
+who got into the server would have the token as well. The rule has Cloudflare refuse to delete or
+overwrite a backup for 30 days, whoever asks, and this token can't change the rule: that takes a
+login to Cloudflare or a token that may edit the bucket's settings (*Admin Read & Write*), so never
+put one of those on the server. With every backup, the server tries whether it could delete one. If
+so, the admin page's overview says that they aren't locked.
+
+If a backup fails, it is tried again every hour, and the admin page's overview says so, also when the
+newest is more than two days old.
+
+### Restoring
+
+On the admin page, under Data, *Check* downloads a backup and opens everything in it without
+changing anything; *Restore* asks first (slide to the end), does the same and then restarts the
+server with it, which takes a few seconds.
+
+- The statistics and the allergen names are then as in the backup. Those from before are kept in
+  `before-restore` in the `data` volume until the next restore.
+- Menus of past days and sync chains come back where they are missing or damaged. Those on the server
+  stay, as they are the same or newer. Each device of a chain keeps its settings as well, and adds
+  what changed since the backup when it next opens the site.
+
+After losing the server, set up a new one as above, with the same four settings (so keep a copy of
+`.env` too), open the admin page and restore the newest backup from before the loss. Do that right
+away: a device that opens the site before finds its sync chain gone and leaves it (it keeps its
+settings).
+
 ## Versions
 
 The running version is in the file `VERSION` (e.g. `1.0.0`). `/healthz` and the start-up log
@@ -131,6 +177,7 @@ before it goes live.
 | `DOMAIN` | `localhost` | The domain Caddy serves and gets the certificate for. Must match `MENSA_DOMAIN` in the proxy. |
 | `ORIGIN_PULL` | `off` | `on`: accept only connections that present the client certificate Cloudflare sends for this zone (Authenticated Origin Pulls). Turn it on only after it is enabled in Cloudflare. |
 | `STATS` | `off` | `on`: the page sends its anonymous daily usage report, and the settings offer to turn it off. Turn it on once the privacy policy describes it. |
+| `BACKUP_BUCKET`, `BACKUP_ACCESS_KEY_ID`, `BACKUP_SECRET_ACCESS_KEY`, `BACKUP_ENCRYPTION_KEY` | (none) | Where the nightly backups go and what they are encrypted with, see [Backups](#backups). Without all four, there are none. |
 | `CF_ACCESS_TEAM`, `CF_ACCESS_AUD` | (none) | The Cloudflare Access team and the AUD tag of the application guarding `/admin`. Without both, there is no admin page. |
 
 ## Admin page

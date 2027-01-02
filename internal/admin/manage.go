@@ -16,7 +16,8 @@ import (
 // again now instead of at the next refresh. They POST to /admin/refresh and /admin/photos, which
 // start the work and answer at once; admin.js then asks /admin/manage.json until it is done. The
 // one at the top of the overview, also above their list, acknowledges the warnings and errors and
-// the empty menu pages (/admin/ack). Those of the allergen names are in allergens.go.
+// the empty menu pages (/admin/ack). Those of the allergen names are in allergens.go, those of the
+// backups in backups.go. One under Server restarts the server.
 
 // Fetcher starts refreshes of the menus (refresh.Refresher).
 type Fetcher interface {
@@ -124,6 +125,10 @@ func (p *Page) act(w http.ResponseWriter, r *http.Request) {
 		p.acknowledge(w, r.FormValue("target"), strings.Fields(r.FormValue("empty")))
 	case "/admin/allergen":
 		p.decideAllergen(w, r)
+	case "/admin/backup":
+		p.startBackup(w, r.FormValue("do"), r.FormValue("name"))
+	case "/admin/restart":
+		p.restart(w)
 	default:
 		http.NotFound(w, r)
 	}
@@ -142,6 +147,22 @@ func (p *Page) acknowledge(w http.ResponseWriter, until string, empty []string) 
 	now := p.Store.Empty()
 	p.Monitor.AcknowledgeEmpty(slices.DeleteFunc(empty, func(page string) bool { return !slices.Contains(now, page) }))
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// restart stops the server, for Docker to start it again. This answer still goes out, as do all others
+// under way. Not while a backup is made, checked or restored: a restore restarts it by itself.
+func (p *Page) restart(w http.ResponseWriter) {
+	if p.Restart == nil {
+		http.Error(w, "no restarts here", http.StatusNotFound)
+		return
+	}
+	if p.Backups != nil && p.Backups.State().Doing != "" {
+		http.Error(w, "a backup, check or restore is running, try again after it", http.StatusConflict)
+		return
+	}
+	p.Log.Info("restart asked for on the admin page")
+	w.WriteHeader(http.StatusAccepted)
+	p.Restart()
 }
 
 // startRefresh fetches one target, "failed" (all whose latest fetch failed) or "all".
@@ -233,9 +254,20 @@ func (p *Page) retryPhotos(w http.ResponseWriter, what string) {
 type progress struct {
 	Refresh bool `json:"refresh"`
 	Photos  bool `json:"photos"`
+	// Backup is what is done with the backups now: "make", "check", "restore" or "".
+	Backup string `json:"backup,omitempty"`
+	// Started is when the server started, in Unix milliseconds.
+	Started int64 `json:"started,omitempty"`
 }
 
 func (p *Page) progress(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(progress{Refresh: p.Fetcher != nil && p.Fetcher.Busy(), Photos: p.retrying.Load() > 0})
+	now := progress{Refresh: p.Fetcher != nil && p.Fetcher.Busy(), Photos: p.retrying.Load() > 0}
+	if !p.Started.IsZero() {
+		now.Started = p.Started.UnixMilli()
+	}
+	if p.Backups != nil {
+		now.Backup = p.Backups.State().Doing
+	}
+	_ = json.NewEncoder(w).Encode(now)
 }

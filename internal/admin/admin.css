@@ -295,6 +295,33 @@ figcaption.readout { display: block; min-height: 1.5em; margin: 0 0 2px; text-al
   .target .btn { grid-area: auto; }
 }
 
+/* The backups (backups.js). */
+.backups { display: grid; gap: 12px; font-size: 0.85rem; }
+.backups-status { font-weight: 600; }
+.backups-status:empty { display: none; }
+.backups .status { white-space: normal; overflow-wrap: anywhere; }
+.backup-list { list-style: none; }
+.backup-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 7px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.backup-when { font-weight: 600; }
+.backup-do { display: flex; gap: 8px; margin-left: auto; }
+.backups-older summary { padding: 7px 0; cursor: pointer; }
+.backups-help { font-size: 0.8rem; max-width: 75ch; }
+
+/* The question before a restore or a restart. Only the slider's knob takes clicks, not its track:
+   there, one would move the knob to where it is. What the knob has passed is red. */
+#slide-question { padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); font-size: 0.9rem; }
+.slide { --slid: 0; --knob: 56px; position: relative; height: var(--knob); margin: 18px 0; border-radius: 28px; background: var(--line); overflow: hidden; }
+.slide::before { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--knob) + var(--slid) * (100% - var(--knob))); border-radius: 28px; background: #d6293e; opacity: calc(20 * var(--slid)); }
+.slide span { position: absolute; inset: 0 0 0 var(--knob); display: grid; place-items: center; font-weight: 600; opacity: calc(1 - 3 * var(--slid)); }
+.slide input { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; pointer-events: none; touch-action: none; border-radius: 28px; }
+.slide input::-webkit-slider-runnable-track { height: var(--knob); background: none; }
+.slide input::-webkit-slider-thumb { -webkit-appearance: none; box-sizing: border-box; width: var(--knob); height: var(--knob); border: 4px solid transparent; border-radius: 50%; background: #fff padding-box; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); pointer-events: auto; cursor: grab; }
+.slide input::-moz-range-thumb { box-sizing: border-box; width: var(--knob); height: var(--knob); border: 4px solid transparent; border-radius: 50%; background: #fff padding-box; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.35)); pointer-events: auto; cursor: grab; }
+.slide input:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.restart-status { margin-bottom: 8px; font-size: 0.85rem; font-weight: 600; }
+.restart-status:empty { display: none; }
+.restart-text { margin-bottom: 12px; font-size: 0.85rem; max-width: 75ch; }
+
 /* The allergen names to decide on (allergens.js). Only a new allergen needs its two names. */
 .allergens-status { font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
 .allergens-status:empty { display: none; }

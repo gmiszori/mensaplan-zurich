@@ -23,6 +23,10 @@ services:
       CF_ACCESS_TEAM: ${CF_ACCESS_TEAM:-} # the admin page, see .env.example
       CF_ACCESS_AUD: ${CF_ACCESS_AUD:-}
       STATS: ${STATS:-off} # anonymous usage reports, see .env.example
+      BACKUP_BUCKET: ${BACKUP_BUCKET:-} # nightly backups, see .env.example
+      BACKUP_ACCESS_KEY_ID: ${BACKUP_ACCESS_KEY_ID:-}
+      BACKUP_SECRET_ACCESS_KEY: ${BACKUP_SECRET_ACCESS_KEY:-}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
       GOMEMLIMIT: 1800MiB # free memory sooner when large photos near mem_limit
     volumes:
       - data:/data

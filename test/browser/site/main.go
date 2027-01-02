@@ -9,7 +9,10 @@
 // tests see only what the offline worker saved. Pages come without Cloudflare's analytics,
 // which the tests have no business reaching.
 //
-// The admin page is at /admin, without a login, recording the test site's own requests.
+// The admin page is at /admin, without a login, recording the test site's own requests. Its backups
+// go to a storage service in this program, which starts with six from the nights before that can't be
+// used. Restoring one, or a restart, changes nothing here, but drops every connection for a second, as
+// the real server does.
 //
 // It prints "ready <address>" once it listens. Besides the site, it answers a few addresses
 // the tests use to change things:
@@ -71,6 +74,8 @@ import (
 	"mensaplan/internal/admin"
 	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
+	"mensaplan/internal/backup"
+	"mensaplan/internal/backup/backuptest"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/chains"
 	"mensaplan/internal/menu"
@@ -177,10 +182,39 @@ func main() {
 	}
 	syncChains.Bits = 8
 	site.Sync = syncChains
-	site.Admin = &admin.Page{
+	storage := backuptest.New()
+	defer storage.Close()
+	for night := 1; night <= 6; night++ {
+		storage.Put(time.Now().UTC().AddDate(0, 0, -night).Format("mensaplan-20060102T150405Z.backup"), make([]byte, 5<<20))
+	}
+	storage.Lock(true)
+	bucket, err := backup.NewBucket(storage.Bucket(), "test", "test")
+	if err != nil {
+		log.Fatal(err)
+	}
+	backups := &backup.Service{Dir: dir, Storage: bucket, Key: make([]byte, 32), Zone: zone, Log: logger}
+	page := &admin.Page{
 		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zone, Release: "test",
 		StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: logger,
-		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine,
+		Fetcher: &fetcher{mon: mon, catalog: cat}, Archive: past, CodeLine: web.CodeLine, Backups: backups, Started: time.Now(),
+	}
+	site.Admin = page
+	page.Restart = func() {
+		go func() {
+			time.Sleep(100 * time.Millisecond) // this answer still goes out
+			t.setDown(true)
+			time.Sleep(time.Second)
+			page.Started = time.Now() // no request meanwhile reads it
+			t.setDown(false)
+		}()
+	}
+	backups.Restart = func() {
+		t.setDown(true)
+		time.Sleep(time.Second)
+		again := &backup.Service{Dir: dir, Storage: bucket, Key: backups.Key, Zone: zone, Log: logger, Restart: backups.Restart}
+		again.Restored(7, nil)
+		page.Backups = again // no request meanwhile reads it
+		t.setDown(false)
 	}
 	t.site = mon.Middleware(site.Handler())
 
@@ -379,6 +413,12 @@ type controls struct {
 	log        []string
 	counted    []map[string]string // usage reports counted, see /__test/stats
 	posted     []string            // bodies of every POST to /api/stats
+}
+
+func (c *controls) setDown(down bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.down = down
 }
 
 func (c *controls) countStats(fields map[string]string) {

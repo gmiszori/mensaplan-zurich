@@ -18,6 +18,7 @@
 //	monitor   counts requests, load, refreshes and photo downloads for the admin page
 //	          (saved as data/monitor.json)
 //	admin     the admin page
+//	backup    keeps encrypted copies of the data in a storage service, and restores them
 //	script    joins the parts of app.js and admin.js
 //
 // Configuration comes from environment variables, all optional:
@@ -31,6 +32,9 @@
 //	              that guards /admin. Without both, there is no admin page.
 //	ADMIN_DEV     "1" serves /admin without any login, for local development; only when
 //	              DOMAIN is unset or "localhost"
+//	BACKUP_BUCKET, BACKUP_ACCESS_KEY_ID, BACKUP_SECRET_ACCESS_KEY, BACKUP_ENCRYPTION_KEY
+//	              where the nightly backups go and what they are encrypted with (see package
+//	              backup). Without them, there are none.
 //	STATS         "on" makes the page send its anonymous daily usage report (see package
 //	              stats) and offer the setting to turn it off. Off by default: turn it on
 //	              once the privacy policy describes it.
@@ -61,6 +65,7 @@ import (
 	"mensaplan/internal/admin"
 	"mensaplan/internal/archive"
 	"mensaplan/internal/ascii"
+	"mensaplan/internal/backup"
 	"mensaplan/internal/catalog"
 	"mensaplan/internal/chains"
 	"mensaplan/internal/eth"
@@ -109,6 +114,14 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	if err != nil {
 		return err
 	}
+	// A restore asked for on the admin page ends here, before any of its files is opened.
+	restored, restoreErr := backup.Apply(dataDir, zurich)
+	if restoreErr != nil {
+		log.Error("restoring a backup failed, the next start goes on with it", "files", restored, "err", restoreErr)
+	} else if restored > 0 {
+		log.Info("backup restored", "files", restored)
+	}
+
 	store, err := menu.Open(filepath.Join(dataDir, "menus.json"))
 	if err != nil {
 		return err
@@ -201,10 +214,19 @@ func run(log *slog.Logger, logs *monitor.LogRing, saved *monitor.LogFiles, dataD
 	mon.SetStorageDir(dataDir)
 	go chainsHandler.Run(ctx)
 	site.Sync = chainsHandler
+	backups := openBackups(log, dataDir, zurich)
+	if backups != nil {
+		backups.Restart = stop // Docker starts the server again
+		if restored > 0 || restoreErr != nil {
+			backups.Restored(restored, restoreErr)
+		}
+		go backups.Run(ctx)
+	}
 	site.Admin = adminPage(log, client, &admin.Page{
 		Monitor: mon, Photos: photoHandler, Store: store, Allergens: allergens, Catalog: cat, Zone: zurich,
 		Release: site.Release, StaticVersion: site.StaticVersion(), StaleAfter: site.StaleAfter, Log: log,
-		Fetcher: refresher, Archive: past, CodeLine: web.CodeLine,
+		Fetcher: refresher, Archive: past, CodeLine: web.CodeLine, Backups: backups,
+		Restart: stop, Started: time.Now(),
 	})
 	server := &http.Server{
 		Addr: addr, Handler: mon.Middleware(site.Handler()),
@@ -262,6 +284,23 @@ func adminPage(log *slog.Logger, client *http.Client, page *admin.Page) http.Han
 		log.Error("admin page off: set both CF_ACCESS_TEAM and CF_ACCESS_AUD")
 	}
 	return nil
+}
+
+// openBackups returns what makes the backups of dataDir, or nil where they aren't set up.
+func openBackups(log *slog.Logger, dataDir string, zone *time.Location) *backup.Service {
+	address, id, secret := os.Getenv("BACKUP_BUCKET"), os.Getenv("BACKUP_ACCESS_KEY_ID"), os.Getenv("BACKUP_SECRET_ACCESS_KEY")
+	key := os.Getenv("BACKUP_ENCRYPTION_KEY")
+	if address == "" && id == "" && secret == "" && key == "" {
+		return nil
+	}
+	bucket, err := backup.NewBucket(address, id, secret)
+	parsed, keyErr := backup.ParseKey(key)
+	if err := errors.Join(err, keyErr); err != nil {
+		log.Error("backups off: check the BACKUP_ settings in .env", "err", err)
+		return nil
+	}
+	log.Info("backups on, every night")
+	return &backup.Service{Dir: dataDir, Storage: bucket, Key: parsed, Zone: zone, Log: log}
 }
 
 // healthcheck succeeds if the server listening on addr answers /healthz.

@@ -17,6 +17,17 @@ const go = async (page, url, hash = '') => {
   await page.waitForFunction(() => document.querySelector('#refresh-days .cell'));
 };
 const shown = (page) => page.$$eval('.part', (parts) => parts.filter((p) => p.checkVisibility()).map((p) => p.id));
+// drag takes the slider at one place, as a part of its width, and lets go of it at another.
+const drag = async (slide, from, to) => {
+  const box = await slide.boundingBox();
+  const mouse = slide.page().mouse;
+  const at = (part) => [box.x + 28 + part * (box.width - 56), box.y + box.height / 2];
+  await mouse.move(...at(from));
+  await mouse.down();
+  await mouse.move(...at((from + to) / 2));
+  await mouse.move(...at(to));
+  await mouse.up();
+};
 const wider = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 const pressed = (page) => page.$$eval(`${load} button[data-span]`, (buttons) => buttons.filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.span));
 
@@ -915,6 +926,98 @@ inEachBrowser((t) => {
         await site.reload();
         assert.equal(await dish.count(), 0);
         assert.equal(await site.locator('template.detail').evaluateAll((all) => all.filter((d) => d.content.querySelector('.more-allergens')).length), 0);
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('a backup can be made, checked and restored', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url, '#h-backups');
+        const last = page.locator('#live-backups .backups-status');
+        // One click while it is made starts no second.
+        await page.getByRole('button', { name: 'Back up now' }).click();
+        await page.waitForFunction(() => /made and checked the backup of .+ All of it can be restored: menus of 5 past days/.test(document.querySelector('.backups-status').textContent));
+        assert.equal(await page.locator('#live-backups .status.closed').count(), 0);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+
+        // The newest few are listed, the others below; one that can't be used says so.
+        assert.equal(await page.locator('#live-backups .backup-do:visible').count(), 5);
+        await page.locator('.backups-older summary').click();
+        assert.ok(await page.locator('#live-backups .backup-do:visible').count() >= 7);
+        await page.locator('#live-backups .backup-do').last().getByRole('button', { name: /^Check/ }).click();
+        await page.waitForFunction(() => /can't be used: not a backup/.test(document.querySelector('.backups-status').textContent));
+        assert.equal(await page.locator('.backups-older').evaluate((d) => d.open), true, 'the older ones closed');
+        await page.waitForFunction(() => !document.querySelector('#live-backups button:disabled'));
+
+        // Restoring asks first, and only sliding all the way says yes; then the page waits for the
+        // server and loads again.
+        const newest = page.locator('#live-backups .backup-do').first().getByRole('button', { name: /^Restore/ });
+        const question = page.locator('#slide-question');
+        const slide = question.locator('.slide');
+        const started = () => page.evaluate(async () => (await (await fetch('/admin/manage.json')).json()).backup !== undefined);
+        await newest.click();
+        assert.match(await question.textContent(), /Restore this backup\?[^]+\d{2}\.\d{2}\.\d{4}/);
+        assert.equal(await wider(page), 0, 'wider than the screen');
+        for (const [from, to] of [[1, 1], [0.5, 0.5], [0.5, 1], [0, 0], [0, 0.9]]) {
+          await drag(slide, from, to);
+          assert.deepEqual([await question.isVisible(), await slide.locator('input').inputValue(), await started()], [true, '0', false], `from ${from} to ${to}`);
+        }
+        await page.keyboard.press('Enter');
+        assert.deepEqual([await question.isVisible(), await started()], [true, false], 'Enter says yes');
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual([await question.isVisible(), await started()], [false, false]);
+        assert.equal(await page.locator('#live-backups button:disabled').count(), 0, 'started without a yes');
+        await newest.click();
+        await page.keyboard.press('Escape');
+        assert.deepEqual([await question.isVisible(), await started()], [false, false]);
+        await page.evaluate(() => { window.samePage = true; });
+        await newest.click();
+        if (device === PHONE) await drag(slide, 0, 1);
+        else { // by keyboard
+          await slide.locator('input').focus();
+          for (let n = 0; n < 99; n++) await page.keyboard.press('ArrowRight');
+          assert.equal(await started(), false);
+          await page.keyboard.press('ArrowRight');
+        }
+        await page.waitForFunction(() => !window.samePage && /restored, 7 files put back/.test(document.querySelector('.backups-status')?.textContent), null, { timeout: 15000 });
+        assert.match(await last.textContent(), /restored/);
+        assert.ok(await page.evaluate(() => document.getElementById('live-backups').checkVisibility()), 'another part shows');
+        assert.deepEqual(s.errors, []);
+      } finally {
+        await s.close();
+      }
+    }
+  });
+
+  test('the server restarts only when the slider says so', async () => {
+    for (const device of [DESKTOP, PHONE]) {
+      const s = await launch(t, device);
+      try {
+        const { page } = s;
+        await go(page, t.site.url, '#h-restart');
+        const started = () => page.evaluate(async () => (await (await fetch('/admin/manage.json')).json()).started);
+        const before = await started();
+        const posts = [];
+        page.on('request', (r) => { if (r.method() === 'POST') posts.push(new URL(r.url()).pathname); });
+        const question = page.locator('#slide-question');
+        const ask = () => page.getByRole('button', { name: 'Restart', exact: true }).click();
+        await ask();
+        assert.match(await question.textContent(), /Restart the server\?[^]+Slide to restart/);
+        await drag(question.locator('.slide'), 0, 0.8);
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        assert.deepEqual([posts, await started()], [[], before]);
+        await page.evaluate(() => { window.samePage = true; });
+        await ask();
+        await drag(question.locator('.slide'), 0, 1);
+        await page.waitForFunction(() => !window.samePage && document.getElementById('restart')?.checkVisibility(), null, { timeout: 15000 });
+        assert.deepEqual(posts.filter((path) => path !== '/api/stats'), ['/admin/restart']);
+        assert.notEqual(await started(), before);
         assert.deepEqual(s.errors, []);
       } finally {
         await s.close();

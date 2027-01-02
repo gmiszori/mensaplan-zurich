@@ -20,6 +20,9 @@ document.addEventListener('DOMContentLoaded', () => {
   acknowledge(note);
   showMoreLogs(note);
   decideAllergens();
+  const sure = askToSlide();
+  recover(sure);
+  restart(sure);
 
   async function loadCharts() {
     const response = await fetch('/admin/data.json', { cache: 'no-store', credentials: 'same-origin' });
