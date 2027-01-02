@@ -52,6 +52,59 @@ inEachBrowser((t) => {
     }
   });
 
+  test('on a phone, the canteens further down come right after the first', async () => {
+    // So low a screen that two of the four canteens are enough for it.
+    const s = await openSite(t, { ...PHONE, viewport: { width: 390, height: 120 } }, '11:00');
+    const { page } = s;
+    try {
+      // Picks the days one after the other, each as soon as the menus of the one before fade in, and
+      // tells what showed at that moment first, and what does once nothing is left to show.
+      const switched = (days) => page.evaluate(async (days) => {
+        const menus = document.getElementById('canteens');
+        const showing = (selector) => [...menus.querySelectorAll(selector)].filter((el) => el.checkVisibility()).length;
+        const { animate } = Element.prototype;
+        let first = null;
+        let shown;
+        Element.prototype.animate = function (frames, ...rest) {
+          if (this === menus && frames[1]?.opacity === 1) {
+            first ??= { cards: showing('.canteen'), y: scrollY, height: document.documentElement.scrollHeight };
+            shown();
+          }
+          return animate.call(this, frames, ...rest);
+        };
+        scrollTo(0, 500);
+        for (const day of days) {
+          const fadesIn = new Promise((resolve) => { shown = resolve; });
+          document.querySelector(`.cal a[href*="day=${day}"]`).click();
+          await Promise.race([fadesIn, new Promise((resolve) => { setTimeout(resolve, 3000); })]);
+        }
+        await new Promise((resolve) => { setTimeout(resolve, 500); });
+        Element.prototype.animate = animate;
+        return { first, day: document.body.dataset.date, cards: showing('.canteen'), dishes: showing('.dish'), later: menus.querySelectorAll('.later').length };
+      }, days);
+      const one = await switched([s.days[1]]);
+      assert.deepEqual([one.day, one.first.cards, one.first.y, one.cards, one.dishes, one.later], [s.days[1], 2, 0, 4, 12, 0], JSON.stringify(one));
+      assert.ok(one.first.height > 2 * 120, 'less than two screens at first');
+      // Another day before the rest shows: all of that one does.
+      const two = await switched([s.days[2], s.days[3]]);
+      assert.deepEqual([two.day, two.cards, two.dishes, two.later], [s.days[3], 4, 12, 0], JSON.stringify(two));
+      // If that doesn't come, the one before is complete.
+      await page.evaluate((day) => {
+        const { fetch } = window;
+        window.fetch = (url, ...rest) => (String(url).includes(day) ? Promise.reject(new TypeError('lost')) : fetch(url, ...rest));
+      }, s.days[2]);
+      const none = await switched([s.days[1], s.days[2]]);
+      assert.deepEqual([none.day, none.cards, none.dishes, none.later], [s.days[1], 4, 12, 0], JSON.stringify(none));
+      // In columns, they are all there at once, to be placed by their heights.
+      await page.setViewportSize({ width: 1000, height: 120 });
+      const wide = await switched([s.days[3]]);
+      assert.deepEqual([wide.day, wide.first.cards, wide.cards, wide.later], [s.days[3], 4, 4, 0], JSON.stringify(wide));
+      assert.deepEqual(s.errors, []);
+    } finally {
+      await s.close();
+    }
+  });
+
   test('the picker shows the days nothing matches the filters on paler, and they can still be picked', async () => {
     const s = await openSite(t);
     const { page } = s;

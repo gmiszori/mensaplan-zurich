@@ -12,6 +12,7 @@
       { "en": "A sync chain that no device opens is now deleted after three months instead of six.", "de": "Eine Sync-Kette, die kein Gerät öffnet, wird jetzt nach drei statt sechs Monaten gelöscht." },
       { "en": "A dish with an allergen that we can't name yet now says \"more allergens\" after the others.", "de": "Ein Gericht mit einem Allergen, das wir noch nicht benennen können, sagt jetzt «weitere Allergene» nach den anderen." },
       { "en": "When a canteen cancels its dinner, its lunch stays up to date, and the other way round.", "de": "Streicht eine Mensa das Abendessen, bleibt ihr Mittagessen aktuell, und umgekehrt." },
+      { "en": "On slower phones, another day shows about twice as fast.", "de": "Auf langsameren Handys erscheint ein anderer Tag etwa doppelt so schnell." },
       { "en": "The search understands \"-nuts\" and \"w/o nuts\" as without nuts.", "de": "Die Suche versteht «-nuts» und «w/o nuts» als ohne Nüsse." }
     ]
   },

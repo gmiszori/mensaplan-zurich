@@ -71,12 +71,15 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    also drawn as ASCII art for the hidden Informatiker mode; on start, those that have no drawing
    yet. When a FOOD2050 canteen has deleted a photo (404), usually to replace it, its menus are
    fetched again right away to find the new one, once per deleted photo.
-5. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
+5. **Another day.** The day's page replaces the menus in place (`app/switching.js`). On a phone, the
+   canteens of the first two screens show first and those below right after, as laying out all of them
+   at once would freeze a slow phone for seconds.
+6. **Offline and updates.** `sw.js`, the service worker, saves every offered day's page with its
    photos in the browser, and opens them from there when the server doesn't answer in time. After
    an update of the site, the new version comes when the site is opened, or once the visitor
    returns to it after a while, never while they are using it. New menus, though, come into an open
    page, which asks for the days' hashes every minute.
-6. **The order of the canteens.** Favourites first, then, today, the open ones. After that,
+7. **The order of the canteens.** Favourites first, then, today, the open ones. After that,
    `app/habits.js` puts those first whose dishes the visitor usually opens on that weekday. What it
    learns stays in the browser. Sorted by distance, the nearest come first instead, and among
    favourites those with more starred dishes come before the usual ones.
@@ -86,7 +89,7 @@ Browser ─► proxy ─► Caddy (HTTPS) ─► Mensaplan Zürich ◄───�
    more. Points of the same weekday and meal count three times, those of the same meal on other days
    once, all others 0.3 times. They halve every 30 days, so a new habit takes over, and a canteen
    counts only once it was opened on two days.
-7. **The order of a canteen's dishes.** Within the budget first, then starred ones, then by up to
+8. **The order of a canteen's dishes.** Within the budget first, then starred ones, then by up to
    two goals from the settings, such as high protein and a low price (`app/goals.js`). For each goal
    a dish gets the number of the day's dishes it beats; the first goal counts three times, the second
    twice. Dishes under 300 kcal come after the others, and those without the values last. The goals

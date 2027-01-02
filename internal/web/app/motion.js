@@ -100,6 +100,7 @@ function rankCards() {
 // that changes: reading it right after the menus changed would make the browser work out
 // the page's styles just for that.
 const columnCount = () => Math.max(1, parseInt(getComputedStyle(grid).getPropertyValue('--columns'), 10) || 1);
+const visibleDishes = (card) => card.querySelectorAll(`.dishes[data-meal="${state.meal}"] > .dish:not([hidden])`).length;
 let lastLayout = '';
 let columnsNow = columnCount();
 // The browser lays the page out once, when the cards are measured: they are all put into the
@@ -115,7 +116,6 @@ function placeCards() {
     return;
   }
   const order = rankCards();
-  const visibleDishes = (card) => card.querySelectorAll(`.dishes[data-meal="${state.meal}"] > .dish:not([hidden])`).length;
   const layout = `${columnsNow}|${order.map((c) => (c.hidden ? '-' : `${c.dataset.id}:${visibleDishes(c)}`)).join(',')}`;
   if (layout === lastLayout) return;
   lastLayout = layout;

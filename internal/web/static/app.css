@@ -314,6 +314,7 @@ html[data-typing]:not(:has(dialog[open])), html[data-typing]:not(:has(dialog[ope
    short canteens leave no gaps. */
 .canteens { display: grid; }
 .canteen { padding: 16px 0; }
+.canteen.later { display: none; } /* for a moment after a switch of day (see holdBack) */
 @media (min-width: 900px) {
   .canteens { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); column-gap: 48px; padding-top: 4px; }
   .canteens > .column { display: grid; align-content: start; min-width: 0; }
